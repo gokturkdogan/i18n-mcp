@@ -1,0 +1,72 @@
+# Implementation Roadmap — Localization MCP
+
+| Field | Value |
+|---|---|
+| Document status | Phase list **[OWNER]**; phase contents and exit criteria **[PROVISIONAL]** |
+| Last updated | 2026-12-03 |
+| Gate rule | No phase starts without explicit owner approval of the previous phase's report (`PHASE_STATUS.md`). |
+
+## 1. Phase overview
+
+| Phase | Name | Primary outputs | Key dependencies |
+|---|---|---|---|
+| 00 | Requirements & Architecture | Governance and architecture documents | — |
+| 01 | MCP Foundation & Cursor Connectivity | Project scaffold, stdio server, config schema, logging, host capability spike | OD-001, OD-002, OD-004, OD-018, OD-020 |
+| 02 | Git Scope Isolation Engine | Git runner, workspace resolver, path guard, scope engine, scope snapshot | — |
+| 03 | Repository Intelligence & Existing Key Index | Rule discovery, Localization Profile, key index | OD-013 |
+| 04 | Framework-Aware Static Text Extraction | Adapter interface, first adapter, text-level eligibility | OD-012, OD-013, OD-014, OD-017 |
+| 05 | Translation & Unique Key Generation | Translation task, validation, uniqueness engine, reservations | OD-015, OD-023 |
+| 06 | Brand Registry & Localization API Integration | Registry, payload builder, mock API, gated live client | OD-005, OD-006, OD-009, OD-011; live: BLK-001…006 |
+| 07 | Interactive Review & Human Approval | Plan builder/hash, approval gate, MCP Apps view, text fallback | OD-003, OD-019; BLK-007 |
+| 08 | Scoped Code Replacement | Replacement engine, import/hook insertion, post-write verification | — |
+| 09 | Verification, Recovery & Execution Integrity | State machine hardening, journal, recovery manifest and tool, locks | OD-016 |
+| 10 | Security & End-to-End Testing | Threat-table walkthrough with evidence, E2E mock runs, manual Cursor checklist | — |
+| 11 | Local Installation, Cursor Integration & Internal Distribution | Install guide, Cursor config, versioning, distribution | OD-021 |
+
+## 2. Phase details and exit criteria
+
+### PHASE 01 — MCP Foundation & Cursor Connectivity
+- pnpm project, strict `tsconfig`, Vitest, lint rule against `console.log` in server code, lockfile, Node engine constraint.
+- stdio server with one diagnostic, read-only tool (e.g. `localization_server_info`: version, detected host capabilities — MCP Apps, elicitation, roots — no repository access).
+- Config loader with strict schema and `CONFIG_INVALID` handling; stderr structured logging.
+- **Host capability spike (proposed refinement, see §3):** in the team's Cursor version(s): render a minimal MCP Apps view; call an app-only tool from the view; confirm the app-only tool is absent from the agent's tool list and observe what happens if the agent is asked to call it by name; issue a form elicitation; test `roots/list`; test config interpolation for workspace path.
+- Exit: server connects in Cursor; protocol test proves stdout cleanliness; spike results recorded with Cursor version/OS; OD-001 and OD-004 resolved with evidence.
+
+### PHASE 02 — Git Scope Isolation Engine
+- Exit: all Git scope and workspace cases in `TEST_STRATEGY.md` §3 pass (file-level); `.git/index` immutability test passes; scope snapshot and `scopeHash` deterministic.
+
+### PHASE 03 — Repository Intelligence & Existing Key Index
+- Exit: profile and index produced for fixture repos and at least one owner-provided real repository (read-only run, results reviewed by owner); completeness reported honestly; prompt-injection fixtures have no effect.
+
+### PHASE 04 — Framework-Aware Static Text Extraction
+- First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §5).
+- Exit: all text-eligibility and extraction cases pass for the first adapter; unsupported constructs produce `manual-review`; supported framework list updated in README.
+
+### PHASE 05 — Translation & Unique Key Generation
+- Exit: validation and uniqueness matrix passes; a manual Cursor run shows the agent completing a translation task end-to-end on a fixture repo (read-only).
+
+### PHASE 06 — Brand Registry & Localization API Integration
+- Exit: all 31 brand subsets tested; mock API outcomes tested; allowlist/redirect/HTTP/redaction tests pass; live client refuses construction while prerequisites are unmet. **No live request is made in this phase unless the owner separately approves a controlled test plan after BLK-001…006 are resolved.**
+
+### PHASE 07 — Interactive Review & Human Approval
+- Exit: approval tests pass (AC-010…AC-013); MCP Apps view and text fallback verified manually in Cursor; if no trusted channel works in the team's Cursor version, mutation stays disabled and this is reported (REQ-APR-006).
+
+### PHASE 08 — Scoped Code Replacement
+- Exit: replacement matrix passes on the first adapter (EOL, BOM, mode, ranges, imports/hooks, out-of-scope refusal); golden-file preservation tests pass.
+
+### PHASE 09 — Verification, Recovery & Execution Integrity
+- Exit: partial success, unknown outcome and recovery tests pass; journal allows reconstruction after simulated crash at each state; lock behavior tested.
+
+### PHASE 10 — Security & End-to-End Testing
+- Exit: every row of the `SECURITY_POLICY.md` §3 threat table has linked test evidence or a documented accepted residual risk; full E2E mock suite passes; manual Cursor checklist completed.
+
+### PHASE 11 — Local Installation, Cursor Integration & Internal Distribution
+- Exit: a developer can install from a local directory or internal archive following the README; Cursor configuration documented; versioning and update procedure documented.
+
+## 3. Proposed roadmap refinements (require owner approval)
+
+| ID | Proposal | Justification |
+|---|---|---|
+| RM-01 | Add a **host capability spike** to PHASE 01 (MCP Apps rendering, app-only tool hiding, elicitation, roots, config interpolation). | The approval design (BLK-007), workspace resolution (OD-004) and SDK choice (OD-001) depend on behavior that is only reported in community posts. Discovering a blocker in PHASE 07 would invalidate earlier work. |
+| RM-02 | Implement the plan builder and canonical hashing early in PHASE 06 (with the payload builder) rather than in PHASE 07. | Payload and hash are tightly coupled; testing them together reduces rework. PHASE 07 then focuses on approval and UI. |
+| RM-03 | Live API enablement is treated as a separate, owner-approved milestone after PHASE 10, not an automatic part of PHASE 06. | Live-write blockers are external (API team) and may not be resolved on the project timeline; mock mode keeps all other phases unblocked. |

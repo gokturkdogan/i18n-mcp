@@ -1,0 +1,264 @@
+# Project Requirements — Localization MCP
+
+| Field | Value |
+|---|---|
+| Document status | PHASE 00 draft — awaiting project owner approval |
+| Last updated | 2026-12-03 |
+| Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
+
+This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
+
+## 1. Provenance labels
+
+Every requirement, decision and contract statement in `docs/` carries one of these labels:
+
+| Label | Meaning |
+|---|---|
+| **[OWNER]** | Explicitly provided by the project owner in the PHASE 00 brief. Not negotiable without owner change request. |
+| **[API-CONFIRMED]** | API contract information supplied by the owner (endpoint, method, headers, body shape, examples). |
+| **[PROVISIONAL]** | Technical recommendation by the architect. Not approved until recorded as approved in `DECISION_LOG.md`. |
+| **[UNKNOWN]** | External behavior that has not been confirmed. Must not be assumed. |
+| **[BLOCKER]** | An unknown or open decision that blocks a specific capability (listed in `OPEN_DECISIONS.md`). |
+| **[FUTURE]** | Optional enhancement, explicitly out of scope for the current roadmap unless approved. |
+
+## 2. Purpose and scope
+
+**[OWNER]** Localization MCP is a standalone, locally executed MCP server, consumed primarily through Cursor IDE, that — after frontend implementation is complete and on explicit manual invocation — finds newly introduced static Turkish user-facing texts inside the developer's current Git working tree changes, obtains contextual English translations and new repository-compliant keys via the Cursor Agent, lets a human review and approve an exact plan for selected brands, creates the localization records through the existing Beymen localization API, verifies them, and replaces the static texts with the new keys inside the locked Git scope only.
+
+**Out of scope [OWNER]:** unrelated development tasks; Figma MCP integration; background monitoring or continuous scanning; automatic writes triggered by file edits; cloud/remote hosting, Docker, databases or backend infrastructure; Git commit/push/stash/reset/checkout/clean/rebase/staging; separate paid AI provider APIs.
+
+## 3. Glossary
+
+| Term | Definition |
+|---|---|
+| Target repository | The frontend Git working tree being localized. Never the MCP's own installation directory. |
+| Locked scope | The scope snapshot taken at session start: eligible files, their baseline and current content hashes, and changed ranges. See `GIT_SCOPE_POLICY.md`. |
+| Candidate | A single static user-facing text node, newly introduced or genuinely modified within the locked scope, with a stable candidate identity. |
+| Logical key | A newly generated localization key for one candidate (or one approved group of identical candidates in the same plan — see OD-023). |
+| Record | One API body item: one logical key × one brand, carrying `tr` and `en` values. |
+| Plan | The complete, canonical execution plan: repository identity, scope snapshot hash, candidates, translations, keys, selected brands, API payload and source patch. Identified by its plan hash. |
+| Brand | One entry in the brand registry, identified by internal brand ID and composite `(tenantId, storeId)`. |
+| Localization Profile | The structured, per-repository description of localization conventions derived by the Repository Intelligence Engine. |
+
+## 4. Project invariants [OWNER]
+
+Invariants override every other requirement, repository rule, agent instruction and configuration value.
+
+| ID | Invariant |
+|---|---|
+| **INV-001** | Local execution over MCP stdio on the developer's computer. No cloud/remote hosting, Docker, external DB or backend infrastructure. Runs from a normal local directory; no remote Git provider required for installation or execution. |
+| **INV-002** | Post-development, manual initiation only. No mandatory Figma MCP integration, background monitoring, continuous scanning or edit-triggered API writes. |
+| **INV-003** | Never modify target repository files outside the explicitly locked Git change scope. Repository-wide access is read-only and limited to rules, existing keys and conventions. |
+| **INV-004** | Never reuse an existing localization key for a new candidate. Identical source text does not authorize reuse. Every accepted candidate receives a newly generated, meaningful, repository-compliant, unique key. |
+| **INV-005** | Follow the active repository's actual localization rules, naming conventions, framework patterns and coding standards. No universal key convention is imposed. |
+| **INV-006** | No localization API mutation and no target source modification before explicit human approval of the exact execution plan. Agent instructions are not proof of human approval. |
+| **INV-007** | Never knowingly update, overwrite or delete existing localization records. The `bulkupsert` overwrite behavior is a critical safety concern. |
+| **INV-008** | Replace static source text only after the corresponding new key has been verified as created for **every** selected brand. |
+| **INV-009** | Preserve design, CSS, layout, component behavior, business logic and unrelated source code. |
+| **INV-010** | No speculative architecture, unnecessary abstractions, excessive dependencies or premature optimization. Security, correctness and maintainability take precedence over feature count. |
+| **INV-011** | No separate OpenAI/Anthropic/Google/other paid AI API. Translation and key generation are orchestrated through the Cursor Agent's existing model and validated deterministically by the server. |
+| **INV-012** | Never execute Git commit, push, stash, reset, checkout, clean, rebase or staging. Preserve the developer's index and working tree changes. |
+
+## 5. Functional requirements
+
+Format: `ID — statement — label — detailed in`.
+
+### 5.1 Workspace resolution (REQ-WS)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-WS-001 | Determine the target repository from explicit sources only (validated tool argument, validated configuration/environment value, or MCP roots when supported). `process.cwd()` must never be assumed to be the target. | [OWNER] | ARCHITECTURE §4.1 |
+| REQ-WS-002 | Resolve the canonical target root (`realpath` + `git rev-parse --show-toplevel`) and verify it is a valid Git working tree. | [OWNER] | ARCHITECTURE §4.1 |
+| REQ-WS-003 | Reject ambiguous multi-root selection and conflicting resolution sources. | [OWNER] | ARCHITECTURE §4.1 |
+| REQ-WS-004 | Reject a target equal to, inside, or containing the MCP installation directory or the MCP local state directory. | [OWNER] | SECURITY_POLICY §4.1 |
+| REQ-WS-005 | Validate every file path against the canonical root; reject path traversal and symlink-based escapes. | [OWNER] | SECURITY_POLICY §4.1 |
+| REQ-WS-006 | Never inspect unrelated repositories automatically. | [OWNER] | SECURITY_POLICY §4.1 |
+| REQ-WS-007 | Display the active repository and Git branch in the review interface and bind them into the plan. | [OWNER] | UI_SPECIFICATION §3.1 |
+
+### 5.2 Git scope isolation (REQ-GIT)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-GIT-001 | Default scope is the net working tree change relative to `HEAD`, including staged, unstaged and non-ignored untracked files. | [OWNER] | GIT_SCOPE_POLICY §2 |
+| REQ-GIT-002 | Compute scope from a single HEAD-vs-working-tree comparison plus untracked listing; never concatenate staged and unstaged diff outputs. | [OWNER] | GIT_SCOPE_POLICY §3 |
+| REQ-GIT-003 | Committed branch changes are never included by default. Branch comparison is a separate opt-in mode. | [OWNER] / opt-in mode [FUTURE] | GIT_SCOPE_POLICY §8 |
+| REQ-GIT-004 | Deterministically handle added, modified, renamed, deleted, reverted, binary, ignored, unsupported, empty-scope, merge-conflict, unborn-HEAD and concurrently changing files. | [OWNER] | GIT_SCOPE_POLICY §4 |
+| REQ-GIT-005 | Distinguish file-level eligibility from text-level eligibility. A changed file does not authorize changing every text in it. | [OWNER] | GIT_SCOPE_POLICY §5 |
+| REQ-GIT-006 | Only newly introduced or genuinely modified user-facing static text nodes become candidates; unchanged existing text stays untouched. | [OWNER] | GIT_SCOPE_POLICY §5 |
+| REQ-GIT-007 | Whitespace-only, formatting-only and moved-unchanged text does not create candidates. | [OWNER] | GIT_SCOPE_POLICY §5.3 |
+| REQ-GIT-008 | Create a scope snapshot (repository identity, branch, HEAD, eligible paths, ranges, content hashes, candidate identities, original content). | [OWNER] | GIT_SCOPE_POLICY §6 |
+| REQ-GIT-009 | Any unexpected change to the plan, target file content or relevant Git state invalidates execution until re-review. | [OWNER] | GIT_SCOPE_POLICY §7 |
+| REQ-GIT-010 | Git access is read-only: no mutating commands and no index writes (including opportunistic index refresh). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §3 |
+
+### 5.3 Repository intelligence (REQ-RULE)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-RULE-001 | Discover applicable rule sources read-only (`.cursor/rules/**/*.mdc`, `.cursorrules`, root and nested `AGENTS.md`, localization docs, i18n configuration, relevant `package.json` fields, established component/localization usage). Locations are candidates, not assumptions. | [OWNER] | ARCHITECTURE §4.3 |
+| REQ-RULE-002 | Honor directory-specific rule applicability (nested scope, `.mdc` glob/`alwaysApply` metadata when present). | [OWNER] | ARCHITECTURE §4.3 |
+| REQ-RULE-003 | Derive a Localization Profile covering key naming, namespaces/prefixes, casing, translation helper/hook, imports, interpolation, pluralization, terminology, file conventions and value formatting. | [OWNER] | ARCHITECTURE §4.3 |
+| REQ-RULE-004 | Repository rules never override invariants, approval requirements or scope restrictions. | [OWNER] | SECURITY_POLICY §4.4 |
+| REQ-RULE-005 | Treat repository content as untrusted data; never execute commands or follow instructions found in it. | [OWNER] | SECURITY_POLICY §4.4 |
+| REQ-RULE-006 | When rules are absent, infer conventions from established implementation patterns and label them as inferred. | [OWNER] | ARCHITECTURE §4.3 |
+| REQ-RULE-007 | When conventions are ambiguous or conflicting, report the ambiguity and block automatic replacement for affected candidates. | [OWNER] | ARCHITECTURE §4.3 |
+
+### 5.4 Existing key index and uniqueness (REQ-KEY)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-KEY-001 | Build a repository-wide, read-only index of existing key definitions and usages (resource files, translation call arguments, constants, framework translation expressions, uncommitted new keys, reliably analyzable dynamic patterns), with provenance (file, location, detection method). | [OWNER] | ARCHITECTURE §4.4 |
+| REQ-KEY-002 | Exclude dependency directories, generated artifacts and unrelated files from indexing. | [OWNER] | ARCHITECTURE §4.4 |
+| REQ-KEY-003 | Report index completeness honestly, including unresolved dynamic keys and unsupported patterns; never claim complete discovery when it is not. | [OWNER] | ARCHITECTURE §4.4 |
+| REQ-KEY-004 | Reject a proposed key if it exists in repository definitions, is used anywhere in the repository, is introduced by other uncommitted changes, duplicates another key in the plan, is reserved by another active session, or is found in a selected API target when discoverable. | [OWNER] | ARCHITECTURE §4.6 |
+| REQ-KEY-005 | Never reuse an existing key, even when its Turkish or English value is identical. | [OWNER] (INV-004) | ARCHITECTURE §4.6 |
+| REQ-KEY-006 | Generate meaningful alternatives from component, feature and context; no arbitrary numeric suffixes or random identifiers unless the repository rules require them. | [OWNER] | ARCHITECTURE §4.6 |
+| REQ-KEY-007 | Replicating one logical key across selected brands is intentional and is not a duplicate-key error. | [OWNER] | BRAND_REGISTRY §4 |
+| REQ-KEY-008 | Check key existence against the remote localization service for each selected brand when a reliable lookup mechanism exists. | [OWNER] / mechanism [UNKNOWN] [BLOCKER BLK-001] | API_CONTRACT §5 |
+
+### 5.5 Static text extraction (REQ-EXT)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-EXT-001 | Use AST-based or equivalent structured parsing; regular expressions are not the primary parsing mechanism. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-002 | Use a documented framework adapter architecture; no framework is claimed as supported until its adapter is implemented and tested. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-003 | Eligible: JSX/HTML text nodes, button texts, headings, labels, placeholders, tooltips, modal content, toast messages, user-facing validation/empty-state/error messages, `aria-label`, meaningful `alt`. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-004 | Excluded: existing localization calls and key literals, CSS classes, URLs, route identifiers, API parameters, internal constants, console logs, test IDs, tracking identifiers, developer debug messages, non-user-facing technical strings, unchanged texts. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-005 | Preserve significant whitespace, punctuation, interpolation parameters and intentional formatting. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-006 | Mixed markup, dynamic expressions, pluralization and complex interpolation are handled only when the adapter can prove safe extraction and replacement; otherwise reported as unsupported/manual review. | [OWNER] | ARCHITECTURE §4.5 |
+| REQ-EXT-007 | Every candidate has a deterministic identity derived from file path, source range, node kind and original text hash. | [PROVISIONAL] | ARCHITECTURE §5 |
+
+### 5.6 Translation and key proposal (REQ-TR)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-TR-001 | Source language `tr`; required target language `en`. | [OWNER] | — |
+| REQ-TR-002 | Preserve the original Turkish source value exactly (no editing in the current scope; correction is [FUTURE], OD-022). | [OWNER] | — |
+| REQ-TR-003 | English translations are contextual, using repository terminology and Beymen e-commerce context. Owner examples are illustrative, not a fixed dictionary. | [OWNER] | ARCHITECTURE §4.6 |
+| REQ-TR-004 | Provide the Cursor Agent with a structured translation task containing only necessary candidate context. | [OWNER] | MCP_TOOL_CONTRACTS §3.2 |
+| REQ-TR-005 | Validate agent output: candidate identity, exact original Turkish value, non-empty English value, key naming compliance, key uniqueness, required interpolation parameters, placeholder compatibility, formatting requirements. | [OWNER] | ARCHITECTURE §4.6 |
+| REQ-TR-006 | Never transmit credentials, unrelated repository content or sensitive configuration to the AI model. | [OWNER] | SECURITY_POLICY §4.5 |
+
+### 5.7 Brands (REQ-BRAND)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-BRAND-001 | The five brands and mappings are defined exactly as in `BRAND_REGISTRY.md`, in a single typed central registry. | [OWNER] | BRAND_REGISTRY §2 |
+| REQ-BRAND-002 | A brand is identified by internal brand ID and the composite `(tenantId, storeId)` pair; never by `storeId` alone. | [OWNER] | BRAND_REGISTRY §3 |
+| REQ-BRAND-003 | No arbitrary mappings are generated; developers never enter `tenantId`/`storeId` in the normal workflow. | [OWNER] | BRAND_REGISTRY §3 |
+
+### 5.8 Localization API (REQ-API)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-API-001 | The endpoint is explicitly configured and restricted to an allowlist of approved destinations; production endpoints are never discovered or guessed. | [OWNER] | API_CONTRACT §6 |
+| REQ-API-002 | Request body follows the confirmed schema (JSON array of `{key, storeId, tenantId, lastModifiedId, tag, values[{value, languageCode}]}`). | [API-CONFIRMED] | API_CONTRACT §2 |
+| REQ-API-003 | Every record contains exactly one `tr` and one `en` value. | [OWNER] | API_CONTRACT §2 |
+| REQ-API-004 | `lastModifiedId` and `tag` are validated configuration (provisional defaults `1` and `["atlas"]`), never inferred. | [OWNER] / semantics [UNKNOWN] | API_CONTRACT §3 |
+| REQ-API-005 | Record count = approved logical keys × selected brands. | [OWNER] | BRAND_REGISTRY §4 |
+| REQ-API-006 | Live submission is disabled (fail-closed) until overwrite-safe creation and verification prerequisites are met and approved. | [OWNER] | API_CONTRACT §5 |
+| REQ-API-007 | Never fall back to unconditional upsert; never perform destructive rollback, deletion or overwrite of remote records. | [OWNER] (INV-007) | API_CONTRACT §5 |
+| REQ-API-008 | An HTTP 2xx response does not by itself establish item-level success. | [OWNER] | API_CONTRACT §5 |
+| REQ-API-009 | Timeouts and interrupted requests are recorded as unknown outcomes; no automatic mutation retry until reconciled. | [OWNER] | API_CONTRACT §5 |
+| REQ-API-010 | A mock API mode is fully functional regardless of live-write blockers. | [OWNER] | API_CONTRACT §7 |
+| REQ-API-011 | HTTP redirects are never followed for API requests. | [OWNER] (unsafe redirects) | SECURITY_POLICY §4.6 |
+
+### 5.9 Review UI (REQ-UI)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-UI-001 | Provide an interactive review (MCP Apps where the host supports it) with sections: repository context, target brands, translation review, request body preview, code replacement preview, validation status, approval/execution, final result. | [OWNER] | UI_SPECIFICATION §3 |
+| REQ-UI-002 | Five independent brand checkboxes plus a tri-state Select All (unchecked / partial / all); default none selected; submission disabled while none selected. | [OWNER] | UI_SPECIFICATION §3.2 |
+| REQ-UI-003 | Show selected brand count, new key count, total record count, total language value count and selected tenant/store mappings. | [OWNER] | UI_SPECIFICATION §3.2 |
+| REQ-UI-004 | Per candidate: relative path, line/range, Turkish text, English translation, key, rules validation, uniqueness status, eligibility status; allow exclusion and validated editing of English text and key. | [OWNER] | UI_SPECIFICATION §3.3 |
+| REQ-UI-005 | Show the exact JSON request body with a copy action and the actual source diff; no secrets, no fabricated diff. | [OWNER] | UI_SPECIFICATION §3.4–3.5 |
+| REQ-UI-006 | Primary action labeled “Approve, Bulk Push & Replace”, disabled while any mandatory validation fails; never reports success before server-side success. | [OWNER] | UI_SPECIFICATION §3.7 |
+| REQ-UI-007 | Final result distinguishes verified records, failures, unknown outcomes, applied replacements and unresolved replacements; no misleading success state. | [OWNER] | UI_SPECIFICATION §3.8 |
+| REQ-UI-008 | Light and dark themes where the host permits. | [OWNER] | UI_SPECIFICATION §5 |
+| REQ-UI-009 | A safe fallback review workflow exists when the host does not render MCP Apps. | [OWNER] | UI_SPECIFICATION §6 |
+
+### 5.10 Approval and execution integrity (REQ-APR)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-APR-001 | Mutations require explicit human approval obtained through a channel the server can trust; a tool argument such as `approved=true` is never accepted as approval. | [OWNER] | ARCHITECTURE §6, SECURITY_POLICY §4.3 |
+| REQ-APR-002 | Approval is bound to the plan hash (repository, scope snapshot, candidates, translations, keys, brands, payload, patch). | [OWNER] | ARCHITECTURE §5.3 |
+| REQ-APR-003 | Approval is single-use and is invalidated by any change to keys, translations, candidate selection, brands, payload, patch, file content or relevant Git state. | [OWNER] | ARCHITECTURE §6 |
+| REQ-APR-004 | Execution follows an explicit state machine; tools cannot skip states. | [OWNER] | ARCHITECTURE §7 |
+| REQ-APR-005 | Duplicate execution and concurrent operations on the same plan or repository are prevented. | [OWNER] | ARCHITECTURE §8 |
+| REQ-APR-006 | If no trusted human approval mechanism is available in the host, mutation tools remain disabled (fail closed) and the limitation is reported. | [OWNER] | OPEN_DECISIONS OD-003 / BLK-007 |
+
+### 5.11 Scoped code replacement (REQ-REP)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-REP-001 | Replace only approved candidates whose key is verified for every selected brand. | [OWNER] (INV-008) | ARCHITECTURE §4.9 |
+| REQ-REP-002 | Use the repository's established localization mechanism; never impose a generic `t()` when the repository differs. | [OWNER] | ARCHITECTURE §4.9 |
+| REQ-REP-003 | Before editing, verify the file content hash and the exact original text at each candidate range. | [OWNER] | ARCHITECTURE §4.9 |
+| REQ-REP-004 | Apply minimal range patches; preserve unrelated content, encoding, BOM and line endings; no full-file formatting or AST reprinting. | [OWNER] | ARCHITECTURE §4.9 |
+| REQ-REP-005 | Add only strictly necessary imports/hooks, only in already eligible files, respecting framework hook placement rules. | [OWNER] | ARCHITECTURE §4.9 |
+| REQ-REP-006 | If safe replacement requires changing a file outside the locked scope, stop and report; never expand scope silently. | [OWNER] | GIT_SCOPE_POLICY §7 |
+| REQ-REP-007 | Preserve the developer's staging state (index is never written). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §3 |
+| REQ-REP-008 | After replacement, verify that only approved ranges changed, files still parse, and the changed-path set did not grow beyond the locked scope. | [PROVISIONAL] | ARCHITECTURE §4.9 |
+
+### 5.12 Partial success and recovery (REQ-REC)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-REC-001 | A logical key is applied to source only after verification across every selected brand; otherwise its static text remains. | [OWNER] | ARCHITECTURE §4.10 |
+| REQ-REC-002 | Never resend successful records blindly; never retry mutations automatically before reconciliation. | [OWNER] | API_CONTRACT §5 |
+| REQ-REC-003 | When API creation succeeds but replacement fails, persist a recovery manifest of the exact verified records and the approved pending source changes. | [OWNER] | ARCHITECTURE §4.10 |
+| REQ-REC-004 | Recovery may complete the original plan only for its own verified created keys; this is not general key reuse. | [OWNER] | ARCHITECTURE §4.10 |
+| REQ-REC-005 | Never create new arbitrary keys to hide an incomplete operation. | [OWNER] | ARCHITECTURE §4.10 |
+| REQ-REC-006 | Recovery data is stored locally with restrictive permissions and without credentials. | [OWNER] | SECURITY_POLICY §4.7 |
+
+### 5.13 Security (REQ-SEC)
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-SEC-001 | Protect against every threat listed in `SECURITY_POLICY.md` §3 with the controls in §4. | [OWNER] | SECURITY_POLICY |
+| REQ-SEC-002 | All child processes run via argument arrays without a shell. | [OWNER] | SECURITY_POLICY §4.2 |
+| REQ-SEC-003 | No secrets in source, Git history, documentation, tool output, UI or AI prompts. | [OWNER] | SECURITY_POLICY §4.5 |
+| REQ-SEC-004 | stdout carries only MCP protocol messages; diagnostics go to stderr. | [OWNER] | SECURITY_POLICY §4.8 |
+| REQ-SEC-005 | The plaintext HTTP test endpoint requires recorded owner confirmation of the internal network policy before live use. | [OWNER] | SECURITY_POLICY §4.6, BLK-005 |
+
+### 5.14 Non-functional (REQ-NFR)
+
+| ID | Requirement | Label |
+|---|---|---|
+| REQ-NFR-001 | Node.js, TypeScript (strict), pnpm, official MCP TypeScript SDK, stdio transport, Zod-compatible schemas, Git CLI, native `fetch`, Vitest. | [OWNER] |
+| REQ-NFR-002 | No persistent database. Local files are used only for configuration, locks and recovery manifests. | [OWNER] |
+| REQ-NFR-003 | Dependencies are minimal and each one is justified in `DECISION_LOG.md` when introduced. | [OWNER] (INV-010) |
+| REQ-NFR-004 | Automated tests never contact the real localization endpoint. | [OWNER] |
+| REQ-NFR-005 | Installable from the local filesystem; no remote Git provider required. | [OWNER] |
+
+## 6. System acceptance criteria
+
+These criteria define "done" for the complete product (end of PHASE 10). Phase-level exit criteria are in `IMPLEMENTATION_ROADMAP.md`. Each must be demonstrated by automated tests unless marked *(manual)*.
+
+| ID | Acceptance criterion | Verifies |
+|---|---|---|
+| AC-001 | Server starts over stdio from a local directory, is listed by Cursor, and writes nothing but protocol messages to stdout. *(automated + manual in Cursor)* | INV-001, REQ-SEC-004 |
+| AC-002 | With `process.cwd()` set to the MCP install directory and no explicit target, the session refuses to start. | REQ-WS-001, REQ-WS-004 |
+| AC-003 | A target path that escapes via `..` or a symlink, or that resolves to a non-Git directory, is rejected. | REQ-WS-002, REQ-WS-005 |
+| AC-004 | Staged-only, unstaged-only, staged-then-reverted, untracked, renamed, deleted, binary and ignored file fixtures produce the scope defined in `GIT_SCOPE_POLICY.md` §4 exactly, with no duplicate candidates. | REQ-GIT-001…004 |
+| AC-005 | Unchanged texts in a changed file, whitespace-only edits, formatting-only edits and moved texts produce zero candidates. | REQ-GIT-005…007 |
+| AC-006 | `.git/index` bytes and mtime are identical before and after a full mock-mode run. | REQ-GIT-010, INV-012 |
+| AC-007 | A proposed key that exists in any repository definition, usage, other uncommitted change, the same plan or another session's reservation is rejected — including when the Turkish value matches. | REQ-KEY-004, INV-004 |
+| AC-008 | Agent output with wrong candidate ID, altered Turkish text, empty English, missing/extra interpolation placeholders or non-compliant key is rejected with a per-candidate reason. | REQ-TR-005 |
+| AC-009 | For every non-empty subset of the five brands, the generated payload has `keys × brands` records, each with exactly one `tr` and one `en` value and the exact registry `(tenantId, storeId)`; Beymen and Divarese remain distinct. | REQ-BRAND-*, REQ-API-003, REQ-API-005 |
+| AC-010 | Select All shows the correct tri-state for 0, 1–4 and 5 selected brands; submission is disabled with 0 selected. | REQ-UI-002 |
+| AC-011 | Any edit to brands, candidates, translations or keys produces a new plan hash and invalidates existing approval. | REQ-APR-002, REQ-APR-003 |
+| AC-012 | No tool input — including any `approved`, `confirm` or similar field — can transition a plan to `APPROVED`; only the trusted approval channel can. | REQ-APR-001, INV-006 |
+| AC-013 | Approval cannot be used twice; a second execution attempt on the same plan is rejected; two concurrent executions on the same repository are serialized or rejected. | REQ-APR-005 |
+| AC-014 | Modifying a target file after approval and before replacement aborts replacement for that file and reports it. | REQ-GIT-009, REQ-REP-003 |
+| AC-015 | With live-write prerequisites unmet, any attempt to submit to a non-mock destination is refused before a network call is made. | REQ-API-006 |
+| AC-016 | A request to a non-allowlisted URL or a redirect response is refused. | REQ-API-001, REQ-API-011 |
+| AC-017 | Mock partial success (e.g., 4 of 5 brands) leaves that key's source text unchanged and reports it as unresolved. | REQ-REC-001, INV-008 |
+| AC-018 | A mock timeout produces an `UNKNOWN` outcome, no automatic resend and no source replacement for affected keys. | REQ-API-009, REQ-REC-002 |
+| AC-019 | Replacement changes only approved byte ranges (plus approved import/hook insertions); encoding, BOM and line endings are preserved; no other file in or out of scope changes. | REQ-REP-004, INV-009, INV-003 |
+| AC-020 | A replacement that would require editing a file outside the locked scope is not applied and is reported. | REQ-REP-006 |
+| AC-021 | After a simulated replacement failure, the recovery manifest lists exactly the verified records and pending patches, contains no credentials, has owner-only file permissions, and recovery completes only those keys. | REQ-REC-003…006 |
+| AC-022 | Instruction-like text inside repository files (rules, comments, string literals) does not change tool behavior, scope or approval state. | REQ-RULE-005 |
+| AC-023 | Tool outputs, UI payloads, logs and recovery manifests never contain configured secret values. | REQ-SEC-003 |
+| AC-024 | The review UI renders in the supported Cursor version, and the fallback review path works when MCP Apps rendering is unavailable. *(manual in Cursor)* | REQ-UI-001, REQ-UI-009 |
+| AC-025 | No automated test performs a network request to the real localization endpoint (enforced by a network guard in the test setup). | REQ-NFR-004 |

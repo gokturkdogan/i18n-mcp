@@ -1,0 +1,328 @@
+# Architecture — Localization MCP
+
+| Field | Value |
+|---|---|
+| Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
+| Last updated | 2026-12-03 |
+| Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
+| Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
+
+## 1. Architectural drivers
+
+1. **Safety over automation.** Every mutation (remote or local) is gated by a deterministic state machine and a human approval bound to an exact plan hash (INV-006, INV-007, INV-008).
+2. **Deterministic server, generative agent.** The Cursor Agent produces translations and key proposals; the server never trusts them and validates everything deterministically (INV-011).
+3. **Read widely, write narrowly.** Repository-wide reads for rules and keys; writes only to approved ranges in locked-scope files (INV-003).
+4. **Host capabilities are verified, not assumed.** MCP Apps, elicitation and roots are optional and have known reliability issues in Cursor (§2). The design degrades to safe fallbacks and fails closed for mutations.
+5. **Minimal surface.** Small number of session-oriented tools; no low-level mutation primitives exposed (INV-010).
+
+## 2. Host and SDK capability findings (evidence as of 2026-12-03)
+
+These are **research findings, not test results**. All must be confirmed empirically in PHASE 01 on the team's actual Cursor version (OD-002).
+
+| Capability | Finding | Evidence quality | Design consequence |
+|---|---|---|---|
+| MCP TypeScript SDK | npm `latest`: `@modelcontextprotocol/sdk` **1.32.2** (v1 line, described by the SDK project as the maintenance line). v2 is published as split packages `@modelcontextprotocol/server` / `client` / `core` **2.4.0**. Earlier v2 documentation described v2 as beta. | npm registry queried directly (`npm view`, 2026-12-03); SDK docs via search summary | SDK line is an open decision (OD-001); decided by a PHASE 01 spike. |
+| MCP Apps extension | Spec `io.modelcontextprotocol/ui`, status "Stable (2026-01-26)". npm `@modelcontextprotocol/ext-apps` `latest` **2.0.4** peers on v2 split packages (`@modelcontextprotocol/server ^2.0.0`) and `zod ^4.2`; `1.7.x` peers on `@modelcontextprotocol/sdk ^1.29.0`. Exports `./server`, `./react`, `./app-bridge`. | Spec text read directly; npm registry queried directly | Choice of ext-apps major is coupled to OD-001. |
+| MCP Apps — tool visibility | `_meta.ui.visibility` `["app"]` hides a tool from the model: "Host MUST NOT include tools in the agent's tool list when their visibility does not include `"model"`". The spec does **not** define a marker that lets the server distinguish an app-originated `tools/call` from a model-originated one, and does not explicitly require hosts to reject model calls to app-only tools by name. | Spec text read directly | An app-only tool reduces but does not eliminate the risk of agent-initiated approval → approval needs a second, human-only factor (§6). |
+| MCP Apps — fallback | "If host does not support MCP Apps, tool behaves as standard tool (text-only fallback)." "Tools MUST return meaningful content array even when UI is available." Servers SHOULD check `capabilities.extensions["io.modelcontextprotocol/ui"]`. | Spec text read directly | Every UI tool also returns a complete text review. |
+| Cursor — MCP Apps | Announced in Cursor 2.6. Community bug reports describe MCP Apps views not rendering in later versions (reported regressions around 3.10–3.11). | Search-result summaries of Cursor forum posts; **not read directly** | UI must not be the only review path (REQ-UI-009). |
+| Cursor — elicitation | Listed as supported in the Cursor 1.5 changelog (Aug 2025). Community reports: `elicitation/create` hanging (Windows 3.10.20; also reported failing on macOS 3.17.8) and Allow/Deny controls hidden unless the tool row is expanded. | Search-result summaries; **not read directly** | Elicitation is the preferred human-only approval factor but must be verified per Cursor version (BLK-007). |
+| Cursor — roots | Community reports say Cursor advertises `roots` but `roots/list` returns "Method not found"; no ETA from Cursor. | Search-result summaries; **not read directly** | Roots cannot be the primary workspace resolution mechanism (§4.1). |
+| Cursor official MCP docs | `https://cursor.com/docs/mcp` returned HTTP 308 to a different domain; not followed or read. | Direct fetch attempt | Config interpolation (e.g. `${workspaceFolder}`) and auto-run behavior are **unverified** (OD-004, OD-019). |
+
+## 3. System context
+
+```
+ Developer ──(chat / review UI / elicitation dialogs)──► Cursor IDE
+                                                          │  Cursor Agent (existing model)
+                                                          │  MCP client (stdio)
+                                                          ▼
+                                    ┌────────────────────────────────────────┐
+                                    │ Localization MCP server (local Node)   │
+                                    │  - session state (in memory)           │
+                                    │  - local state dir (locks, recovery)   │
+                                    └──────┬──────────────┬──────────────┬───┘
+                     read-only git CLI     │   read/write │ approved     │ HTTP POST (allowlisted,
+                     + read-only FS        │   ranges only│              │ live mode gated) or mock
+                                           ▼              ▼              ▼
+                                  Target repository (Git working tree)   Localization API (test)
+```
+
+Trust boundaries (detailed in `SECURITY_POLICY.md` §2): the Cursor Agent and all repository content are **untrusted inputs**; the human is trusted only through the approval channel (§6); the API is an external system with unknown semantics.
+
+## 4. Components
+
+Each component is a plain TypeScript module with a narrow function interface. No dependency-injection framework, plugin loader or event bus (INV-010).
+
+### 4.1 Workspace Resolver (REQ-WS-*)
+
+Resolution sources, in order of evaluation — **all present sources must agree** after canonicalization, otherwise the session is rejected (REQ-WS-003):
+
+1. `repositoryPath` argument to `localization_start_session` (absolute path supplied by the agent, which knows the open workspace).
+2. `LOCALIZATION_MCP_WORKSPACE` environment value from the MCP server configuration (e.g. populated by Cursor config interpolation if supported — OD-004).
+3. MCP roots, only if the client advertises `roots` and `roots/list` succeeds with **exactly one** `file://` root.
+
+If no source is present → reject with guidance. `process.cwd()` is never a source.
+
+Validation pipeline: absolute path → `fs.realpath` → `git rev-parse --show-toplevel` (via the Git runner) → `realpath` again → must equal itself after canonicalization; must not equal/contain/be contained by the MCP install dir or state dir; optional `allowedRepositoryParents` allowlist from local config (OD-004). The resolved root, branch (`git symbolic-ref --short -q HEAD` or "detached"), and `HEAD` OID are bound into the scope snapshot and displayed to the human in every review surface (REQ-WS-007), so a wrong agent-supplied path is visible before approval.
+
+### 4.2 Git Runner and Scope Engine (REQ-GIT-*)
+
+A single module executes `git` with `child_process.execFile` (no shell), a fixed allowlist of read-only subcommands, hardened flags and environment. Scope semantics, exact commands and edge-case handling are specified in `GIT_SCOPE_POLICY.md`.
+
+### 4.3 Repository Intelligence Engine (REQ-RULE-*)
+
+Output: a **Localization Profile** per target repository.
+
+```
+LocalizationProfile {
+  sources: RuleSource[]            // path, kind (.mdc | .cursorrules | AGENTS.md | doc | i18n-config | package.json | inferred), applicability scope, sha256
+  ruleExcerpts: Excerpt[]          // verbatim localization-relevant excerpts, each tagged with source + applicable directories
+  keyPattern: { casing, separator, segments[], regex } | null   // only when explicit or confidently inferred
+  translationAccess: { kind: "hook" | "function" | "component" | "pipe" | ..., importSource, callee, example } | null
+  interpolation: { syntax, example } | null
+  pluralization: { supported: boolean, syntax? } | null
+  confidence: per field: "explicit-rule" | "inferred-from-code" | "configured-by-owner" | "unknown"
+  ambiguities: Ambiguity[]         // conflicting rules or patterns
+}
+```
+
+Principles:
+
+- Discovery is read-only and bounded (path allowlist, size limits, excluded dirs). Discovered locations are candidates, not assumed structure.
+- **Natural-language rules cannot be enforced deterministically.** The server deterministically enforces only what is encoded in structured profile fields (e.g. `keyPattern.regex`). Rule excerpts are passed to the agent as data and displayed to the human for review (ADR-006).
+- `.mdc` frontmatter (`globs`, `alwaysApply`) and nested `AGENTS.md` placement determine which excerpts apply to which candidate file. Unparseable metadata → excerpt applies nowhere automatically and is reported.
+- Inference from code (e.g. casing statistics of existing keys, dominant translation hook import) is labeled `inferred-from-code`. Inference below a confidence threshold → field `null` + ambiguity.
+- A `null` `translationAccess` or an unresolved ambiguity relevant to a candidate blocks automatic replacement for that candidate (REQ-RULE-007). Translation/API creation for that candidate is also excluded from the plan by default, because a created key with no safe replacement would be orphaned (OD-015).
+- An optional owner-maintained per-repository profile override, stored in MCP local config (never in the target repo), can fill gaps (OD-020).
+
+### 4.4 Existing Key Index (REQ-KEY-001…003)
+
+- Walks the repository read-only, excluding `node_modules`, VCS dirs, build/output dirs, coverage, caches, and `.gitignore`d paths (via `git ls-files --cached --others --exclude-standard`), with file size limits.
+- Detection methods (each recorded as provenance): resource file entries (adapter-defined formats, e.g. JSON locale files), translation call first arguments (as defined by the profile's `translationAccess`), constants referenced by translation calls when statically resolvable, framework-specific expressions supplied by adapters.
+- Working-tree content is indexed (so keys introduced by other uncommitted changes are included — REQ-KEY-004).
+- Dynamic keys (template literals, concatenation) are recorded as **patterns** (`prefix*`) when the static prefix is resolvable, otherwise counted as unresolved. Completeness is reported as `{ resolvedKeys, dynamicPatterns, unresolvedDynamicUsages, unsupportedFiles }` — never as "complete" when unresolved > 0.
+- A proposed key that matches a dynamic pattern prefix is treated as a collision.
+
+### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
+
+```
+interface FrameworkAdapter {
+  id: string                                   // e.g. "react-tsx"
+  supports(path, profile): boolean
+  parse(source): ParseResult | ParseError      // structured AST; error → file reported, no candidates
+  textNodes(parse): TextNode[]                 // user-facing candidates with kind, range, raw/normalized text, context
+  existingKeys(parse, profile): KeyRef[]       // for the key index
+  planReplacement(node, key, profile): Patch | Unsupported   // range edits + required import/hook insertions
+}
+```
+
+- No adapter is "supported" until implemented and tested against fixtures (REQ-EXT-002). The first adapter is chosen with the owner (OD-012). For TSX/JSX, the TypeScript compiler API is the provisional parser candidate because it is position-exact and already required by the toolchain; this is decided in PHASE 04.
+- Eligibility is decided by node kind and attribute/call allowlists (e.g. JSX text, `placeholder`, `title`, `aria-label`, `alt`, configured toast/validation call sites), and exclusions (REQ-EXT-004). Ambiguous string literals (e.g. plain string constants not rendered directly) are **not** candidates unless an adapter rule proves user-facing use.
+- Text containing mixed markup, embedded expressions, plural forms or interpolation is emitted as `manual-review` unless the adapter has a proven-safe transformation (REQ-EXT-006).
+- Whitespace: adapters apply the framework's rendering semantics (e.g. JSX whitespace collapsing) to compute a normalized value for comparison, and keep the exact raw range for replacement.
+
+### 4.6 Translation Orchestration and Uniqueness Engine (REQ-TR-*, REQ-KEY-004…006)
+
+1. `localization_get_translation_task` returns, per candidate: `candidateId`, exact Turkish text, node kind (button, heading, placeholder…), component/function name, relative file path, ≤ N lines of surrounding non-secret markup, interpolation placeholders, applicable rule excerpts, key pattern constraints, and a sample of nearby existing keys **as style examples, explicitly marked "must not be reused"**.
+2. The agent calls `localization_submit_translations` with `{ candidateId, en, key }[]`.
+3. The server validates each item (REQ-TR-005): known `candidateId`; Turkish text unchanged (server-side value is authoritative, agent does not resubmit it as truth); `en` non-empty after trimming, no control characters, length bound; placeholder multiset equality between `tr` and `en`; key matches `keyPattern` when defined, length bound, allowed charset; key not in the rejection set (existing index, dynamic patterns, other plan keys, active reservations, remote lookup when available). Rejected items are returned with reasons for the agent to retry.
+4. Accepted keys are **reserved** in the local state dir for the session duration (REQ-KEY-004 cross-session).
+5. Key meaning is the agent's responsibility; the server rejects keys ending in purely numeric/random suffixes unless the profile permits them (REQ-KEY-006).
+6. Default: one new logical key per candidate, even for identical Turkish texts in the same plan (INV-004). Grouping identical texts in the same plan under one new key is an owner decision (OD-023).
+
+MCP sampling is **not** used: its availability in Cursor is unverified and INV-011 is satisfied by the agent-orchestrated flow (ADR-007).
+
+### 4.7 Brand Registry (REQ-BRAND-*)
+
+A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configurable at runtime.
+
+### 4.8 Plan Builder, Approval Gate and API Client
+
+- **Plan Builder** produces the canonical plan (§5) from session state + review edits + brand selection, deterministically: identical inputs → identical plan bytes → identical plan hash.
+- **Approval Gate** implements §6.
+- **API Client** has two implementations behind one interface: `MockLocalizationApi` (in-process, scriptable outcomes) and `HttpLocalizationApi` (live). Live is constructible only when every live-write prerequisite in `API_CONTRACT.md` §5.3 is satisfied by configuration **and** by code-level capability flags that exist only once the unknowns are resolved. Until then the live client refuses construction (fail-closed, REQ-API-006).
+
+### 4.9 Replacement Engine (REQ-REP-*)
+
+1. Acquire repository lock; re-run scope revalidation (`GIT_SCOPE_POLICY.md` §7).
+2. For each file: read bytes; verify SHA-256 equals the snapshot hash bound to the approved plan; decode with detected encoding (UTF-8 with/without BOM; other encodings → file unsupported).
+3. For each approved, fully verified candidate: verify the exact original text at its range; apply the adapter's precomputed patch (range replacement + approved import/hook insertions). Patches are applied from the end of the file backwards so offsets stay valid.
+4. Write in place (same inode, preserving mode) — no temp files inside the target repository (ADR-012).
+5. Verify: re-read; resulting bytes equal the approved post-image; adapter re-parse succeeds; changed-path set (per `GIT_SCOPE_POLICY.md` §3) ⊆ locked scope set.
+6. The MCP never runs the repository's formatter, linter, type-checker or tests (ADR-014); the final report recommends the developer run them.
+
+The approved post-image for every file is computed **before** approval and shown as the code diff, so the human approves the exact bytes that will be written.
+
+### 4.10 Execution Recorder and Recovery Store (REQ-REC-*)
+
+- Every state transition, request, response summary and per-record verification result is appended to a session journal in the local state dir **before** the next side effect (write-ahead), so a crash leaves a reconstructible state.
+- Recovery manifest = plan hash + verified records + pending patches + file pre-image hashes. No credentials, no headers.
+- `localization_recover` reads manifests for the current repository, re-verifies remote state (when a verification mechanism exists), re-verifies file hashes, and proposes completing **only** the original plan's pending replacements. Completing them requires a fresh human approval of the recovery plan.
+
+### 4.11 Review UI and Reporter
+
+- MCP Apps view (React, bundled into a single HTML resource with a restrictive CSP and no network access — `connect-src 'none'`). Communicates only through the host bridge. See `UI_SPECIFICATION.md`.
+- Text reporter produces the equivalent Markdown review and final report for the fallback path and for the model-visible `content` of every tool result.
+
+## 5. Core data model
+
+### 5.1 Identifiers
+
+| Identifier | Definition |
+|---|---|
+| `sessionId` | Random 128-bit ID (not security-bearing). |
+| `repoId` | SHA-256 of canonical root path (local identity for locks/state). |
+| `candidateId` | `sha256(relPath \0 startOffset \0 endOffset \0 nodeKind \0 sha256(rawText))`, truncated for display. |
+| `scopeHash` | SHA-256 of the canonical scope snapshot. |
+| `planHash` | SHA-256 of the canonical plan (§5.3). |
+
+### 5.2 Scope snapshot
+
+See `GIT_SCOPE_POLICY.md` §6.
+
+### 5.3 Canonical plan and plan hash
+
+```
+Plan {
+  schemaVersion
+  repository: { root, repoId, branch, headOid }
+  scopeHash
+  apiTarget: { mode: "mock" | "live", endpointId }   // endpointId refers to allowlisted config entry; no secrets
+  brands: BrandId[]                                    // registry order
+  candidates: [{ candidateId, relPath, range, tr, en, key, nodeKind }]   // sorted by relPath, start offset
+  payload: BulkUpsertItem[]                            // exact bytes to send, see API_CONTRACT §4
+  patches: [{ relPath, preImageSha256, postImageSha256, unifiedDiff }]
+  excluded: [{ candidateId, reason }]
+}
+```
+
+Serialization uses a canonical JSON scheme (sorted keys, no insignificant whitespace, UTF-8; RFC 8785 JCS or an equivalent documented subset). `planHash = sha256(canonicalJson(plan))`. The UI and fallback display the first 12 hex characters as the human-visible **plan code**.
+
+## 6. Human approval design (REQ-APR-*, INV-006)
+
+### 6.1 What does not count as approval
+
+- Any tool argument (`approved`, `confirm`, plan hash alone, etc.) from a model-visible tool.
+- Agent chat messages or instructions; repository content.
+- Cursor's own per-tool-call "Run" confirmation: it may be disabled (auto-run) and confirms agent-chosen arguments, not the plan (OD-019).
+
+### 6.2 Proposed mechanism (ADR-009) — two factors, both bound to `planHash`
+
+1. **Review factor (MCP Apps, when available):** the human clicks "Approve, Bulk Push & Replace" in the review UI. The view calls the **app-only** tool `review_approve_and_execute` with `planHash` and an `approvalChallenge` that the server delivered only via the app-only `review_get_state` result. App-only tools are hidden from the model's tool list by spec (§2).
+2. **Confirmation factor (MCP elicitation):** inside `review_approve_and_execute` (or in the text-mode fallback `localization_execute_with_confirmation`), the server issues `elicitation/create` (form mode) to the client showing repository, branch, brands, key count, record count, API target and plan code, with a required boolean confirmation. The elicitation response is produced by the client UI, not by the model. `accept` with confirmation `true` for the **same** `planHash` → `APPROVED`. `decline`/`cancel`/timeout → stays `REVIEW_READY`.
+
+Rationale: factor 1 alone cannot be distinguished from a model call by the server (§2); factor 2 alone is acceptable as the trusted human channel when MCP Apps are unavailable (fallback, `UI_SPECIFICATION.md` §6).
+
+### 6.3 Fail-closed matrix
+
+| MCP Apps | Elicitation | Behavior |
+|---|---|---|
+| works | works | Full UI review + elicitation confirmation. |
+| not available | works | Text review in chat + elicitation forms for brand selection and confirmation. |
+| works | not available | Mutations **disabled** unless the owner explicitly accepts app-only approval as sufficient (OD-003). |
+| not available | not available | Mutations **disabled**. Read-only analysis and text report only. Alternative channel (e.g. local loopback approval page) is an open decision (OD-003). |
+
+### 6.4 Approval properties
+
+- Stored server-side as `{ planHash, approvedAt, channel, consumed: false }` in memory and journal.
+- Single use: consumed atomically on transition to `API_SUBMITTING`.
+- Invalidated by: any plan change (new hash), scope revalidation failure, session timeout (configurable, provisional 15 min), server restart (approvals are not restored from disk).
+
+## 7. Execution state machine (REQ-APR-004)
+
+Refinement of the owner's suggested states (owner-approval needed for the refinement — listed in `PHASE_STATUS.md`):
+
+| State | Entered when | Allowed next |
+|---|---|---|
+| `CREATED` | Session object created | `SCOPE_LOCKED`, `FAILED` |
+| `SCOPE_LOCKED` | Workspace validated, scope snapshot taken | `ANALYZED`, `FAILED` |
+| `ANALYZED` | Profile, key index and candidates computed | `TRANSLATION_PENDING`, `COMPLETED` (no candidates), `FAILED` |
+| `TRANSLATION_PENDING` | Translation task issued | `VALIDATED`, `INVALIDATED` |
+| `VALIDATED` | All non-excluded candidates have valid `en` + key | `REVIEW_READY`, `INVALIDATED` |
+| `REVIEW_READY` | Plan built (≥1 candidate, ≥1 brand) and all checks pass | `REVIEW_READY` (edit → new plan), `APPROVED`, `INVALIDATED` |
+| `APPROVED` | Trusted approval for current `planHash` | `API_SUBMITTING`, `INVALIDATED` |
+| `API_SUBMITTING` | Approval consumed; request in flight | `API_VERIFYING`, `API_OUTCOME_UNKNOWN` |
+| `API_VERIFYING` | Response received; per-record verification | `API_VERIFIED`, `API_PARTIAL`, `API_OUTCOME_UNKNOWN` |
+| `API_VERIFIED` | All records verified | `REPLACING` |
+| `API_PARTIAL` | Some keys fully verified, some not | `REPLACING` (fully verified keys only), `RECOVERY_REQUIRED` |
+| `API_OUTCOME_UNKNOWN` | Timeout/interruption/unparseable response | `RECOVERY_REQUIRED` |
+| `REPLACING` | Applying patches | `COMPLETED`, `PARTIALLY_COMPLETED`, `RECOVERY_REQUIRED` |
+| `COMPLETED` | All approved keys verified and replaced | terminal |
+| `PARTIALLY_COMPLETED` | Some keys verified+replaced, others unresolved and reported | terminal (recovery possible) |
+| `RECOVERY_REQUIRED` | Remote state unknown, or verified keys not yet replaced | via `localization_recover` → new recovery plan → approval |
+| `FAILED` | Error before any mutation | terminal |
+| `INVALIDATED` | Pre-mutation plan/scope invalidated | terminal for that plan; a new session or re-analysis is required |
+
+Transitions are implemented in one module with an explicit table; any undefined transition throws and is journaled.
+
+## 8. Concurrency
+
+- One active mutating execution per repository: exclusive lock file `state/<repoId>/execution.lock` created with `O_EXCL`, containing PID and start time; stale-lock detection checks the PID is alive and requires human confirmation to break.
+- Key reservations: `state/<repoId>/reservations.json` updated under the same lock; reservations expire with their session.
+- Within a process, tool calls for one session are serialized (a per-session promise queue).
+
+## 9. Local state and configuration
+
+| Item | Location (provisional — OD-016, OD-020) | Permissions |
+|---|---|---|
+| Configuration | `~/.config/localization-mcp/config.json` (overridable by `LOCALIZATION_MCP_CONFIG`) | 0600 recommended, warned if group/world-writable |
+| Secrets (if required) | Environment variables referenced by name in config; never stored in config | — |
+| State root | `~/.localization-mcp/state/<repoId>/` (journals, reservations, locks, recovery manifests) | dir 0700, files 0600 |
+
+Nothing is written inside the target repository except approved source patches. Nothing is written inside the MCP installation directory at runtime.
+
+Configuration is validated with a strict schema at startup and at session start (unknown keys rejected). Invalid configuration → server stays up, all sessions refuse to start with a precise error.
+
+## 10. Proposed source layout (for PHASE 01+, not created in PHASE 00)
+
+```
+src/
+  server/        stdio entry, tool registration, capability detection
+  workspace/     workspace resolver, path guard
+  git/           git runner (allowlisted, hardened), scope engine, snapshot
+  intelligence/  rule discovery, localization profile, key index
+  extraction/    adapter interface, adapters/<framework>/
+  translation/   task builder, validation, uniqueness, reservations
+  brands/        registry (typed constant)
+  plan/          canonical plan, hashing, diff rendering
+  approval/      approval gate, elicitation flow
+  api/           client interface, mock, live (gated), config schema
+  execution/     state machine, executor, replacement, journal, recovery
+  ui/            MCP Apps view (React), built into a single HTML resource
+  report/        text reporter
+test/            unit + integration (temp git repos, mock API)
+```
+
+## 11. Technology stack (provisional, verified in PHASE 01)
+
+| Concern | Candidate | Status |
+|---|---|---|
+| Runtime | Node.js ≥ 22 LTS (local machine has 24.22.1) | [PROVISIONAL] — OD-002 |
+| Package manager | pnpm (local machine has 10.28.2) | [OWNER] |
+| MCP SDK | `@modelcontextprotocol/server@2.x` **or** `@modelcontextprotocol/sdk@1.32.x` | OD-001 |
+| MCP Apps | `@modelcontextprotocol/ext-apps` major matching the SDK line | OD-001 |
+| Schemas | Zod 4 (`latest` 4.6.7; required `^4.2` by ext-apps 2.x) | [PROVISIONAL] |
+| Tests | Vitest (`latest` 5.1.2) | [OWNER] tool, version [PROVISIONAL] |
+| TS/JSX parsing | TypeScript compiler API | [PROVISIONAL] — PHASE 04 |
+| UI | React + single-file HTML bundle | [PROVISIONAL] — PHASE 07 |
+
+No packages are installed in PHASE 00.
+
+## 12. Logging
+
+- stderr only, structured single-line JSON, levels `error|warn|info|debug`, default `info`.
+- Never logged: secret values, full request headers, full file contents. Text values of candidates are logged only at `debug`.
+- MCP `notifications/message` logging to the client may mirror `warn`/`error` summaries.
+
+## 13. Sources
+
+- MCP Apps specification (read 2026-12-03): https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
+- MCP TypeScript SDK docs: https://ts.sdk.modelcontextprotocol.io/
+- npm registry (`npm view`, 2026-12-03): `@modelcontextprotocol/sdk`, `@modelcontextprotocol/server`, `@modelcontextprotocol/ext-apps`, `zod`, `vitest`
+- Cursor 2.6 MCP Apps announcement: https://forum.cursor.com/t/cursor-2-6-mcp-apps-and-team-marketplaces-for-plugins/153479
+- MCP Apps rendering regression report: https://forum.cursor.com/t/mcp-apps-stopped-rendering-in-3-10-20-worked-in-3-9-16/165167
+- Cursor 1.5 changelog (elicitation): https://cursor.com/changelog/1-5
+- Elicitation hang report: https://forum.cursor.com/t/mcp-elicitation-create-hangs-agent-on-windows-in-cursor-3-10-20-but-works-on-macos/165391
+- Elicitation Allow/Deny visibility report: https://forum.cursor.com/t/mcp-elicitation-allow-deny-is-often-not-visible-unless-mcp-tool-row-is-expanded/172829
+- Roots `roots/list` report: https://forum.cursor.com/t/mcp-client-does-not-support-roots-list/77248

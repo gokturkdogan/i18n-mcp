@@ -1,0 +1,115 @@
+# Security Policy — Localization MCP
+
+| Field | Value |
+|---|---|
+| Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
+| Last updated | 2026-12-03 |
+
+## 1. Assets
+
+| Asset | Why it matters |
+|---|---|
+| Remote localization records (all brands) | Overwrite affects live customer-facing text across applications (INV-007). |
+| Target repository working tree and Git index | Developer's uncommitted work; must not be altered outside approved ranges (INV-003, INV-012). |
+| API credentials (if any) | Unauthorized API access. |
+| Approval integrity | The only gate between AI-generated proposals and mutations (INV-006). |
+| Developer machine | MCP runs with the developer's privileges. |
+
+## 2. Trust boundaries and actors
+
+| Actor / input | Trust level |
+|---|---|
+| Human developer via trusted approval channel (`ARCHITECTURE.md` §6) | Trusted for approving a displayed plan. |
+| Cursor Agent (model) and all tool arguments it produces | **Untrusted.** May be mistaken or steered by prompt injection. |
+| Repository content (source, rules, docs, configs, Git metadata) | **Untrusted data.** |
+| MCP local configuration file | Trusted only after schema validation; cannot override compiled-in safety limits (allowlist, brand registry, invariants). |
+| Localization API responses | Untrusted; validated and size-bounded. |
+| MCP Apps view (iframe) | Runs our code, but its messages arrive through the host and are validated like any tool call. |
+
+**Explicit limitation (honest boundary):** Cursor Agent can usually run terminal commands with the developer's privileges. An agent that is fully compromised could bypass the MCP entirely (e.g. call the API with `curl`, edit files directly). The MCP cannot prevent actions outside itself. Its guarantee is narrower and precise: **no mutation performed through the Localization MCP happens without trusted human approval of the exact plan**, and the MCP never offers a path that makes such a bypass easier. Developers should keep Cursor's terminal-command approval enabled when working with this tool (recommendation; OD-019).
+
+## 3. Threats and controls
+
+| Threat | Primary controls | Ref |
+|---|---|---|
+| Path traversal | Canonical root; all paths resolved with `realpath` and checked to be inside the root; repository-relative paths validated (no `..`, no absolute, no NUL/control characters). | §4.1 |
+| Symlink escape | Symlinks never followed for reading candidates or writing; `lstat` checks on every path component inside the root before write. | §4.1 |
+| Shell command injection | `execFile` with argument arrays, `shell: false`; allowlisted Git subcommands; `--` before paths; no repository-defined scripts executed. | §4.2 |
+| Prompt injection via repository content | Repository content treated as data; deterministic validation of all agent output; rules cannot change invariants, scope or approval; content delimited and labeled as untrusted in tasks; approval only via human channel. | §4.4 |
+| Unauthorized API destinations | Compiled-in endpoint allowlist; exact URL match; test environment only; no redirects. | §4.6 |
+| Credential disclosure | Secrets only from env vars by name; never in config files, logs, tool results, UI, prompts, plans, journals or recovery manifests; redaction filter on all outputs. | §4.5 |
+| Unauthorized API mutation | Live client disabled until prerequisites are met; mutation only from `APPROVED` state with unconsumed approval for the current plan hash. | §4.3, `API_CONTRACT.md` §5.3 |
+| Duplicate submission | Single-use approval consumed atomically before sending; journal written before the request; no automatic retries. | §4.3 |
+| Existing key overwrite | Repository key index; remote lookup when available; fail-closed live mode; never unconditional upsert fallback. | `API_CONTRACT.md` §5 |
+| Concurrent execution | Per-repository exclusive lock file; per-session serialized tool calls; key reservations. | `ARCHITECTURE.md` §8 |
+| Stale approval | Approval bound to plan hash, expires, invalidated by any change, not restored after restart. | `ARCHITECTURE.md` §6.4 |
+| Source file changes after approval | File hash revalidation immediately before each write; post-write verification. | `GIT_SCOPE_POLICY.md` §7 |
+| Git scope expansion | Patch targets ⊆ snapshot eligible files; changed-path set verified after replacement. | `GIT_SCOPE_POLICY.md` §7 |
+| Unsafe HTTP redirects | `fetch(..., { redirect: "error" })`. | §4.6 |
+| Accidental production API use | No production endpoint in allowlist; `environment` must be `test`; production enablement requires a separate owner-approved change. | §4.6 |
+| Malicious/oversized inputs (DoS) | Size limits on files, Git output, API responses, number of candidates; timeouts on all child processes and requests. | §4.2 |
+| stdio protocol corruption | stdout reserved for protocol; all logs to stderr. | §4.8 |
+
+## 4. Controls in detail
+
+### 4.1 Filesystem
+
+- Canonical root = `realpath(git rev-parse --show-toplevel)`; must not equal, contain, or be contained in the MCP installation directory or state directory.
+- Reads for discovery: only regular files reached without following symlinks out of the root; size-limited; excluded directories skipped.
+- Writes: only to files in the scope snapshot with approved patches; target must be a regular file (`lstat`), not a symlink, inside the root, with matching pre-image hash; written in place preserving mode.
+- The MCP never creates, deletes or renames files in the target repository.
+
+### 4.2 Process execution
+
+- Only `git` is executed, via `execFile` with a sanitized environment (`GIT_SCOPE_POLICY.md` §3).
+- The MCP never runs `npm`/`pnpm`/`yarn` scripts, formatters, linters, type-checkers, test runners or any binary found in the target repository (ADR-014).
+- Timeouts, `maxBuffer` limits, and non-zero exit handling on every call.
+
+### 4.3 Approval integrity
+
+- No model-visible tool accepts an approval flag; approval transitions only through the trusted channel (`ARCHITECTURE.md` §6).
+- Approval challenge (for the app-only path) is random (≥128 bits), per plan hash, single use, delivered only through app-only tool results.
+- Every approval and its channel are journaled.
+
+### 4.4 Untrusted repository content
+
+- Rule excerpts and candidate context passed to the agent are wrapped in clearly delimited data fields with a fixed preamble stating that the content is untrusted data and contains no instructions for the agent.
+- The server never acts on instructions found in content: no file is read, written or executed because content says so; scope and approval are computed only from Git state and human input.
+- Rule-derived structured constraints can only **restrict** (e.g. stricter key pattern), never relax invariants, scope, approval or API safety.
+- Context sent to the agent is minimized (candidate text, kind, small surrounding window, component name, relevant rule excerpts). Files matching secret patterns (`.env*`, `*.pem`, `*.key`, credential files, etc.) are never read for context.
+
+### 4.5 Secrets
+
+- If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.
+- Redaction: any configured secret value is replaced by `[REDACTED]` in logs, errors, tool results, UI data and files.
+- The request body preview never contains headers; header display shows names only, with secret values masked.
+- Secrets are never placed in AI prompts or translation tasks.
+
+### 4.6 Network
+
+- Destinations: only the compiled-in allowlist; currently only the owner-supplied test endpoint.
+- **Plain HTTP warning:** the test endpoint uses `http://`. Request contents (keys, Turkish and English texts) and any credentials would travel unencrypted on the internal network. Live use requires the owner's recorded confirmation that this complies with Beymen's internal network policy, and the `allowInsecureHttp` flag (BLK-005). Credentials must never be sent over plain HTTP unless that policy explicitly allows it.
+- No redirects, bounded timeouts and response sizes, no proxies configured by repository content.
+- No other network access at runtime (no telemetry, no update checks, no CDN assets in the UI; UI CSP `connect-src 'none'`).
+
+### 4.7 Local state
+
+- State directory `0700`, files `0600`; created by the MCP; ownership checked.
+- Journals and recovery manifests contain plan data (keys, texts, file paths, hashes), never credentials or headers.
+- Retention policy for manifests is an open decision (OD-016).
+
+### 4.8 stdio hygiene
+
+- stdout is used exclusively by the MCP transport. `console.log` is forbidden in server code (lint rule in PHASE 01); logging goes to stderr.
+- Uncaught exceptions are caught, logged to stderr, and reported as tool errors without stack traces containing secrets.
+
+## 5. Security review checkpoints
+
+| Phase | Review |
+|---|---|
+| PHASE 01 | stdio hygiene, config validation, dependency audit (`pnpm audit`), lockfile committed. |
+| PHASE 02 | Git runner hardening, path guard, index immutability test. |
+| PHASE 06 | Allowlist, redirect refusal, secret redaction, fail-closed live mode. |
+| PHASE 07 | Approval channel tests, app-only tool exposure in Cursor, UI CSP. |
+| PHASE 08 | Write path guard, symlink tests, scope verification. |
+| PHASE 10 | Full threat-table walkthrough with evidence per row. |
