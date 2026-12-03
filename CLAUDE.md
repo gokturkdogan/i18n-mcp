@@ -25,9 +25,14 @@ Permanent rules for anyone (human or AI) developing this repository. The authori
 
 ## Engineering rules
 
-- TypeScript strict mode; pnpm; Vitest. Every new dependency needs a one-line justification in `docs/DECISION_LOG.md` (INV-010).
+- Run `pnpm check` (typecheck → lint → build → test) before reporting any phase result; report actual exit codes and counts.
+- TypeScript strict mode (TS 6.0.3 pinned, ADR-021); ESM/NodeNext; pnpm; Vitest. Every new dependency needs a one-line justification in `docs/DECISION_LOG.md` (INV-010). Pin exact versions; no prereleases without owner approval.
+- MCP SDK: `@modelcontextprotocol/server` v2 + `@modelcontextprotocol/ext-apps` (ADR-019). Do not add the v1 `@modelcontextprotocol/sdk`.
+- Capability evidence: the server may report `advertised`/`observed`, never `verified`; Cursor verification is recorded by a human in `docs/CURSOR_COMPATIBILITY.md`.
+- Probe results (elicitation, app actions) are never authorization and must never be wired to a mutation.
+- Never edit `~/.cursor/mcp.json` or any Cursor configuration automatically.
 - stdout is reserved for the MCP protocol. No `console.log` in server code; log to stderr.
-- Child processes: `execFile` with argument arrays only, `shell: false`, only allowlisted `git` subcommands.
+- Child processes: `execFile` with argument arrays only, `shell: false`, only allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` §3 and the side-effect test.
 - All filesystem access to target repositories goes through the path guard; writes only through the replacement engine.
 - All tool inputs and outputs are schema-validated. No tool accepts an approval flag.
 - The brand registry is a frozen constant; brands are identified by `brandId` and `(tenantId, storeId)`, never `storeId` alone.

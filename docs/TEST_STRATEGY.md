@@ -32,7 +32,7 @@
 |---|---|---|
 | Workspace | no target given; cwd = MCP dir; target = MCP dir/state dir; non-Git dir; bare repo; `..` traversal; symlinked path to outside; conflicting sources; multi-root roots | AC-002, AC-003 |
 | Git scope | staged-only; unstaged-only; staged then reverted in working tree; staged + further unstaged edit; untracked; ignored; added; deleted; `git mv` rename; manual rename (delete + untracked); binary; unsupported extension; symlink file; submodule; empty scope; unborn HEAD; merge in progress; unmerged entries; path with spaces/unicode/Turkish characters | AC-004 |
-| Text eligibility | unchanged text in changed file; whitespace-only; reformat/rewrap; attribute reorder; move within file; move across files; genuine modification; duplicate texts with ambiguous excess; text already localized | AC-005 |
+| Text eligibility (occurrence-aware, COR-001) | unchanged text in changed file; whitespace-only; reformat/rewrap; attribute reorder; move within file; move across files; **copy of an existing string into a new UI location (only the new occurrence is a candidate — the `Keşfet` example)**; same string added in two new places (two candidates, two keys — COR-002); genuine modification; reordered identical siblings plus one added (ambiguous → manual review); text already localized | AC-005 |
 | Git immutability | `.git/index` bytes + mtime and `git status --porcelain=v2` identical before/after a full mock run; HEAD unchanged; no new refs or stash entries | AC-006 |
 | Rules & profile | `.mdc` with globs and alwaysApply; nested AGENTS.md scoping; conflicting rules → ambiguity → replacement blocked; no rules → inferred profile labeled as inferred; instruction-like text in rules ignored | REQ-RULE-*, AC-022 |
 | Key index | resource files; translation calls; constants; dynamic template keys (pattern + unresolved count); uncommitted new keys; excluded dirs; provenance recorded; completeness reported as partial when unresolved | REQ-KEY-001…003 |
@@ -47,6 +47,22 @@
 | Recovery | API verified + replacement failed → manifest contents and permissions; recovery completes only own keys; pre-image mismatch → abandoned and reported; no resend of verified records; no new keys | AC-021 |
 | Protocol | stdout contains only valid JSON-RPC frames during a full run; logs on stderr; tool output schemas validated | AC-001 |
 | Design preservation | golden-file comparison: only approved ranges differ between pre- and post-image | AC-019 |
+
+## 3a. PHASE 01 implemented tests (foundation)
+
+| File | Covers |
+|---|---|
+| `tests/unit/config.test.ts` | defaults, platform paths, explicit config, invalid configs, mutation cannot be enabled, precedence, env validation, permission warning, example files |
+| `tests/unit/logger.test.ts` | stderr JSON lines, levels, redaction (keys, values, errors), structured tool errors without internals |
+| `tests/unit/probe-logic.test.ts` | brand fixture equals `BRAND_REGISTRY.md` §2, composite identity, Select All tri-state, toggling, synthetic payload, version |
+| `tests/unit/app-probe-html.test.ts` | required content, no external resources, single inline script, `node --check` validity, official `App` class intact, bundle shape guard |
+| `tests/integration/server.test.ts` | initialize/protocol, tool discovery (exactly 6), annotations, MCP Apps metadata/visibility, resource MIME type, health, capabilities statuses, invalid input, app action echo, fail-closed on invalid config |
+| `tests/integration/elicitation.test.ts` | unsupported, accept, decline, cancel, invalid content, invalid action, timeout, app-probe confirmation |
+| `tests/integration/workspace.test.ts` | valid root, spaces + Turkish characters, nested, unborn HEAD, relative/traversal/control/missing, non-Git, install dir, home dir, symlink + allowedRoots escape, ambiguity, uninterpolated placeholder, roots single/multi, not-specified, no repo/index mutation, roots via test client |
+| `tests/integration/stdio.test.ts` | compiled server via SDK stdio client; stdout contains only JSON-RPC lines with debug logging; stderr JSON logs; clean exit on stdin close and SIGTERM; degraded start with invalid config |
+| `tests/integration/side-effects.test.ts` | static scans (no network code, no fs write APIs, child processes only in the Git runner without shell, read-only Git allowlist, no approval-like inputs or mutation-named tools); full probe session with accepted confirmations leaves the temp repo and `.git/index` byte-identical; no blocked network attempts |
+
+Observed during PHASE 01: a plain `git status` (without `--no-optional-locks`) run by a test helper rewrote `.git/index` (mtime changed). This confirms the need for `--no-optional-locks` in every Git call (GIT_SCOPE_POLICY §3) and the test helper was corrected.
 
 ## 4. Fixtures
 

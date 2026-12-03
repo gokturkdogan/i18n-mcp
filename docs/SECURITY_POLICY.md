@@ -67,9 +67,11 @@
 
 ### 4.3 Approval integrity
 
-- No model-visible tool accepts an approval flag; approval transitions only through the trusted channel (`ARCHITECTURE.md` §6).
-- Approval challenge (for the app-only path) is random (≥128 bits), per plan hash, single use, delivered only through app-only tool results.
+- No tool accepts an approval flag; approval transitions only through the host-presented confirmation channel bound to the exact pending request (`ARCHITECTURE.md` §6, REQ-APR-007).
+- MCP Apps visibility is not authorization; the app-only `approvalChallenge` is a staleness check only.
+- Unsupported, declined, cancelled, timed-out, malformed or unverified confirmations fail closed.
 - Every approval and its channel are journaled.
+- **PHASE 01 status:** the server contains **no** mutation execution path at all. Diagnostic probes (`localization_probe_approval`, the app probe action) only report outcomes; a probe result is never stored as or converted into an authorization.
 
 ### 4.4 Untrusted repository content
 
@@ -107,7 +109,7 @@
 
 | Phase | Review |
 |---|---|
-| PHASE 01 | stdio hygiene, config validation, dependency audit (`pnpm audit`), lockfile committed. |
+| PHASE 01 | stdio hygiene, config validation, dependency audit (`pnpm audit`), lockfile present, no network/write/shell code paths (enforced by automated source scans), app probe has no external resources. |
 | PHASE 02 | Git runner hardening, path guard, index immutability test. |
 | PHASE 06 | Allowlist, redirect refusal, secret redaction, fail-closed live mode. |
 | PHASE 07 | Approval channel tests, app-only tool exposure in Cursor, UI CSP. |

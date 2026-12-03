@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Document status | PHASE 00 draft — awaiting project owner approval |
+| Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
 | Last updated | 2026-12-03 |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
@@ -34,7 +34,7 @@ Every requirement, decision and contract statement in `docs/` carries one of the
 | Target repository | The frontend Git working tree being localized. Never the MCP's own installation directory. |
 | Locked scope | The scope snapshot taken at session start: eligible files, their baseline and current content hashes, and changed ranges. See `GIT_SCOPE_POLICY.md`. |
 | Candidate | A single static user-facing text node, newly introduced or genuinely modified within the locked scope, with a stable candidate identity. |
-| Logical key | A newly generated localization key for one candidate (or one approved group of identical candidates in the same plan — see OD-023). |
+| Logical key | A newly generated localization key for exactly one candidate occurrence (REQ-KEY-009). It may be replicated across selected brands. |
 | Record | One API body item: one logical key × one brand, carrying `tr` and `en` values. |
 | Plan | The complete, canonical execution plan: repository identity, scope snapshot hash, candidates, translations, keys, selected brands, API payload and source patch. Identified by its plan hash. |
 | Brand | One entry in the brand registry, identified by internal brand ID and composite `(tenantId, storeId)`. |
@@ -84,8 +84,10 @@ Format: `ID — statement — label — detailed in`.
 | REQ-GIT-003 | Committed branch changes are never included by default. Branch comparison is a separate opt-in mode. | [OWNER] / opt-in mode [FUTURE] | GIT_SCOPE_POLICY §8 |
 | REQ-GIT-004 | Deterministically handle added, modified, renamed, deleted, reverted, binary, ignored, unsupported, empty-scope, merge-conflict, unborn-HEAD and concurrently changing files. | [OWNER] | GIT_SCOPE_POLICY §4 |
 | REQ-GIT-005 | Distinguish file-level eligibility from text-level eligibility. A changed file does not authorize changing every text in it. | [OWNER] | GIT_SCOPE_POLICY §5 |
-| REQ-GIT-006 | Only newly introduced or genuinely modified user-facing static text nodes become candidates; unchanged existing text stays untouched. | [OWNER] | GIT_SCOPE_POLICY §5 |
+| REQ-GIT-006 | Only newly introduced or genuinely modified user-facing static text **occurrences** become candidates; unchanged existing occurrences stay untouched. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §5 |
 | REQ-GIT-007 | Whitespace-only, formatting-only and moved-unchanged text does not create candidates. | [OWNER] | GIT_SCOPE_POLICY §5.3 |
+| REQ-GIT-011 | Eligibility is decided per occurrence, not per string value: a new occurrence of a string that already exists in `HEAD` (e.g. a copied `<button>Keşfet</button>` in a new UI location) is eligible; the original occurrence is not. Correspondence uses structural matching (AST node identity/kind, parent and component context, baseline vs current representation, changed ranges, relative occurrence). When correspondence cannot be established reliably, the affected occurrences are reported as ambiguous and never auto-replaced. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §5 |
+| REQ-GIT-012 | Review allows excluding changed files and candidates; exclusion only narrows the locked scope and can never expand it. | [OWNER] (COR-003) | UI_SPECIFICATION §3.3 |
 | REQ-GIT-008 | Create a scope snapshot (repository identity, branch, HEAD, eligible paths, ranges, content hashes, candidate identities, original content). | [OWNER] | GIT_SCOPE_POLICY §6 |
 | REQ-GIT-009 | Any unexpected change to the plan, target file content or relevant Git state invalidates execution until re-review. | [OWNER] | GIT_SCOPE_POLICY §7 |
 | REQ-GIT-010 | Git access is read-only: no mutating commands and no index writes (including opportunistic index refresh). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §3 |
@@ -114,6 +116,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-KEY-006 | Generate meaningful alternatives from component, feature and context; no arbitrary numeric suffixes or random identifiers unless the repository rules require them. | [OWNER] | ARCHITECTURE §4.6 |
 | REQ-KEY-007 | Replicating one logical key across selected brands is intentional and is not a duplicate-key error. | [OWNER] | BRAND_REGISTRY §4 |
 | REQ-KEY-008 | Check key existence against the remote localization service for each selected brand when a reliable lookup mechanism exists. | [OWNER] / mechanism [UNKNOWN] [BLOCKER BLK-001] | API_CONTRACT §5 |
+| REQ-KEY-009 | Each independently eligible new occurrence receives its own new key; identical Turkish strings at different eligible locations never automatically share a key. A recovery operation completing its own previously approved and verified creation is not reuse. | [OWNER] (COR-002, resolves OD-023) | ARCHITECTURE §4.6 |
 
 ### 5.5 Static text extraction (REQ-EXT)
 
@@ -174,7 +177,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-UI-006 | Primary action labeled “Approve, Bulk Push & Replace”, disabled while any mandatory validation fails; never reports success before server-side success. | [OWNER] | UI_SPECIFICATION §3.7 |
 | REQ-UI-007 | Final result distinguishes verified records, failures, unknown outcomes, applied replacements and unresolved replacements; no misleading success state. | [OWNER] | UI_SPECIFICATION §3.8 |
 | REQ-UI-008 | Light and dark themes where the host permits. | [OWNER] | UI_SPECIFICATION §5 |
-| REQ-UI-009 | A safe fallback review workflow exists when the host does not render MCP Apps. | [OWNER] | UI_SPECIFICATION §6 |
+| REQ-UI-009 | A safe fallback review workflow exists when the host does not render MCP Apps. A text-only fallback serves compatibility and diagnostics; it does **not** by itself satisfy the interactive review requirement (REQ-UI-001…007). If native MCP Apps are unreliable, a safe interactive alternative must be proposed for owner approval. | [OWNER] (COR-005) | UI_SPECIFICATION §6 |
 
 ### 5.10 Approval and execution integrity (REQ-APR)
 
@@ -186,6 +189,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-APR-004 | Execution follows an explicit state machine; tools cannot skip states. | [OWNER] | ARCHITECTURE §7 |
 | REQ-APR-005 | Duplicate execution and concurrent operations on the same plan or repository are prevented. | [OWNER] | ARCHITECTURE §8 |
 | REQ-APR-006 | If no trusted human approval mechanism is available in the host, mutation tools remain disabled (fail closed) and the limitation is reported. | [OWNER] | OPEN_DECISIONS OD-003 / BLK-007 |
+| REQ-APR-007 | Not accepted as approval: `approved=true`-style arguments, agent-generated approval strings, unverified UI-origin claims, client-side approval flags, tokens the agent can obtain or generate, a successful tool invocation, or MCP Apps tool visibility. The human confirmation response must be associated with the exact pending request and plan; unsupported, denied, cancelled, timed-out, malformed or otherwise unverified confirmation fails closed. | [OWNER] (COR-004) | ARCHITECTURE §6 |
 
 ### 5.11 Scoped code replacement (REQ-REP)
 
@@ -241,7 +245,7 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-002 | With `process.cwd()` set to the MCP install directory and no explicit target, the session refuses to start. | REQ-WS-001, REQ-WS-004 |
 | AC-003 | A target path that escapes via `..` or a symlink, or that resolves to a non-Git directory, is rejected. | REQ-WS-002, REQ-WS-005 |
 | AC-004 | Staged-only, unstaged-only, staged-then-reverted, untracked, renamed, deleted, binary and ignored file fixtures produce the scope defined in `GIT_SCOPE_POLICY.md` §4 exactly, with no duplicate candidates. | REQ-GIT-001…004 |
-| AC-005 | Unchanged texts in a changed file, whitespace-only edits, formatting-only edits and moved texts produce zero candidates. | REQ-GIT-005…007 |
+| AC-005 | Unchanged texts in a changed file, whitespace-only edits, formatting-only edits and moved texts produce zero candidates; a copied occurrence of an existing string in a new UI location produces exactly one candidate (the new occurrence); unresolvable correspondence produces ambiguity, not candidates. | REQ-GIT-005…007, REQ-GIT-011 |
 | AC-006 | `.git/index` bytes and mtime are identical before and after a full mock-mode run. | REQ-GIT-010, INV-012 |
 | AC-007 | A proposed key that exists in any repository definition, usage, other uncommitted change, the same plan or another session's reservation is rejected — including when the Turkish value matches. | REQ-KEY-004, INV-004 |
 | AC-008 | Agent output with wrong candidate ID, altered Turkish text, empty English, missing/extra interpolation placeholders or non-compliant key is rejected with a per-candidate reason. | REQ-TR-005 |

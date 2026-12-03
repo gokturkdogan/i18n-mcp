@@ -5,6 +5,23 @@
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
 | Last updated | 2026-12-03 |
 
+## 0. Implemented in PHASE 01 — diagnostic tools (all read-only)
+
+These are the **only** tools the server exposes today. None has a side effect on any repository, Git index or remote system; none accepts an approval input. All return `content` (text) plus `structuredContent`; errors use the §5 error model with codes from `src/errors.ts` (`CONFIG_INVALID`, `INVALID_INPUT`, `CAPABILITY_UNSUPPORTED`, `WORKSPACE_NOT_SPECIFIED`, `WORKSPACE_INVALID`, `WORKSPACE_AMBIGUOUS`, `WORKSPACE_FORBIDDEN`, `PATH_ESCAPE`, `GIT_UNAVAILABLE`, `DIAGNOSTIC_TIMEOUT`, `USER_CANCELLED`, `TRANSPORT_FAILURE`, `INTERNAL_ERROR`). Unexpected errors return `INTERNAL_ERROR` with a reference ID; details go to stderr only.
+
+| Tool | Visibility | Input | Output (structured) | Side effects | Prerequisites / failure |
+|---|---|---|---|---|---|
+| `localization_health` | model | none | server identity, `transport: "stdio"`, runtime, `phase`, `readiness` (`ready`/`degraded`), configuration status, `mutations` (all `"disabled"`), `apiConnectivity: { status: "not-checked" }` — validated by `outputSchema` | none; no network | always available, also with invalid config |
+| `localization_get_capabilities` | model | none | negotiated protocol version, client info, advertised client capabilities, per-capability evidence (`unsupported`/`advertised`/`observed`/`unknown`, `verified: false`) for elicitation, MCP Apps, roots, sampling; workspace context; tool list | none | always available |
+| `localization_probe_workspace` | model | `{ workspacePath?: string (absolute), useRoots?: boolean = true }` | resolution (`resolved`/`not-specified`/`ambiguous`/`invalid` + code), per-candidate validation (source, canonical path, repository root, nested, symlink, branch, HEAD state), roots status, env interpolation status, `processCwd.usedForResolution: false` | runs `git rev-parse`/`git symbolic-ref` only (`--no-optional-locks`); may send `roots/list` to the client | `CONFIG_INVALID` if config invalid |
+| `localization_probe_approval` | model | none | `{ probeId, outcome: accepted\|declined\|cancelled\|timed_out\|unsupported\|invalid\|unknown, confirmValue, detail, authorization: "none", mutationPathExists: false }` | sends one form `elicitation/create` if advertised | `CONFIG_INVALID`; result is never authorization |
+| `localization_probe_app` | model + app (`_meta.ui.resourceUri = ui://localization-mcp/compatibility-probe`) | none | `{ kind: "localization-mcp/app-probe", diagnosticOnly, notice, brands, syntheticTranslation }` | none (host may then read the UI resource) | `CONFIG_INVALID` |
+| `localization_probe_app_action` | **app only** (`visibility: ["app"]`) | `{ selectedBrandIds: BrandId[] (unique, ≤5), requestConfirmation?: boolean = false }` | echo with selected brands (composite tenant/store), counts, synthetic payload, optional confirmation outcome, `apiRequestSent: false`, `repositoryModified: false`, `callerOrigin: "unverified…"` | optional elicitation | invalid brand IDs/duplicates rejected; `CONFIG_INVALID` |
+
+Resource: `ui://localization-mcp/compatibility-probe` (`text/html;profile=mcp-app`, `_meta.ui.prefersBorder: true`, no CSP domains declared ⇒ host default restrictive CSP).
+
+The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
+
 ## 1. Design principles
 
 - **Session-oriented, narrow surface.** Tools operate on a server-side session whose state machine (`ARCHITECTURE.md` §7) decides what is allowed. No tool can skip a state.
@@ -32,7 +49,7 @@
 
 Hints are informational for the host; the server never relies on them for safety.
 
-PHASE 01 additionally introduces a diagnostic, read-only `localization_server_info` tool (server version, detected host capabilities; no repository access). Whether it remains in the final surface is decided in PHASE 11.
+The PHASE 01 diagnostic tools actually implemented are specified in §0 below; they replace the placeholder `localization_server_info` name used in PHASE 00. Whether they remain in the final surface is decided in PHASE 11.
 
 ## 3. Model-visible tools
 
@@ -115,7 +132,7 @@ Note: in fallback mode the human sees the full diff and payload only in the chat
 
 ## 4. App-only tools (`_meta.ui.visibility: ["app"]`)
 
-The server treats app-only tools as **untrusted callers** too (the server cannot distinguish caller origin — `ARCHITECTURE.md` §2), which is why execution still requires the elicitation confirmation.
+The server treats app-only tools as **untrusted callers** too (the server cannot distinguish caller origin — `ARCHITECTURE.md` §2), which is why execution still requires the elicitation confirmation. Visibility is not authorization (COR-004). The `approvalChallenge` below is only a staleness/anti-accident check binding the view to the current plan; it is **not** an approval factor, because an agent able to call app-only tools could read it.
 
 ### 4.1 `review_get_state`
 

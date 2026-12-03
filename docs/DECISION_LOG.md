@@ -11,9 +11,11 @@
 | **Owner-mandated** | Directly derived from an explicit owner requirement in the PHASE 00 brief. Recorded as a decision for traceability; changing it requires an owner change request. |
 | **Proposed** | Architect's recommendation. **Not approved.** Becomes `Approved` only when the owner approves it (date and approver recorded). |
 | **Approved** | Approved by the owner. |
+| **Verified** | Backed by executed evidence (named in the entry). Automated evidence never implies Cursor GUI verification. |
+| **Blocked** | Approved direction that cannot take effect until a blocker is resolved. |
 | **Superseded** | Replaced by a later decision (link). |
 
-No decision in this log currently has status `Approved`. Owner approval of the PHASE 00 report may approve some or all `Proposed` entries.
+The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), subject to corrections COR-001…COR-005. Statuses below reflect that approval. **Verified** is used only for decisions backed by executed evidence and states which evidence.
 
 ## Decisions
 
@@ -22,41 +24,41 @@ No decision in this log currently has status `Approved`. Owner approval of the P
 - **Decision:** Node.js + strict TypeScript + pnpm; official MCP TypeScript SDK; stdio transport; no remote hosting or infrastructure.
 
 ### ADR-002 — Session-oriented, narrow tool surface with server-side state machine
-- **Status:** Proposed
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (server-owned session model and controlled state machine retained)
 - **Context:** The brief requires that tools cannot bypass execution states and that low-level mutation tools are not exposed.
 - **Decision:** ~8 model-visible tools and 3 app-only tools operating on a server-held session (`MCP_TOOL_CONTRACTS.md`). Mutation only inside execution tools that obtain approval themselves.
 - **Alternatives:** one tool per engine (more flexible, but exposes intermediate states and makes bypass easier); a single monolithic tool (cannot support the agent translation round-trip).
 
 ### ADR-003 — Explicit workspace resolution; roots optional; `cwd` never used
-- **Status:** Proposed (depends on OD-004 spike)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (direction); refined by ADR-023; Cursor behavior pending manual verification
 - **Decision:** Agreement-required resolution from tool argument, configured env value and single MCP root (`ARCHITECTURE.md` §4.1); human sees the resolved repository before approval.
 - **Context:** Cursor `roots/list` reportedly unsupported (community reports); `process.cwd()` of a stdio server is not the workspace.
 
 ### ADR-004 — Net working-tree scope via a single HEAD comparison
-- **Status:** Proposed (semantics Owner-mandated by REQ-GIT-001/002)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (COR-003 retains working tree vs HEAD as default scope)
 - **Decision:** `git diff HEAD --name-status -z -M` + `git ls-files --others --exclude-standard -z`; hardened, read-only Git runner with `--no-optional-locks` (`GIT_SCOPE_POLICY.md` §3).
 - **Alternatives:** concatenating `--cached` and unstaged diffs (rejected by the brief: duplicates/reverted candidates); libgit2 bindings (extra native dependency, INV-010).
 
 ### ADR-005 — Text-level eligibility by normalized multiset comparison within changed hunks
-- **Status:** Proposed
+- **Status:** Superseded by ADR-018 (rejected by owner, COR-001)
 - **Decision:** `GIT_SCOPE_POLICY.md` §5: candidates are text nodes whose normalized value has positive excess over the baseline and lie in changed hunks; ambiguity → manual review; cross-file moves excluded by default.
 - **Alternatives:** line-diff only (flags reformatted and moved text — violates REQ-GIT-007); full AST tree-diff (complex, fragile; INV-010).
 
 ### ADR-006 — Localization Profile; deterministic enforcement only of structured constraints
-- **Status:** Proposed
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (repository-specific rules discovery retained)
 - **Decision:** Rules are discovered and excerpted; only structured fields (key regex, translation access pattern) are enforced deterministically; excerpts are shown to agent and human. Missing/ambiguous conventions block replacement for affected candidates.
 - **Rationale:** Natural-language rules cannot be reliably compiled; pretending otherwise would give false assurance.
 
 ### ADR-007 — Translation via agent-orchestrated structured task, no sampling
-- **Status:** Proposed (INV-011 Owner-mandated)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (deterministic validation of AI-generated proposals retained)
 - **Decision:** Server issues a task; the Cursor Agent returns `{candidateId, en, key}`; server validates. MCP sampling is not used because Cursor support is unverified.
 
 ### ADR-008 — Canonical plan and SHA-256 plan hash bind approval
-- **Status:** Proposed
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (direction); implemented with the payload in PHASE 06 (RM-02)
 - **Decision:** Canonical JSON (RFC 8785 JCS or documented equivalent) of the full plan, including payload bytes and file post-image hashes; approval references the hash; plan code (12 hex chars) shown to humans.
 
 ### ADR-009 — Two-factor human approval: MCP Apps review + elicitation confirmation; fail closed
-- **Status:** Proposed (blocked by BLK-007, OD-003)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 as direction, refined by COR-004 (ARCHITECTURE.md §6.2); **Blocked** by BLK-007 until Cursor confirmation behavior is verified
 - **Context:** MCP Apps spec gives no way to distinguish app-originated tool calls from model calls; elicitation responses come from the client UI. Both features have reported reliability issues in Cursor.
 - **Decision:** `ARCHITECTURE.md` §6. Text-mode fallback with elicitation only. No trusted channel → no mutation.
 - **Alternatives:** Cursor's per-tool "Run" approval (can be auto-approved; confirms agent args, not the plan — rejected as sole factor); typed confirmation code in chat (the agent sees the code — rejected); local loopback browser approval page (viable but adds an HTTP listener and browser step — kept as OD-003 option).
@@ -69,7 +71,7 @@ No decision in this log currently has status `Approved`. Owner approval of the P
 - **Status:** Owner-mandated (INV-008, brief §18)
 
 ### ADR-012 — Minimal in-place range patching; no formatter or AST reprinting
-- **Status:** Proposed (preservation requirements Owner-mandated)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (minimal range-based replacement retained)
 - **Decision:** Apply precomputed byte-range patches back-to-front after hash revalidation; write in place preserving mode; no temporary files in the target repository; human approves exact post-image.
 - **Trade-off:** Atomic temp-file+rename would create transient files in the target repository (scope concern) and replace the inode; in-place write accepts a tiny partial-write risk mitigated by post-write verification and recovery manifest.
 
@@ -86,13 +88,68 @@ No decision in this log currently has status `Approved`. Owner approval of the P
 - **Status:** Owner-mandated (brief §11)
 
 ### ADR-016 — MCP SDK line chosen by PHASE 01 spike
-- **Status:** Proposed
+- **Status:** Superseded by ADR-019 (decided in PHASE 01)
 - **Context:** npm `latest` (2026-12-03): `@modelcontextprotocol/sdk` 1.32.2 (v1 maintenance line) vs `@modelcontextprotocol/server` 2.4.0; `@modelcontextprotocol/ext-apps` 2.x requires the v2 packages, 1.7.x requires sdk ≥ 1.29.
 - **Decision:** Resolve OD-001 with evidence from the PHASE 01 spike in Cursor.
 
 ### ADR-017 — One new key per candidate by default
-- **Status:** Proposed (OD-023)
+- **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (COR-002; OD-023 resolved)
 - **Decision:** Identical Turkish texts at different candidate locations in one plan each get their own new key, per INV-004's "every newly accepted candidate". Grouping requires owner decision.
+
+### ADR-018 — Occurrence-aware candidate detection
+- **Status:** Approved — owner, PHASE 01 brief (COR-001). Algorithm details [PROVISIONAL] until PHASE 04 fixtures.
+- **Decision:** Eligibility is per occurrence, using structural correspondence between baseline and current nodes (AST identity/kind, parent and component context, changed ranges, relative occurrence); copy-into-new-location is eligible, moves are not, unresolvable correspondence is reported as ambiguous (`GIT_SCOPE_POLICY.md` §5.2, REQ-GIT-011).
+- **Supersedes:** ADR-005 (string-value multiset rule), which would miss a copied `<button>Keşfet</button>` in a new UI location.
+
+### ADR-019 — MCP SDK: `@modelcontextprotocol/server` 2.4.0 + `@modelcontextprotocol/ext-apps` 2.0.4 (resolves OD-001)
+- **Status:** Verified by automated tests (test client, in-process and compiled stdio). Cursor runtime compatibility pending manual verification.
+- **Evidence (2026-12-03):** v2 is GA (2.0.0 published 2026-07-27; 2.4.0 is npm `latest`, not a prerelease). v2 core's latest protocol is `2025-11-25`, identical to the latest protocol in Cursor 3.31.11's bundled client (`@modelcontextprotocol/sdk` 1.25.1). `ext-apps` 2.x (npm `latest` 2.0.4) peers on the v2 packages; its server helpers (`registerAppTool`, `registerAppResource`, `getUiCapability`) work with v2 `McpServer`. Stdio, tools, resources, structured results, client-capability discovery, elicitation and roots are exercised by the test suite.
+- **Known forward-compatibility risk:** in v2, push-style `elicitInput`/`listRoots` are deprecated for the 2026-07-28 protocol era (replaced by `inputRequired` multi-round-trip) but remain functional on 2025-era connections such as Cursor's. Tracked as OD-026.
+- **Not installed:** the v1 `@modelcontextprotocol/sdk` (no demonstrated need for both generations).
+
+### ADR-020 — ESM, `module: NodeNext`, Node `>=22.12.0`
+- **Status:** Verified by build and tests.
+- **Rationale:** The v2 SDK is published as ESM-first (`"type": "module"`); Vitest 5 requires Node `^22.12 || ^24 || >=26`; the SDK requires `>=20`. Node 20 is past end of life.
+
+### ADR-021 — TypeScript 6.0.3 pinned
+- **Status:** Verified by typecheck and lint.
+- **Rationale:** TypeScript `latest` is 7.0.2, but typescript-eslint 8.74.0 (latest) supports `typescript >=4.8.4 <6.1.0`. Pinning 6.0.3 keeps type-aware linting. Revisit when typescript-eslint supports 7.x.
+
+### ADR-022 — Local configuration location and precedence (resolves OD-020)
+- **Status:** Verified by unit tests.
+- **Decision:** Optional JSON file at `LOCALIZATION_MCP_CONFIG`, else `$XDG_CONFIG_HOME|~/.config/localization-mcp/config.json` (macOS/Linux) or `%APPDATA%\localization-mcp\config.json` (Windows). Precedence: defaults < file < `LOCALIZATION_MCP_LOG_LEVEL` < validated tool inputs (workspace path only). Strict schema (unknown keys rejected). `api.mode` accepts only `"disabled"`; no setting or environment variable enables mutations. Invalid config ⇒ server runs `degraded` and probes fail closed.
+- **Note:** `~/.config` was chosen over `~/Library/Application Support` on macOS for a single, visible, portable location; no per-repository config file is required.
+
+### ADR-023 — Workspace identification direction (OD-004)
+- **Status:** Approved direction (owner brief §15); implemented at diagnostic level and verified by automated tests; Cursor behavior pending manual verification.
+- **Decision:** Sources: `workspacePath` tool argument, `LOCALIZATION_MCP_WORKSPACE` (e.g. from `${workspaceFolder}` if Cursor interpolates it), MCP roots (Cursor 3.31.11 statically implements `roots/list`). All present sources must agree; multi-root without an explicit choice is ambiguous; `process.cwd()` is never used. Canonicalization via `realpath` + `git rev-parse --show-toplevel`; `..` segments, control characters and relative paths rejected; MCP install directory, home directory and filesystem root refused; optional `workspace.allowedRoots` checked against canonical paths (blocks symlink escape). A path is never trusted because the agent supplied it: future phases must show the canonical repository and branch in the human-approved plan (REQ-WS-007).
+
+### ADR-024 — PHASE 01 MCP Apps probe built without a UI framework
+- **Status:** Verified by automated tests (HTML parses as a valid ES module; official `App` class intact). Rendering in Cursor not yet verified.
+- **Decision:** The probe page inlines the official `App` class from `@modelcontextprotocol/ext-apps/app-with-deps` (its single trailing `export{…}` rewritten to a local binding; build fails closed on any other shape), plus self-contained selection logic serialized from unit-tested functions. No React, bundler, CDN or external resources; CSP left to the host default (no declared domains). Page size ≈ 552 KB. The PHASE 07 review UI technology remains open (OD-028).
+
+### ADR-025 — Capability evidence vocabulary
+- **Status:** Verified by automated tests.
+- **Decision:** Server-side statuses are `unsupported`, `advertised`, `observed`, `unknown`. `verified` is never set by the server; it is recorded only from manual Cursor observations in `CURSOR_COMPATIBILITY.md`.
+
+### ADR-026 — Refined execution state machine accepted (OD-024)
+- **Status:** Approved — owner, PHASE 01 brief, provided no unsafe transitions are introduced. Not implemented in PHASE 01.
+
+### ADR-027 — Roadmap refinements RM-01…RM-03 accepted (OD-025)
+- **Status:** Approved — owner, PHASE 01 brief.
+
+## Dependency justifications (INV-010)
+
+| Package | Version | Kind | Justification |
+|---|---|---|---|
+| `@modelcontextprotocol/server` | 2.4.0 | runtime | Official MCP TypeScript SDK (server, stdio transport) |
+| `@modelcontextprotocol/ext-apps` | 2.0.4 | runtime | Official MCP Apps helpers and `App` view class |
+| `zod` | 4.6.7 | runtime | Schema validation (SDK peer, config, tool inputs) |
+| `@modelcontextprotocol/client` | 2.4.0 | dev | Official SDK client for integration tests |
+| `typescript` | 6.0.3 | dev | Compiler (ADR-021) |
+| `@types/node` | 24.19.4 | dev | Node type definitions |
+| `vitest` | 5.1.2 | dev | Test runner (owner-specified) |
+| `eslint`, `@eslint/js`, `typescript-eslint` | 10.16.0, 10.0.1, 8.74.0 | dev | Type-aware linting incl. no-console / no-network-import rules |
 
 ## Change requests
 

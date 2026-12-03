@@ -1,0 +1,13 @@
+{
+  "logLevel": "info",
+  "workspace": {
+    "allowedRoots": []
+  },
+  "diagnostics": {
+    "elicitationTimeoutMs": 120000,
+    "rootsTimeoutMs": 5000
+  },
+  "api": {
+    "mode": "disabled"
+  }
+}

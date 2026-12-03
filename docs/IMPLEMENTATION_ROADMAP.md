@@ -27,10 +27,11 @@
 
 ### PHASE 01 — MCP Foundation & Cursor Connectivity
 - pnpm project, strict `tsconfig`, Vitest, lint rule against `console.log` in server code, lockfile, Node engine constraint.
-- stdio server with one diagnostic, read-only tool (e.g. `localization_server_info`: version, detected host capabilities — MCP Apps, elicitation, roots — no repository access).
+- stdio server with read-only diagnostic tools (implemented: `localization_health`, `localization_get_capabilities`, `localization_probe_workspace`, `localization_probe_approval`, `localization_probe_app`, app-only `localization_probe_app_action` — see MCP_TOOL_CONTRACTS §0).
 - Config loader with strict schema and `CONFIG_INVALID` handling; stderr structured logging.
-- **Host capability spike (proposed refinement, see §3):** in the team's Cursor version(s): render a minimal MCP Apps view; call an app-only tool from the view; confirm the app-only tool is absent from the agent's tool list and observe what happens if the agent is asked to call it by name; issue a form elicitation; test `roots/list`; test config interpolation for workspace path.
+- **Host capability spike (RM-01, accepted):** in the team's Cursor version(s): render a minimal MCP Apps view; call an app-only tool from the view; confirm the app-only tool is absent from the agent's tool list and observe what happens if the agent is asked to call it by name; issue a form elicitation; test `roots/list`; test config interpolation for workspace path.
 - Exit: server connects in Cursor; protocol test proves stdout cleanliness; spike results recorded with Cursor version/OS; OD-001 and OD-004 resolved with evidence.
+- **Status (2026-12-03):** implementation checkpoint reached (automated gates pass; OD-001 resolved; OD-004 direction decided). Cursor GUI observations pending (`CURSOR_COMPATIBILITY.md`); PHASE 01 is not complete until they are recorded and the owner approves.
 
 ### PHASE 02 — Git Scope Isolation Engine
 - Exit: all Git scope and workspace cases in `TEST_STRATEGY.md` §3 pass (file-level); `.git/index` immutability test passes; scope snapshot and `scopeHash` deterministic.
@@ -63,7 +64,7 @@
 ### PHASE 11 — Local Installation, Cursor Integration & Internal Distribution
 - Exit: a developer can install from a local directory or internal archive following the README; Cursor configuration documented; versioning and update procedure documented.
 
-## 3. Proposed roadmap refinements (require owner approval)
+## 3. Roadmap refinements — **accepted by the owner in the PHASE 01 brief (ADR-027)**
 
 | ID | Proposal | Justification |
 |---|---|---|

@@ -29,6 +29,7 @@ These are **research findings, not test results**. All must be confirmed empiric
 | Cursor — elicitation | Listed as supported in the Cursor 1.5 changelog (Aug 2025). Community reports: `elicitation/create` hanging (Windows 3.10.20; also reported failing on macOS 3.17.8) and Allow/Deny controls hidden unless the tool row is expanded. | Search-result summaries; **not read directly** | Elicitation is the preferred human-only approval factor but must be verified per Cursor version (BLK-007). |
 | Cursor — roots | Community reports say Cursor advertises `roots` but `roots/list` returns "Method not found"; no ETA from Cursor. | Search-result summaries; **not read directly** | Roots cannot be the primary workspace resolution mechanism (§4.1). |
 | Cursor official MCP docs | `https://cursor.com/docs/mcp` returned HTTP 308 to a different domain; not followed or read. | Direct fetch attempt | Config interpolation (e.g. `${workspaceFolder}`) and auto-run behavior are **unverified** (OD-004, OD-019). |
+| **PHASE 01 update — installed Cursor 3.31.11 (static inspection)** | The bundled MCP client (`@modelcontextprotocol/sdk` 1.25.1) declares `elicitation: {form: {}}`, `roots: {listChanged: false}` with a `roots/list` handler returning all workspace folders, and `extensions["io.modelcontextprotocol/ui"]`; latest protocol `2025-11-25`; the composer filters out tools whose `_meta.ui.visibility` lacks `"model"`; global-config stdio servers are spawned with `cwd` = home directory. This supersedes the older community reports above for this version, but is **not runtime verification**. | Static reading of the installed application bundle | See `CURSOR_COMPATIBILITY.md` for the evidence-based matrix and manual test status. |
 
 ## 3. System context
 
@@ -129,7 +130,7 @@ interface FrameworkAdapter {
 3. The server validates each item (REQ-TR-005): known `candidateId`; Turkish text unchanged (server-side value is authoritative, agent does not resubmit it as truth); `en` non-empty after trimming, no control characters, length bound; placeholder multiset equality between `tr` and `en`; key matches `keyPattern` when defined, length bound, allowed charset; key not in the rejection set (existing index, dynamic patterns, other plan keys, active reservations, remote lookup when available). Rejected items are returned with reasons for the agent to retry.
 4. Accepted keys are **reserved** in the local state dir for the session duration (REQ-KEY-004 cross-session).
 5. Key meaning is the agent's responsibility; the server rejects keys ending in purely numeric/random suffixes unless the profile permits them (REQ-KEY-006).
-6. Default: one new logical key per candidate, even for identical Turkish texts in the same plan (INV-004). Grouping identical texts in the same plan under one new key is an owner decision (OD-023).
+6. One new logical key per eligible occurrence, even for identical Turkish texts in the same plan (INV-004, REQ-KEY-009 — owner decision COR-002, OD-023 resolved).
 
 MCP sampling is **not** used: its availability in Cursor is unverified and INV-011 is satisfied by the agent-orchestrated flow (ADR-007).
 
@@ -201,29 +202,53 @@ Serialization uses a canonical JSON scheme (sorted keys, no insignificant whites
 
 ## 6. Human approval design (REQ-APR-*, INV-006)
 
-### 6.1 What does not count as approval
+### 6.1 What does not count as approval (REQ-APR-007, COR-004)
 
-- Any tool argument (`approved`, `confirm`, plan hash alone, etc.) from a model-visible tool.
+- Any tool argument (`approved=true`, `confirm`, plan hash alone, etc.).
+- Agent-generated approval strings, or any token the agent can obtain or generate.
 - Agent chat messages or instructions; repository content.
+- Unverified claims that a call originated from the UI; client-side approval flags.
+- A successful MCP tool invocation of any kind.
+- **MCP Apps tool visibility.** Hiding a tool from the model (`visibility: ["app"]`) reduces accidental agent use but is **not** an authorization boundary: the server cannot prove that a human initiated the call.
 - Cursor's own per-tool-call "Run" confirmation: it may be disabled (auto-run) and confirms agent-chosen arguments, not the plan (OD-019).
 
-### 6.2 Proposed mechanism (ADR-009) — two factors, both bound to `planHash`
+### 6.2 Preferred approval flow (owner-approved direction, COR-004; verification pending BLK-007)
 
-1. **Review factor (MCP Apps, when available):** the human clicks "Approve, Bulk Push & Replace" in the review UI. The view calls the **app-only** tool `review_approve_and_execute` with `planHash` and an `approvalChallenge` that the server delivered only via the app-only `review_get_state` result. App-only tools are hidden from the model's tool list by spec (§2).
-2. **Confirmation factor (MCP elicitation):** inside `review_approve_and_execute` (or in the text-mode fallback `localization_execute_with_confirmation`), the server issues `elicitation/create` (form mode) to the client showing repository, branch, brands, key count, record count, API target and plan code, with a required boolean confirmation. The elicitation response is produced by the client UI, not by the model. `accept` with confirmation `true` for the **same** `planHash` → `APPROVED`. `decline`/`cancel`/timeout → stays `REVIEW_READY`.
+1. The developer reviews the interactive MCP Apps review.
+2. The developer selects target brands.
+3. The developer reviews the exact payload and patch.
+4. The developer initiates execution from the review UI (app-only tool `review_approve_and_execute`).
+5. The server sends an `elicitation/create` (form mode) request; the **host** presents an explicit human confirmation dialog showing repository, branch, brands, key/record counts, API target and plan code.
+6. The server accepts only an `accept` response to **that exact pending elicitation request** (correlated by JSON-RPC request ID on the open connection), with the required confirmation field valid, received before timeout, while the plan hash is unchanged.
+7. Only then may the execution engine (future phases) proceed.
 
-Rationale: factor 1 alone cannot be distinguished from a model call by the server (§2); factor 2 alone is acceptable as the trusted human channel when MCP Apps are unavailable (fallback, `UI_SPECIFICATION.md` §6).
+Any other outcome — elicitation unsupported, `decline`, `cancel`, timeout, malformed content, transport loss, plan change while pending — fails closed; the plan stays `REVIEW_READY` (or becomes `INVALIDATED`).
+
+Residual trust assumption, stated explicitly: the elicitation dialog is rendered by the host, and its response is produced by host UI code, not by the model. This assumption is what PHASE 01 manual testing must check in the team's Cursor version (BLK-007 stays open until then). Even when verified, it relies on the host's integrity; the server cannot cryptographically prove a human clicked.
 
 ### 6.3 Fail-closed matrix
 
 | MCP Apps | Elicitation | Behavior |
 |---|---|---|
-| works | works | Full UI review + elicitation confirmation. |
-| not available | works | Text review in chat + elicitation forms for brand selection and confirmation. |
-| works | not available | Mutations **disabled** unless the owner explicitly accepts app-only approval as sufficient (OD-003). |
-| not available | not available | Mutations **disabled**. Read-only analysis and text report only. Alternative channel (e.g. local loopback approval page) is an open decision (OD-003). |
+| works | works | Full UI review + elicitation confirmation (preferred). |
+| not available | works | Text review is available for compatibility/diagnostics only; it does **not** satisfy the interactive review requirement (COR-005). Execution requires an owner-approved interactive alternative. |
+| works | not available | Mutations **disabled** (visibility is not authorization). |
+| not available | not available | Mutations **disabled**. Read-only analysis and text report only. |
 
-### 6.4 Approval properties
+### 6.4 Alternative under evaluation: local browser review (not implemented)
+
+If native MCP Apps prove unreliable in Cursor, a local browser-based review served by the MCP process may be proposed (OD-003). Threat model and required verification before it could be accepted:
+
+| Threat | Why loopback/browser/token alone is insufficient | Required mitigation |
+|---|---|---|
+| Agent (with terminal access) calls the loopback endpoint directly (`curl`) | A loopback address and a URL token are reachable by any local process, including agent-run commands | Approval must not be completable by an HTTP request alone; it must still be bound to a host-presented elicitation or another channel the agent cannot drive |
+| Token leakage via tool output, logs or the URL shown in chat | The agent sees anything printed to chat | Never print approval tokens; token delivered only out-of-band (e.g. opened directly in the browser by the server) |
+| Other local users/processes, DNS rebinding, CSRF from other browser tabs | Loopback servers are reachable from browser pages | Bind `127.0.0.1` only, random port, `Host`/`Origin` checks, per-session CSRF token, short lifetime |
+| Permanent background process | Conflicts with INV-001/INV-010 spirit | Server only while a review is open; stops after decision or timeout |
+
+No browser server is implemented in PHASE 01.
+
+### 6.5 Approval properties (future phases)
 
 - Stored server-side as `{ planHash, approvedAt, channel, consumed: false }` in memory and journal.
 - Single use: consumed atomically on transition to `API_SUBMITTING`.
@@ -274,7 +299,9 @@ Nothing is written inside the target repository except approved source patches. 
 
 Configuration is validated with a strict schema at startup and at session start (unknown keys rejected). Invalid configuration → server stays up, all sessions refuse to start with a precise error.
 
-## 10. Proposed source layout (for PHASE 01+, not created in PHASE 00)
+## 10. Target source layout
+
+PHASE 01 created only the foundation subset (`server/`, `config/`, `logging/`, `git/` (read-only runner), `workspace/` (diagnostic), `diagnostics/`, `tools/`, `ui/` (probe), `security/`); the actual layout is listed in `INSTALLATION.md` §4. Folders below for later engines are created only in their phases.
 
 ```
 src/
@@ -298,16 +325,18 @@ test/            unit + integration (temp git repos, mock API)
 
 | Concern | Candidate | Status |
 |---|---|---|
-| Runtime | Node.js ≥ 22 LTS (local machine has 24.22.1) | [PROVISIONAL] — OD-002 |
-| Package manager | pnpm (local machine has 10.28.2) | [OWNER] |
-| MCP SDK | `@modelcontextprotocol/server@2.x` **or** `@modelcontextprotocol/sdk@1.32.x` | OD-001 |
-| MCP Apps | `@modelcontextprotocol/ext-apps` major matching the SDK line | OD-001 |
-| Schemas | Zod 4 (`latest` 4.6.7; required `^4.2` by ext-apps 2.x) | [PROVISIONAL] |
-| Tests | Vitest (`latest` 5.1.2) | [OWNER] tool, version [PROVISIONAL] |
+| Runtime | Node.js `>=22.12.0` (local machine has 24.22.1) | Decided PHASE 01 (ADR-020) |
+| Package manager | pnpm 10.28.2 (`packageManager` field) | [OWNER] |
+| Module format | ESM (`"type": "module"`, `module: NodeNext`) | Decided PHASE 01 (ADR-020) |
+| MCP SDK | `@modelcontextprotocol/server` 2.4.0 (+ `@modelcontextprotocol/client` 2.4.0 for tests) | Decided PHASE 01 (ADR-019) |
+| MCP Apps | `@modelcontextprotocol/ext-apps` 2.0.4 (server helpers + inlined official `App` bundle) | Decided PHASE 01 (ADR-019, ADR-024) |
+| Schemas | Zod 4.6.7 | Decided PHASE 01 |
+| Tests | Vitest 5.1.2 | [OWNER] tool |
+| Lint / types | ESLint 10 + typescript-eslint 8.74, TypeScript 6.0.3 | Decided PHASE 01 (ADR-021) |
 | TS/JSX parsing | TypeScript compiler API | [PROVISIONAL] — PHASE 04 |
-| UI | React + single-file HTML bundle | [PROVISIONAL] — PHASE 07 |
+| Final review UI | Framework decision deferred to PHASE 07 (PHASE 01 probe uses no UI framework) | [PROVISIONAL] |
 
-No packages are installed in PHASE 00.
+Exact versions are pinned in `package.json` and `pnpm-lock.yaml`.
 
 ## 12. Logging
 

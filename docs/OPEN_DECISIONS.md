@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-03 (PHASE 01) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -16,17 +16,17 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | BLK-004 | Live API writes | Authentication requirements unknown. | API team / owner | U-API-11, OD-009 |
 | BLK-005 | Live API writes | Plain-HTTP internal endpoint: owner confirmation of internal network policy required. | Owner / security | SECURITY_POLICY §4.6 |
 | BLK-006 | Live API writes | `lastModifiedId` semantics unconfirmed (examples used `0` and `1`). | API team | U-API-14, OD-005 |
-| BLK-007 | Any mutation (API or source) | A trusted human approval channel has not been verified in the team's Cursor version (MCP Apps and elicitation both have reported issues). | PHASE 01 spike + owner decision OD-003 | ADR-009 |
+| BLK-007 | Any mutation (API or source) | A trusted human approval channel has not been verified in the team's Cursor version. PHASE 01: server-side probes implemented and tested against a test client; Cursor 3.31.11 statically declares form elicitation and MCP Apps. **Still open:** no actual Cursor dialog has been observed (COR-004). | Manual smoke test (`MANUAL_SMOKE_TEST.md`) + owner decision OD-003 | ADR-009 |
 | BLK-008 | PHASE 04 adapter work | Target frameworks and representative repositories not yet identified. | Owner | OD-012, OD-013 |
 
 ## 2. Open decisions
 
 | ID | Question | Options | Recommendation | Needed by |
 |---|---|---|---|---|
-| OD-001 | MCP SDK line | (a) v2 split packages `@modelcontextprotocol/server` 2.x + `ext-apps` 2.x; (b) `@modelcontextprotocol/sdk` 1.32.x + `ext-apps` 1.7.x | Decide by PHASE 01 spike. Lean (a) if the v2 line is declared stable and works in Cursor, since current `ext-apps` targets it; otherwise (b). | PHASE 01 |
-| OD-002 | Supported Cursor version(s) and operating systems for the team | macOS only / macOS + Windows / + Linux; minimum Cursor version | Owner to state the team's environment; capability spike runs on each supported OS (elicitation issues were reported OS-specific). | PHASE 01 |
-| OD-003 | Acceptable trusted approval channel(s) | (a) Apps + elicitation (both required); (b) elicitation alone in text mode; (c) Apps app-only tool alone if elicitation fails; (d) local loopback browser approval page as extra fallback; (e) no mutation without (a) | Accept (a) as primary and (b) as fallback; reject (c); consider (d) only if spike shows elicitation unusable. | PHASE 07 (preliminary answer PHASE 01) |
-| OD-004 | How the target repository path is supplied | (a) agent passes `repositoryPath`; (b) global Cursor config with workspace variable interpolation (if supported); (c) optional `allowedRepositoryParents` allowlist in MCP config | (a) + (c), plus (b) if the spike confirms interpolation; all sources must agree. | PHASE 01 |
+| OD-001 | MCP SDK line | — | **Resolved (PHASE 01) → ADR-019:** `@modelcontextprotocol/server` 2.4.0 + `ext-apps` 2.0.4. Cursor runtime check pending. | — |
+| OD-002 | Supported Cursor version(s) and operating systems for the team | macOS only / macOS + Windows / + Linux; minimum Cursor version | **Partially answered:** immediate development on macOS (owner); long-term portable to Windows/Linux. Owner machine: Cursor 3.31.11, macOS 27.2.1 arm64. Still open: team-wide minimum Cursor version and OS list. | PHASE 07 |
+| OD-003 | Acceptable trusted approval channel(s) | (a) MCP Apps review + host elicitation confirmation; (b) local browser review alternative (threat model ARCHITECTURE §6.4); (c) no mutation | **Direction set by owner (COR-004):** (a) preferred; visibility is not authorization; text-only review is not a substitute (COR-005). Open until Cursor evidence exists; (b) to be proposed only if (a) fails in Cursor. | PHASE 07 |
+| OD-004 | How the target repository path is supplied | argument / `LOCALIZATION_MCP_WORKSPACE` via `${workspaceFolder}` / MCP roots / `allowedRoots` | **Direction decided → ADR-023**, implemented at diagnostic level. Open item: actual Cursor behavior of roots and `${workspaceFolder}` interpolation (smoke test 3.3). | PHASE 02 |
 | OD-005 | `lastModifiedId` value and meaning | 0 / 1 / per-developer ID / API-provided | Keep configurable, provisional `1`; confirm with API team. | Live enablement |
 | OD-006 | `tag` value and meaning (`"atlas"`) | Fixed / per repository / per team | Configurable, provisional `["atlas"]`; owner to confirm meaning. | PHASE 06 |
 | OD-007 | Remote key existence / safe creation mechanism | Create-only endpoint; conditional create; lookup + accepted race risk | Ask API team for create-only or conditional create. | Live enablement (BLK-001) |
@@ -40,11 +40,14 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-015 | Behavior when no key convention can be determined | Block those candidates / owner-defined default convention in MCP config | Block, with optional owner-defined per-repo profile override. | PHASE 05 |
 | OD-016 | Local state location and retention | `~/.localization-mcp` / XDG dirs; retention 30/90 days / manual | `~/.localization-mcp/state`, manifests kept until recovered or manually removed. | PHASE 09 |
 | OD-017 | Entirely new files (added/untracked): are all their texts eligible? | All eligible (subject to move check) / require developer confirmation per file | All eligible, subject to cross-file move check, visible in review. | PHASE 04 |
-| OD-018 | Replace the current `.gitignore` (Visual Studio template) with a Node/TypeScript-appropriate one | Replace / extend | Replace in PHASE 01. Verified with `git check-ignore` on 2026-12-03: `dist/`, `build/`, `coverage/` and `.DS_Store` are **not** ignored; `node_modules/`, `out/`, `.env` are. | PHASE 01 |
+| OD-018 | Replace the Visual Studio `.gitignore` | — | **Resolved (PHASE 01):** replaced with root-anchored Node/TypeScript rules; verified with `git check-ignore` (dist, build, coverage, env files, local state, OS artifacts ignored; src, docs, tests, lockfile not ignored). | — |
 | OD-019 | Guidance on Cursor auto-run for this server and terminal commands | Require manual tool approval / allow auto-run | Recommend manual approval for this server's destructive tools and terminal commands; not relied on for safety. | PHASE 11 |
-| OD-020 | Configuration file location and per-repository profile overrides | `~/.config/localization-mcp/config.json` / install-dir config | Per-user config dir; overrides keyed by canonical repo path or remote URL. | PHASE 01 |
+| OD-020 | Configuration file location and per-repository profile overrides | — | **Location resolved → ADR-022.** Per-repository profile overrides remain open for PHASE 03/05. | PHASE 03 |
 | OD-021 | Distribution method | Internal Git repository clone / packed tarball / internal npm registry | Clone or tarball (no remote Git required to run). | PHASE 11 |
 | OD-022 | Allow correcting Turkish source text in review | No (current) / Yes with diff | No; [FUTURE]. | — |
-| OD-023 | Identical Turkish texts at multiple new locations in one plan | One key per candidate / one shared new key | One key per candidate (ADR-017), unless owner prefers grouping. | PHASE 05 |
-| OD-024 | Approval of the refined execution state names (`ARCHITECTURE.md` §7) | Accept refined / keep brief's list | Accept refined (adds `TRANSLATION_PENDING`, `API_VERIFYING`, `API_PARTIAL`, `API_OUTCOME_UNKNOWN`, `RECOVERY_REQUIRED`; merges `TRANSLATED` into `VALIDATED` flow). | PHASE 07 |
-| OD-025 | Roadmap refinements RM-01…RM-03 (`IMPLEMENTATION_ROADMAP.md` §3) | Accept / reject each | Accept all three. | Before PHASE 01 |
+| OD-023 | Identical Turkish texts at multiple new locations in one plan | — | **Resolved by owner (COR-002):** one new key per eligible occurrence (REQ-KEY-009, ADR-017). | — |
+| OD-024 | Refined execution state names | — | **Resolved:** accepted by owner (ADR-026), provided no unsafe transitions. | — |
+| OD-025 | Roadmap refinements RM-01…RM-03 | — | **Resolved:** accepted by owner (ADR-027). | — |
+| OD-026 | Migration from push-style elicitation/roots to `inputRequired` (protocol 2026-07-28) | Migrate when Cursor's client adopts 2026-07-28 / keep 2025-era | Keep 2025-era push-style while Cursor negotiates `2025-11-25`; re-check Cursor's client protocol at each phase start. | Ongoing |
+| OD-027 | `@modelcontextprotocol/ext-apps` 2.1.0 is published but not tagged `latest` | Stay on 2.0.4 / move to 2.1.0 | Stay on the `latest`-tagged 2.0.4 until 2.1.x is tagged. | PHASE 07 |
+| OD-028 | Technology of the final PHASE 07 review UI | Framework-free (as the probe) / React single-file bundle / other | Decide in PHASE 07 using the probe's Cursor results; keep no external resources. | PHASE 07 |

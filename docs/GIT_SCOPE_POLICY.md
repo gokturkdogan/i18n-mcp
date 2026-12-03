@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Document status | PHASE 00 draft. Scope semantics are **[OWNER]** (REQ-GIT-*); commands and algorithms are **[PROVISIONAL]** and will be validated by PHASE 02 tests |
+| Document status | Scope semantics **[OWNER]** (REQ-GIT-*), corrected per COR-001/COR-003 in PHASE 01; commands and algorithms **[PROVISIONAL]** until validated by PHASE 02/04 tests |
 | Last updated | 2026-12-03 |
 
 ## 1. Purpose
@@ -27,7 +27,7 @@ Define exactly which files and which text nodes the MCP may treat as localizatio
 All Git calls go through one runner (`ARCHITECTURE.md` §4.2):
 
 - `child_process.execFile("git", args, { cwd: <canonical root>, shell: false })` — never a shell, never string interpolation.
-- Allowlisted subcommands only: `rev-parse`, `symbolic-ref`, `diff`, `ls-files`, `ls-tree`, `cat-file`, `status` (read-only forms). Anything else is a programming error.
+- Allowlisted subcommands only: `rev-parse`, `symbolic-ref`, `diff`, `ls-files`, `ls-tree`, `cat-file`, `status` (read-only forms). Anything else is a programming error. **PHASE 01 implementation (`src/git/git-runner.ts`) allows only `rev-parse` and `symbolic-ref`**; PHASE 02 extends the list deliberately, with tests.
 - Global flags on every call: `--no-optional-locks`, `-c core.quotePath=false`, `-c core.fsmonitor=false`. Diff calls add `--no-ext-diff --no-textconv --no-color`.
 - Environment: minimal allowlisted environment; explicitly unset `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_CEILING_DIRECTORIES` from the inherited environment; set `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_PAGER=cat`, `LC_ALL=C`.
 - Path arguments always follow `--`. Paths containing NUL, newline or other control characters are rejected and reported.
@@ -88,28 +88,37 @@ A changed file does **not** make all of its text eligible.
 - Changed line ranges `H` in the current file (§3.1 step 7).
 - If either side fails to parse → the file yields **no** candidates and is reported as `manual-review: parse-failed`.
 
-### 5.2 Candidate rule
+### 5.2 Candidate rule — occurrence-aware correspondence (COR-001, ADR-018)
 
-For each distinct `normalized` value `v` in the file:
+> **Correction (PHASE 01, COR-001):** the PHASE 00 rule "eligible only when the string value has positive excess over `HEAD`" (ADR-005) is **rejected**. String-value equality cannot identify new UI. Example: `HEAD` has one `<button>Keşfet</button>`; the working tree keeps it and adds a second `<button>Keşfet</button>` inside a new `<div className="new-campaign">`. The second button is eligible; the first is not.
 
-- `excess(v) = count_C(v) − count_B(v)`.
-- `inHunk(v)` = current nodes with value `v` whose range intersects `H`.
-- If `excess(v) ≤ 0` → no candidates for `v` (unchanged, moved within the file, reformatted, or reduced). These nodes are listed in the review as `excluded: existed-in-baseline` for transparency.
-- If `excess(v) > 0` and `|inHunk(v)| == excess(v)` → those nodes are candidates.
-- If `excess(v) > 0` and `|inHunk(v)| ≠ excess(v)` → which occurrences are new is ambiguous → all `inHunk(v)` nodes become `manual-review: ambiguous-duplicate`; none are auto-replaced.
+Eligibility is decided per **occurrence** by establishing a correspondence between baseline nodes `B` and current nodes `C`:
 
-Matching is by normalized text, independent of node kind, which is conservative: a text that moved from a `title` to an `aria-label` is treated as existing, not new.
+1. **Signature per node:** node kind (JSX text, attribute name, call site), normalized text, structural path (ancestor element/component chain, sibling index among same-kind siblings), enclosing component/function name, and the relative occurrence index of the same normalized text within that structural parent.
+2. **Anchor matching:** current nodes outside the changed ranges `H` are matched to their baseline counterparts by position mapping through the diff (unchanged regions map 1:1). These are never candidates.
+3. **Structural matching inside `H`:** remaining current nodes are matched to remaining baseline nodes by signature, strongest first (same text + same structural path + same component → same occurrence, possibly reformatted or moved within its parent). Matched nodes are not candidates.
+4. **Unmatched current nodes** are new occurrences → candidates, provided their structural parent or position is itself new or changed (i.e. they did not merely move).
+5. **Move vs. copy:** if an unmatched current node has an unmatched baseline node with identical normalized text (the original disappeared from its old place), it is treated as a **move** → not a candidate (`excluded: moved`). If the baseline counterpart is still present and matched in its original place, the new node is a **copy into a new location** → candidate.
+6. **Ambiguity:** when more than one correspondence is equally plausible (e.g. several identical siblings reordered and one added), all affected occurrences become `manual-review: ambiguous-correspondence`; none are auto-replaced.
+
+Implementation of this algorithm belongs to PHASE 04 and is validated against fixtures; the steps above define the required behavior, not a finished design.
 
 ### 5.3 Whitespace, formatting and moves
 
 | Situation | Outcome | Mechanism |
 |---|---|---|
-| Whitespace-only change in a text | Not a candidate | Normalized values equal. |
-| Formatting-only change (re-indentation, line wrapping, attribute reordering) | Not a candidate | Normalized multiset unchanged. |
-| Text moved within the same file | Not a candidate | `excess ≤ 0`. |
-| Text moved from one in-scope file to another (incl. untracked copies of deleted files) | Excluded by default as `probable-move` | `v` has `excess < 0` in some in-scope file (modified or deleted) and `excess > 0` in another (OD-014). |
-| Genuine text modification (`"Sepete Ekle"` → `"Hemen Sepete Ekle"`) | Candidate | New normalized value with `excess > 0`. |
+| Whitespace-only change in a text | Not a candidate | Normalized values equal; node matched. |
+| Formatting-only change (re-indentation, line wrapping, attribute reordering) | Not a candidate | Structural signature unchanged; node matched. |
+| Text moved within the same file (original disappears) | Not a candidate | Step 5 (move). |
+| Copy of an existing text into a new UI location (original stays) | **Candidate** (only the new occurrence) | Step 5 (copy). |
+| Text moved from one in-scope file to another (incl. untracked copies of deleted files) | Excluded by default as `probable-move` | Unmatched baseline occurrence in one file and unmatched current occurrence in another (OD-014). |
+| Genuine text modification (`"Sepete Ekle"` → `"Hemen Sepete Ekle"`) | Candidate | Same structural position, changed text. |
 | Text already wrapped in a localization call | Not a candidate | Adapter exclusion (REQ-EXT-004). |
+| Correspondence not reliably determinable | Manual review | Step 6. |
+
+### 5.4 Narrowing during review (COR-003)
+
+The developer may exclude changed files and individual candidates in review. Exclusion only narrows the locked scope. Necessary i18n imports/hooks may be added only inside already eligible files and only as part of the approved patch.
 
 ## 6. Scope snapshot (REQ-GIT-008)
 
@@ -128,7 +137,7 @@ ScopeSnapshot {
   }]
   excludedFiles: [{ relPath, reason }]
   candidates: [{ candidateId, relPath, range, nodeKind, raw, normalized, rawSha256 }]
-  textExclusions: [{ relPath, range, reason }]   // existed-in-baseline, probable-move, ambiguous-duplicate, unsupported-construct
+  textExclusions: [{ relPath, range, reason }]   // unchanged-occurrence, moved, probable-move, ambiguous-correspondence, unsupported-construct
 }
 scopeHash = sha256(canonicalJson(ScopeSnapshot without capturedAt))
 ```

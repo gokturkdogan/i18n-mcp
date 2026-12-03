@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "localization-mcp": {
+      "command": "/ABSOLUTE/PATH/TO/node",
+      "args": ["/ABSOLUTE/PATH/TO/i18n-mcp/dist/index.js"],
+      "env": {
+        "LOCALIZATION_MCP_WORKSPACE": "${workspaceFolder}"
+      }
+    }
+  }
+}

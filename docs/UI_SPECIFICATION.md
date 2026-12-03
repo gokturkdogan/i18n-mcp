@@ -61,7 +61,7 @@ One row per candidate (eligible and manual-review; excluded texts in a collapsib
 
 | Column | Content |
 |---|---|
-| Include | Checkbox (eligible only); manual-review rows are not includable |
+| Include | Checkbox (eligible only); manual-review rows are not includable. A per-file "exclude file" control excludes all of a changed file's candidates (REQ-GIT-012); exclusion only narrows scope |
 | Location | Relative path + line/range (e.g. `src/pdp/AddToCart.tsx:42:12–42:23`) |
 | Turkish | Original text, read-only, whitespace made visible on demand |
 | English | Editable text field |
@@ -130,6 +130,8 @@ Keyboard operable; visible focus; proper labels for all inputs; `aria-checked="m
 Use host-provided style variables and theme (MCP Apps `useHostStyleVariables` / `useDocumentTheme` or equivalent, pending SDK choice OD-001). Fallback to `prefers-color-scheme`. Both light and dark verified manually in Cursor in PHASE 07.
 
 ## 6. Fallback (no MCP Apps rendering) (REQ-UI-009)
+
+> **COR-005:** interactive review is mandatory. The final system must keep brand checkboxes, Select All, translation and key review, validation results, JSON preview, diff preview, explicit execution confirmation and final results. The text fallback below exists for compatibility and diagnostics and does **not** count as completing the interactive review requirement. If native MCP Apps are unreliable in Cursor, a safe interactive alternative (e.g. local browser review, `ARCHITECTURE.md` §6.4) must be proposed for owner approval; the text path is not a silent replacement.
 
 1. `localization_open_review` returns the full review as Markdown: context, candidate table, the JSON body template, unified diffs, validation status.
 2. The developer edits translations or keys by instructing the agent, which calls `localization_submit_translations` again (validated as usual); the review is re-rendered.
