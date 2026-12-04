@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-04 |
-| Current phase | **PHASE 01.1 — Cursor Compatibility, Security & Foundation Fixes: implementation checkpoint reached; owner Cursor retest pending; awaiting owner review** |
-| Next phase | PHASE 02 — blocked until explicit owner approval |
+| Current phase | **PHASE 02 — Git Scope Isolation Engine: conditionally approved; final hardening review completed (automated); owner Cursor smoke test pending; awaiting owner acceptance** |
+| Next phase | PHASE 03 — blocked until explicit owner approval |
 
 ## 1. Phase table
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | 00 Requirements & Architecture | **Conditionally approved** (corrections COR-001…COR-005 applied in PHASE 01) | Owner, PHASE 01 brief, 2026-12-03 |
 | 01 MCP Foundation & Cursor Connectivity | Automated gates passed; owner Cursor tests performed (EVIDENCE-001…006) revealing issues addressed in 01.1 | Owner, PHASE 01.1 brief, 2026-12-04 (automated gates accepted) |
-| 01.1 Cursor Compatibility, Security & Foundation Fixes | Implementation checkpoint; owner retest pending | — |
-| 02 Git Scope Isolation Engine | Not started | — |
+| 01.1 Cursor Compatibility, Security & Foundation Fixes | Owner-verified in Cursor (build identity, native MCP Apps, correlation, interaction) | Owner, PHASE 02 brief, 2026-12-04 |
+| 02 Git Scope Isolation Engine | Implementation checkpoint; owner smoke test pending | — |
 | 03 Repository Intelligence & Existing Key Index | Not started | — |
 | 04 Framework-Aware Static Text Extraction | Not started | — |
 | 05 Translation & Unique Key Generation | Not started | — |
@@ -46,9 +46,9 @@ Deliverables: 15 governance/architecture documents. No code, no API access. Star
 
 | ID | Applied to |
 |---|---|
-| COR-001 occurrence-aware detection | PROJECT_REQUIREMENTS (REQ-GIT-006, new REQ-GIT-011, AC-005), GIT_SCOPE_POLICY §5.2–5.3, TEST_STRATEGY, DECISION_LOG (ADR-005 superseded by ADR-018) |
+| COR-001 occurrence-aware detection | PROJECT_REQUIREMENTS (REQ-GIT-006, new REQ-GIT-011, AC-005), GIT_SCOPE_POLICY §8.2–8.3, TEST_STRATEGY, DECISION_LOG (ADR-005 superseded by ADR-018) |
 | COR-002 unique key per occurrence | REQ-KEY-009, glossary, ARCHITECTURE §4.6, ADR-017 approved, OD-023 resolved |
-| COR-003 scope precision | REQ-GIT-012, GIT_SCOPE_POLICY §5.4, UI_SPECIFICATION §3.3 |
+| COR-003 scope precision | REQ-GIT-012, GIT_SCOPE_POLICY §8.4, UI_SPECIFICATION §3.3 |
 | COR-004 approval trust boundary | REQ-APR-007, ARCHITECTURE §6 (rewritten incl. browser alternative threat model), SECURITY_POLICY §4.3, MCP_TOOL_CONTRACTS §4, BLK-007 kept open |
 | COR-005 interactive review mandatory | REQ-UI-009, UI_SPECIFICATION §6, ARCHITECTURE §6.3 |
 
@@ -156,3 +156,37 @@ Root cause: stale Cursor-launched processes started 09:11:33, before the 01.1 re
 
 ### 4.5 Owner decisions requested
 OD-030 (accept visibility limitation) before PHASE 02; OD-029 and OD-031 before PHASE 07; approval of ADR-028…ADR-031.
+
+## 5. PHASE 02 record
+
+### 5.1 Approvals and inputs
+Owner approved progression from PHASE 00/01/01.1 and accepted OD-030 (ADR-037). Owner-confirmed PHASE 01.1 behavior and the Atlas workspace observation (argument + env agreed; `roots/list` error) are recorded in `CURSOR_COMPATIBILITY.md` §6. Baseline re-verified before changes: owner commit `0497699`, clean tree, `pnpm check` exit 0 (138/138), build `c479a04908de`.
+
+### 5.2 Implemented
+Read-only Git Scope Isolation Engine (`src/git/git-runner.ts`, `src/scope/*`) and four MCP tools (`src/tools/git-scope.ts`); config `scope.*`; version 0.2.0 / `PHASE 02`. Semantics: `GIT_SCOPE_POLICY.md`; contracts: `MCP_TOOL_CONTRACTS.md` §0a. No extraction, translation, key generation, API client or source writing.
+
+### 5.3 Quality gates (actual runs, 2026-12-04)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors |
+| `pnpm test` | 0 | 19 files, **221 passed**, 0 failed, 0 skipped |
+| `pnpm build` | 0 | — |
+| `pnpm check` | 0 | all of the above |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (SDK client): version 0.2.0, `PHASE 02`, 11 tools, smoke fixture produced the ranges documented in `MANUAL_SMOKE_TEST.md`, narrowing and validation worked. Final build ID: `90a270b84517` (version 0.2.0, PHASE 02, 11 tools, no stale warning).
+
+### 5.4 Manual host gates (PHASE 02 build)
+Pending: P1–P7 in `MANUAL_SMOKE_TEST.md`.
+
+### 5.5 Final hardening review (2026-12-04)
+Owner decisions recorded (ADR-033/036 conditionally approved, ADR-034/035/037 approved, OD-032…035 resolved). Confirmed defects found and closed (ADR-038): filters via `.git/info/attributes`/`core.attributesFile` bypassed `--attr-source`; lazy fetch in partial clones; hidden index flags; STALE→VALID after revert. Behavior corrections: coarse → `RANGES_UNRESOLVED`; copies → whole-file + `copySource`; bounded move-without-`git mv` analysis; minimum Git 2.54.0 probe; response totals.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` / `lint` / `test` / `build` / `check` | 0 / 0 / 0 / 0 / 0 | **245 passed** in 19 files (221 previous + 24 new), 0 failed, 0 skipped |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server: version 0.2.0, `PHASE 02`, build **`7928f1c9f9f6`**, 11 tools, no stale warning, mutations disabled. Before/after hashes of the smoke fixture (`.git/index` bytes + mtime, `HEAD`, config, refs, working files) identical after scan, get, validate and narrow.

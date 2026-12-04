@@ -36,12 +36,12 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 
 ### ADR-004 — Net working-tree scope via a single HEAD comparison
 - **Status:** Approved — owner, PHASE 01 brief, 2026-12-03 (COR-003 retains working tree vs HEAD as default scope)
-- **Decision:** `git diff HEAD --name-status -z -M` + `git ls-files --others --exclude-standard -z`; hardened, read-only Git runner with `--no-optional-locks` (`GIT_SCOPE_POLICY.md` §3).
+- **Decision:** `git diff HEAD --name-status -z -M` + `git ls-files --others --exclude-standard -z`; hardened, read-only Git runner with `--no-optional-locks` (`GIT_SCOPE_POLICY.md` §4).
 - **Alternatives:** concatenating `--cached` and unstaged diffs (rejected by the brief: duplicates/reverted candidates); libgit2 bindings (extra native dependency, INV-010).
 
 ### ADR-005 — Text-level eligibility by normalized multiset comparison within changed hunks
 - **Status:** Superseded by ADR-018 (rejected by owner, COR-001)
-- **Decision:** `GIT_SCOPE_POLICY.md` §5: candidates are text nodes whose normalized value has positive excess over the baseline and lie in changed hunks; ambiguity → manual review; cross-file moves excluded by default.
+- **Decision:** `GIT_SCOPE_POLICY.md` §8: candidates are text nodes whose normalized value has positive excess over the baseline and lie in changed hunks; ambiguity → manual review; cross-file moves excluded by default.
 - **Alternatives:** line-diff only (flags reformatted and moved text — violates REQ-GIT-007); full AST tree-diff (complex, fragile; INV-010).
 
 ### ADR-006 — Localization Profile; deterministic enforcement only of structured constraints
@@ -98,7 +98,7 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 
 ### ADR-018 — Occurrence-aware candidate detection
 - **Status:** Approved — owner, PHASE 01 brief (COR-001). Algorithm details [PROVISIONAL] until PHASE 04 fixtures.
-- **Decision:** Eligibility is per occurrence, using structural correspondence between baseline and current nodes (AST identity/kind, parent and component context, changed ranges, relative occurrence); copy-into-new-location is eligible, moves are not, unresolvable correspondence is reported as ambiguous (`GIT_SCOPE_POLICY.md` §5.2, REQ-GIT-011).
+- **Decision:** Eligibility is per occurrence, using structural correspondence between baseline and current nodes (AST identity/kind, parent and component context, changed ranges, relative occurrence); copy-into-new-location is eligible, moves are not, unresolvable correspondence is reported as ambiguous (`GIT_SCOPE_POLICY.md` §8.2, REQ-GIT-011).
 - **Supersedes:** ADR-005 (string-value multiset rule), which would miss a copied `<button>Keşfet</button>` in a new UI location.
 
 ### ADR-019 — MCP SDK: `@modelcontextprotocol/server` 2.4.0 + `@modelcontextprotocol/ext-apps` 2.0.4 (resolves OD-001)
@@ -160,6 +160,32 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Status:** Proposed — verified by automated tests and an end-to-end stale-process demonstration on the compiled server.
 - **Context:** The PHASE 01.1 retest ran stale PHASE 01 processes (CURSOR_COMPATIBILITY §5a).
 - **Decision:** Version 0.1.1 / `PHASE 01.1`. `buildId` = first 12 hex of SHA-256 over the loaded code tree (sorted relative paths + contents of `.js`/`.ts`, excluding maps and declarations), computed at process start and recomputed from disk on each health call; `staleProcess` when they differ. Health also reports mode (compiled/source), entry point relative to the installation directory (absolute paths outside it are not disclosed), installation directory name, pid, start time and registered tool count. The MCP App shows the serving build and the state build. No build step, timestamp, database or dependency.
+
+### ADR-033 — Hardened Git runner: plumbing diff-index, empty-tree attribute source, stdin path lists
+- **Status:** Conditionally approved — owner, PHASE 02 final hardening brief (2026-12-04), subject to hardening verification → verification performed: two bypasses found and closed (attribute sources outside `--attr-source`; lazy fetch in partial clones), see ADR-038. Verified on Git 2.54.0 only.
+- **Evidence:** plain `status` ran a configured clean filter and fsmonitor; `core.fsmonitor=false` alone left the filter running; `--attr-source=<empty tree>` stopped it; porcelain `git diff HEAD` rewrote `.git/index` despite `--no-optional-locks`, `diff-index` did not (GIT_SCOPE_POLICY §4.3).
+- **Decision:** Allowlist `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`; forbidden-option guard; mandatory empty-tree attribute source for `status`/`diff-index`; NUL-delimited stdin input for path lists; sanitized environment; timeout + output cap. Git versions without `--attr-source` fail closed.
+
+### ADR-034 — Changed ranges from an own deterministic line diff over raw bytes
+- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04). Amended by ADR-038: coarse results are excluded, never eligible.
+- **Decision:** Git supplies metadata and baseline blobs; ranges come from a Myers diff over terminator-preserving lines (zero-based half-open lines + UTF-16 offsets), with explicit `coarse` precision above `maxEditDistance`. Git diff output (and its configuration) is not parsed.
+
+### ADR-035 — Immutable server-owned scope snapshots with deterministic fingerprints
+- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04). Amended by ADR-038: sticky family invalidation; explicit response totals.
+- **Decision:** Random `scopeId` + SHA-256 canonical-JSON `fingerprint`; deep-frozen; bounded in-memory store (16, 30 min); consistency re-check with one bounded retry; revalidation by fresh collection; narrowing only to subsets of a VALID parent. No persistence, no "latest" lookup, no caller-supplied snapshots or ranges.
+
+### ADR-036 — Conservative file eligibility policy
+- **Status:** Conditionally approved — owner, PHASE 02 final hardening brief (2026-12-04), subject to conservative eligibility verification → verified (hidden index flags block; ambiguous moves excluded; tracked-but-ignored exclusion retained per OD-033).
+- **Decision:** Path-based exclusions before any read (excluded directories, secrets/credentials, lockfiles, minified/generated, unsupported extensions); symlinks, submodules, nested repositories, non-regular files, binary and non-UTF-8 files excluded; tracked files matching ignore rules excluded. Source extensions are configurable and do not imply extraction support (BLK-008).
+
+### ADR-037 — Progression approvals recorded
+- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04): PHASE 00/01/01.1 approved for progression; OD-030 accepted (app-only visibility is not an authorization boundary).
+
+### ADR-038 — PHASE 02 final hardening corrections
+- **Status:** Verified by automated tests (245 tests); owner acceptance pending.
+- **Defects found and closed:** (1) a clean filter named in `.git/info/attributes` or `core.attributesFile` still ran despite `--attr-source=<empty tree>` → every configured filter driver is now neutralized (`config -z --get-regexp ^filter\.` → `-c filter.<name>.{clean,smudge,process}=` and `required=false`), plus `core.attributesFile=<null device>` and `GIT_ATTR_NOSYSTEM=1`; (2) partial clones lazily fetched missing objects → `--no-lazy-fetch`, `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`; (3) `assume-unchanged`/`skip-worktree` hid changes → `HIDDEN_INDEX_FLAGS` block on eligible paths; (4) a STALE scope could become VALID again after a revert → sticky per-family invalidation.
+- **Behavior changes:** coarse diffs → `RANGES_UNRESOLVED` exclusion (never eligible); copies → whole-file ranges + `copySource` evidence (copy-source comparison never excludes new occurrences); moves without `git mv` → bounded similarity analysis, uncertain cases `AMBIGUOUS_RENAME`; minimum Git 2.54.0 with a feature probe (`GIT_UNSUPPORTED`, no weaker fallback); responses report `totals` and `inventoryComplete`.
+- **Runner allowlist additions (read-only, exact argument lists):** `config -z --get-regexp ^filter\.`, `ls-files -z -v`, `version`.
 
 ## Dependency justifications (INV-010)
 

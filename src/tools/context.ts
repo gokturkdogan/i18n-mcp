@@ -3,6 +3,7 @@ import type { Env, LoadedConfig } from "../config/load-config.js";
 import type { Config } from "../config/schema.js";
 import type { Observations } from "../diagnostics/observations.js";
 import type { ProbeSessionStore } from "../diagnostics/probe-sessions.js";
+import type { ScopeStore } from "../scope/scope-store.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
@@ -13,6 +14,9 @@ export interface ToolContext {
   loadedConfig: LoadedConfig;
   observations: Observations;
   probeSessions: ProbeSessionStore;
+  scopeStore: ScopeStore;
+  /** Mutable counter for the bounded scope-operation concurrency gate. */
+  scopeOps: { active: number };
   env: Env;
   installDir: string;
   homedir: string;

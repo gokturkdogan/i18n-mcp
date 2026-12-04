@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
+import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { createTempRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
 
 /**
@@ -83,7 +84,7 @@ describe("raw tools/list serialization (FIX-002)", () => {
   });
 
   it("declares an outputSchema for every tool (FIX-003)", () => {
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(TOOL_INFO.length);
     for (const tool of tools) expect(tool.outputSchema, String(tool.name)).toMatchObject({ type: "object" });
   });
 });
@@ -124,6 +125,17 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     expect(state.structuredContent).toMatchObject({ probeSessionId: id, kind: "localization-mcp/app-probe" });
     const action = await call("localization_probe_app_action", { probeSessionId: id, selectedBrandIds: ["beymen", "divarese"] });
     expect(action.structuredContent).toMatchObject({ probeSessionId: id, counts: { records: 2, languageValues: 4 }, apiRequestSent: false });
+  });
+
+  it("PHASE 02: Git scope scan, get and validate through the compiled server", async () => {
+    const scanned = await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false });
+    const scope = (scanned.structuredContent as { snapshotStatus: string; scope: { scopeId: string; counts: { eligibleFiles: number } } });
+    expect(scope.snapshotStatus).toBe("CREATED");
+    expect(scope.scope.counts.eligibleFiles).toBe(1);
+    const got = await call("localization_get_git_scope", { scopeId: scope.scope.scopeId });
+    expect((got.structuredContent as { files: Array<{ path: string; classification: string }> }).files).toMatchObject([{ path: "src/components/Button.tsx", classification: "modified" }]);
+    const valid = await call("localization_validate_git_scope", { scopeId: scope.scope.scopeId });
+    expect(valid.structuredContent).toMatchObject({ status: "VALID" });
   });
 
   it("errors are structured too", async () => {

@@ -4,6 +4,8 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
+import { TOOL_INFO } from "../../src/tools/tool-info.js";
+import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
 const ENTRY = resolve(PROJECT_ROOT, "dist/index.js");
@@ -80,12 +82,12 @@ describe("compiled stdio server (dist/index.js)", () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(7);
+      expect(tools).toHaveLength(TOOL_INFO.length);
       const health = await client.callTool({ name: "localization_health", arguments: {} });
       expect(health.structuredContent).toMatchObject({ transport: "stdio", readiness: "ready", mutations: { localizationApi: "disabled" } });
       // Runtime build identity of the COMPILED server (runtime mismatch investigation).
       expect(health.structuredContent).toMatchObject({
-        build: { version: "0.1.1", phase: "PHASE 01.1", mode: "compiled", entryPoint: "dist/index.js", staleProcess: false, registeredToolCount: 7 },
+        build: { version: SERVER_VERSION, phase: CURRENT_PHASE, mode: "compiled", entryPoint: "dist/index.js", staleProcess: false, registeredToolCount: TOOL_INFO.length },
       });
       const text = (health.content as Array<{ text: string }>)[0]?.text ?? "";
       expect(text).toMatch(/^Build: [0-9a-f]{12} \(compiled\) · entry dist\/index\.js/m);

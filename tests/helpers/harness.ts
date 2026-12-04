@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { resolve } from "node:path";
 import { ConfigSchema } from "../../src/config/schema.js";
 import type { LoadedConfig } from "../../src/config/load-config.js";
+import type { GitRunner } from "../../src/git/git-runner.js";
 import { createLogger, type LogSink } from "../../src/logging/logger.js";
 import { createLocalizationServer } from "../../src/server/create-server.js";
 
@@ -21,6 +22,8 @@ export interface HarnessOptions {
   env?: Record<string, string | undefined>;
   homedir?: string;
   setup?: (client: Client) => void;
+  /** Inject a Git runner (e.g. isolated from the developer's Git config). */
+  git?: GitRunner;
 }
 
 /**
@@ -47,6 +50,7 @@ export async function connectHarness(options: HarnessOptions = {}) {
     installDir: PROJECT_ROOT,
     homedir: options.homedir ?? "/nonexistent-home-for-tests",
     cwd: PROJECT_ROOT,
+    ...(options.git ? { git: options.git } : {}),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" }, { capabilities: options.clientCapabilities ?? {} });
   options.setup?.(client);

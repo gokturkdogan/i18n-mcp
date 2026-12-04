@@ -1,17 +1,22 @@
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { APP_PROBE_URI } from "../../src/ui/app-probe-html.js";
+import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
 import { connectHarness, structured } from "../helpers/harness.js";
 
-// PHASE 01.1 added the app-only, read-only localization_probe_app_state (FIX-001).
+// PHASE 01.1 added localization_probe_app_state (FIX-001); PHASE 02 added the four read-only Git scope tools.
 const EXPECTED_TOOLS = [
   "localization_get_capabilities",
+  "localization_get_git_scope",
   "localization_health",
+  "localization_narrow_git_scope",
   "localization_probe_app",
   "localization_probe_app_action",
   "localization_probe_app_state",
   "localization_probe_approval",
   "localization_probe_workspace",
+  "localization_scan_git_scope",
+  "localization_validate_git_scope",
 ];
 
 let close: (() => Promise<void>) | undefined;
@@ -24,12 +29,12 @@ describe("MCP server foundation (in-process test client)", () => {
   it("initializes and negotiates the latest protocol version shared with Cursor's client", async () => {
     const h = await connectHarness();
     close = h.close;
-    expect(h.client.getServerVersion()).toMatchObject({ name: "localization-mcp", version: "0.1.1" });
+    expect(h.client.getServerVersion()).toMatchObject({ name: "localization-mcp", version: SERVER_VERSION });
     expect(h.server.server.getNegotiatedProtocolVersion()).toBe("2025-11-25");
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the seven diagnostic tools, all annotated read-only and non-destructive", async () => {
+  it("discovers exactly the expected tools (11), all annotated read-only and non-destructive", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();
@@ -68,9 +73,9 @@ describe("MCP server foundation (in-process test client)", () => {
     const result = await h.client.callTool({ name: "localization_health", arguments: {} });
     expect(result.isError).toBeFalsy();
     expect(structured(result)).toMatchObject({
-      server: { name: "localization-mcp", version: "0.1.1" },
+      server: { name: "localization-mcp", version: SERVER_VERSION },
       transport: "stdio",
-      phase: "PHASE 01.1",
+      phase: CURRENT_PHASE,
       readiness: "ready",
       mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" },
       apiConnectivity: { status: "not-checked" },
@@ -82,7 +87,7 @@ describe("MCP server foundation (in-process test client)", () => {
     close = h.close;
     const { tools } = await h.client.listTools();
     const sc = structured(await h.client.callTool({ name: "localization_health", arguments: {} }));
-    expect(sc.build).toMatchObject({ version: "0.1.1", phase: "PHASE 01.1", staleProcess: false, registeredToolCount: tools.length });
+    expect(sc.build).toMatchObject({ version: SERVER_VERSION, phase: CURRENT_PHASE, staleProcess: false, registeredToolCount: tools.length });
     expect((sc.build as { buildId: string }).buildId).toMatch(/^[0-9a-f]{12}$/);
   });
 

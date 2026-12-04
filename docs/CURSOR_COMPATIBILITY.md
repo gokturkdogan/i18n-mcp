@@ -4,7 +4,7 @@
 |---|---|
 | Last updated | 2026-12-04 (PHASE 01.1) |
 | Cursor version | 3.31.11 (macOS 27.2.1, arm64) — owner's machine; unchanged between PHASE 01 and PHASE 01.1 |
-| Owner GUI observations | PHASE 01 build: recorded in §4 (EVIDENCE-001…006). PHASE 01.1 build: **pending** (`MANUAL_SMOKE_TEST.md`) |
+| Owner GUI observations | PHASE 01 build: §4 (EVIDENCE-001…006). PHASE 01.1 build: owner-confirmed (§6). Negative confirmation paths and App-originated production confirmation: not verified. PHASE 02 build: pending (`MANUAL_SMOKE_TEST.md`) |
 
 ## 1. Evidence types
 
@@ -109,3 +109,5 @@ Owner retest of the PHASE 01.1 build showed PHASE 01 behavior (version 0.1.0 / `
 | 2026-12-04 | 3.31.11 | macOS | PHASE 01 | App-only visibility | Exposed to agent | Owner (EVIDENCE-005) |
 | 2026-12-04 | 3.31.11 | macOS | PHASE 01 | Agent-initiated elicitation accept | PASS | Owner (EVIDENCE-006) |
 | 2026-12-04 | 3.31.11 | macOS | PHASE 01.1 on disk, PHASE 01 processes running | Retest | Old behavior observed; root cause: stale processes started 09:11:33 | Owner + process inspection |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01.1 (0.1.1) | Updated build identity, native MCP App rendering, `ui/initialize`, **native structured initial tool result**, probe session correlation, readiness, interactive checkbox selection, App→server call | PASS (owner-confirmed) | Owner (PHASE 02 brief §2) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01.1 | Workspace: explicit argument and `LOCALIZATION_MCP_WORKSPACE` agreed on the Atlas repository; `roots/list` returned an error | Resolution PASS; native roots unverified | Owner |

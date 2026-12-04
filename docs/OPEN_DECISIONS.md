@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 (PHASE 01.1) |
+| Last updated | 2026-12-04 (PHASE 02) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -26,7 +26,7 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-001 | MCP SDK line | — | **Resolved (PHASE 01) → ADR-019:** `@modelcontextprotocol/server` 2.4.0 + `ext-apps` 2.0.4. Cursor runtime check pending. | — |
 | OD-002 | Supported Cursor version(s) and operating systems for the team | macOS only / macOS + Windows / + Linux; minimum Cursor version | **Partially answered:** immediate development on macOS (owner); long-term portable to Windows/Linux. Owner machine: Cursor 3.31.11, macOS 27.2.1 arm64. Still open: team-wide minimum Cursor version and OS list. | PHASE 07 |
 | OD-003 | Acceptable trusted approval channel(s) | (a) MCP Apps review + host elicitation confirmation; (b) local browser review alternative (threat model ARCHITECTURE §6.4); (c) no mutation | **Direction set by owner (COR-004):** (a) preferred; visibility is not authorization; text-only review is not a substitute (COR-005). Open until Cursor evidence exists; (b) to be proposed only if (a) fails in Cursor. | PHASE 07 |
-| OD-004 | How the target repository path is supplied | argument / `LOCALIZATION_MCP_WORKSPACE` via `${workspaceFolder}` / MCP roots / `allowedRoots` | **Direction decided → ADR-023**, implemented at diagnostic level. Open item: actual Cursor behavior of roots and `${workspaceFolder}` interpolation (smoke test 3.3). | PHASE 02 |
+| OD-004 | How the target repository path is supplied | argument / `LOCALIZATION_MCP_WORKSPACE` / MCP roots / `allowedRoots` | **Direction decided → ADR-023/030; reused by the PHASE 02 scope scan.** Owner observation: argument and `LOCALIZATION_MCP_WORKSPACE` agreed on the Atlas repository; `roots/list` returned an error. Native roots remain unverified; scans do not depend on them. | — |
 | OD-005 | `lastModifiedId` value and meaning | 0 / 1 / per-developer ID / API-provided | Keep configurable, provisional `1`; confirm with API team. | Live enablement |
 | OD-006 | `tag` value and meaning (`"atlas"`) | Fixed / per repository / per team | Configurable, provisional `["atlas"]`; owner to confirm meaning. | PHASE 06 |
 | OD-007 | Remote key existence / safe creation mechanism | Create-only endpoint; conditional create; lookup + accepted race risk | Ask API team for create-only or conditional create. | Live enablement (BLK-001) |
@@ -52,5 +52,9 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-027 | `@modelcontextprotocol/ext-apps` 2.1.0 is published but not tagged `latest` | Stay on 2.0.4 / move to 2.1.0 | Stay on the `latest`-tagged 2.0.4 until 2.1.x is tagged. | PHASE 07 |
 | OD-028 | Technology of the final PHASE 07 review UI | Framework-free (as the probe) / React single-file bundle / other | Decide in PHASE 07 using the probe's Cursor results; keep no external resources. | PHASE 07 |
 | OD-029 | Accept the text-marker + state-fetch correlation (ADR-028) as the pattern for future review sessions? | Accept / require native structured delivery only | Accept for read-only state; never for authorization. | PHASE 07 |
-| OD-030 | Accept the residual host limitation that app-only tools are visible to the Cursor Agent (EVIDENCE-005)? | Accept (no security property depends on visibility) / block | Accept and keep server-side enforcement for every future mutation tool regardless of caller. | Before PHASE 02 |
+| OD-030 | Residual host limitation: app-only tools visible to the Cursor Agent | — | **Resolved — accepted by owner (PHASE 02 brief, ADR-037).** No security property depends on visibility. | — |
 | OD-031 | If app-initiated elicitation is unreliable in Cursor (RETEST-06), adopt the frozen-plan + agent-visible confirmation fallback (ARCHITECTURE §6.6)? | Adopt / browser alternative (§6.4) / keep writes disabled | Decide after RETEST-06; adopt §6.6 if the agent-initiated dialog remains reliable. | PHASE 07 |
+| OD-032 | Minimum supported Git version | — | **Resolved (owner direction, implemented):** minimum **2.54.0** (lowest verified), runtime feature probe with all hardening options, `GIT_UNSUPPORTED` fail-closed, no weaker fallback (GIT_SCOPE_POLICY §4.4). Windows/Linux and other versions unverified. | — |
+| OD-033 | Tracked files matching ignore rules | — | **Resolved by owner:** retain exclusion (`TRACKED_BUT_IGNORED`) as an intentional localization policy — not a claim that Git ignores tracked files. | — |
+| OD-034 | Moved-and-edited files without `git mv` | — | **Resolved by owner direction, implemented:** ambiguous moves never become whole-file additions; bounded similarity analysis, uncertain → `AMBIGUOUS_RENAME` (GIT_SCOPE_POLICY §6). | — |
+| OD-035 | Sparse-checkout repositories | — | **Resolved by owner:** unsupported, fail closed (`SPARSE_CHECKOUT_UNSUPPORTED`; eligible skip-worktree entries → `HIDDEN_INDEX_FLAGS`). | — |

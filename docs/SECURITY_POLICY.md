@@ -43,8 +43,8 @@
 | Existing key overwrite | Repository key index; remote lookup when available; fail-closed live mode; never unconditional upsert fallback. | `API_CONTRACT.md` §5 |
 | Concurrent execution | Per-repository exclusive lock file; per-session serialized tool calls; key reservations. | `ARCHITECTURE.md` §8 |
 | Stale approval | Approval bound to plan hash, expires, invalidated by any change, not restored after restart. | `ARCHITECTURE.md` §6.4 |
-| Source file changes after approval | File hash revalidation immediately before each write; post-write verification. | `GIT_SCOPE_POLICY.md` §7 |
-| Git scope expansion | Patch targets ⊆ snapshot eligible files; changed-path set verified after replacement. | `GIT_SCOPE_POLICY.md` §7 |
+| Source file changes after approval | File hash revalidation immediately before each write; post-write verification. | `GIT_SCOPE_POLICY.md` §11 |
+| Git scope expansion | Patch targets ⊆ snapshot eligible files; changed-path set verified after replacement. | `GIT_SCOPE_POLICY.md` §11 |
 | Unsafe HTTP redirects | `fetch(..., { redirect: "error" })`. | §4.6 |
 | Accidental production API use | No production endpoint in allowlist; `environment` must be `test`; production enablement requires a separate owner-approved change. | §4.6 |
 | Malicious/oversized inputs (DoS) | Size limits on files, Git output, API responses, number of candidates; timeouts on all child processes and requests. | §4.2 |
@@ -61,9 +61,16 @@
 
 ### 4.2 Process execution
 
-- Only `git` is executed, via `execFile` with a sanitized environment (`GIT_SCOPE_POLICY.md` §3).
+- Only `git` is executed, via `execFile` with a sanitized environment (`GIT_SCOPE_POLICY.md` §4).
 - The MCP never runs `npm`/`pnpm`/`yarn` scripts, formatters, linters, type-checkers, test runners or any binary found in the target repository (ADR-014).
 - Timeouts, `maxBuffer` limits, and non-zero exit handling on every call.
+
+### 4.2a Git scope engine (PHASE 02)
+
+- Git runner controls and the experimental evidence behind them: `GIT_SCOPE_POLICY.md` §4 (allowlist with exact-argument `config`/`ls-files`/`version`, forbidden options, empty-tree attribute source **plus neutralization of every configured filter driver**, null `core.attributesFile`, no system attributes, no lazy fetch, `protocol.allow=never`, `diff-index` instead of porcelain `diff`, sanitized environment, limits, minimum Git 2.54.0 probe). Verified by tests with hostile local Git configuration (filters named via in-tree attributes, `.git/info/attributes` and `core.attributesFile`; process filters; textconv; external diff; fsmonitor; pager; index hook) — none executed, repository byte-identical — with control tests proving each fixture fires under weaker settings.
+- Filesystem: repository-relative paths from Git are validated (no absolute, `..`, `.git`, control characters); containment uses `path.relative`, immune to sibling-prefix tricks (`/projects/atlas` vs `/projects/atlas-backup`); every path component is `lstat`-checked (no symlinked directories), files are opened with `O_NOFOLLOW | O_NONBLOCK` where available and the descriptor's inode/device/size is verified. Secret/credential files are classified by name and never opened. Nested repositories and submodules are never entered.
+- Residual risk: portable Node.js cannot make check-then-open atomic against a malicious local process with write access; races are detected (identity checks, consistency re-read, revalidation), not prevented. On Windows `O_NOFOLLOW` is unavailable.
+- A scope snapshot, a `VALID` validation or a narrowed scope never constitutes authorization.
 
 ### 4.3 Approval integrity
 

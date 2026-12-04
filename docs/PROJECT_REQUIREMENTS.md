@@ -79,18 +79,21 @@ Format: `ID — statement — label — detailed in`.
 
 | ID | Requirement | Label | Detail |
 |---|---|---|---|
-| REQ-GIT-001 | Default scope is the net working tree change relative to `HEAD`, including staged, unstaged and non-ignored untracked files. | [OWNER] | GIT_SCOPE_POLICY §2 |
-| REQ-GIT-002 | Compute scope from a single HEAD-vs-working-tree comparison plus untracked listing; never concatenate staged and unstaged diff outputs. | [OWNER] | GIT_SCOPE_POLICY §3 |
-| REQ-GIT-003 | Committed branch changes are never included by default. Branch comparison is a separate opt-in mode. | [OWNER] / opt-in mode [FUTURE] | GIT_SCOPE_POLICY §8 |
-| REQ-GIT-004 | Deterministically handle added, modified, renamed, deleted, reverted, binary, ignored, unsupported, empty-scope, merge-conflict, unborn-HEAD and concurrently changing files. | [OWNER] | GIT_SCOPE_POLICY §4 |
-| REQ-GIT-005 | Distinguish file-level eligibility from text-level eligibility. A changed file does not authorize changing every text in it. | [OWNER] | GIT_SCOPE_POLICY §5 |
-| REQ-GIT-006 | Only newly introduced or genuinely modified user-facing static text **occurrences** become candidates; unchanged existing occurrences stay untouched. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §5 |
-| REQ-GIT-007 | Whitespace-only, formatting-only and moved-unchanged text does not create candidates. | [OWNER] | GIT_SCOPE_POLICY §5.3 |
-| REQ-GIT-011 | Eligibility is decided per occurrence, not per string value: a new occurrence of a string that already exists in `HEAD` (e.g. a copied `<button>Keşfet</button>` in a new UI location) is eligible; the original occurrence is not. Correspondence uses structural matching (AST node identity/kind, parent and component context, baseline vs current representation, changed ranges, relative occurrence). When correspondence cannot be established reliably, the affected occurrences are reported as ambiguous and never auto-replaced. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §5 |
+| REQ-GIT-001 | Default scope is the net working tree change relative to `HEAD`, including staged, unstaged and non-ignored untracked files. | [OWNER] | GIT_SCOPE_POLICY §3 |
+| REQ-GIT-002 | Compute scope from a single HEAD-vs-working-tree comparison plus untracked listing; never concatenate staged and unstaged diff outputs. | [OWNER] | GIT_SCOPE_POLICY §4 |
+| REQ-GIT-003 | Committed branch changes are never included by default. Branch comparison is a separate opt-in mode. | [OWNER] / opt-in mode [FUTURE] | GIT_SCOPE_POLICY §15 |
+| REQ-GIT-004 | Deterministically handle added, modified, renamed, deleted, reverted, binary, ignored, unsupported, empty-scope, merge-conflict, unborn-HEAD and concurrently changing files. | [OWNER] | GIT_SCOPE_POLICY §5–§6 |
+| REQ-GIT-005 | Distinguish file-level eligibility from text-level eligibility. A changed file does not authorize changing every text in it. | [OWNER] | GIT_SCOPE_POLICY §8 |
+| REQ-GIT-006 | Only newly introduced or genuinely modified user-facing static text **occurrences** become candidates; unchanged existing occurrences stay untouched. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §8 |
+| REQ-GIT-007 | Whitespace-only, formatting-only and moved-unchanged text does not create candidates. | [OWNER] | GIT_SCOPE_POLICY §8.3 |
+| REQ-GIT-011 | Eligibility is decided per occurrence, not per string value: a new occurrence of a string that already exists in `HEAD` (e.g. a copied `<button>Keşfet</button>` in a new UI location) is eligible; the original occurrence is not. Correspondence uses structural matching (AST node identity/kind, parent and component context, baseline vs current representation, changed ranges, relative occurrence). When correspondence cannot be established reliably, the affected occurrences are reported as ambiguous and never auto-replaced. | [OWNER] (COR-001) | GIT_SCOPE_POLICY §8 |
 | REQ-GIT-012 | Review allows excluding changed files and candidates; exclusion only narrows the locked scope and can never expand it. | [OWNER] (COR-003) | UI_SPECIFICATION §3.3 |
-| REQ-GIT-008 | Create a scope snapshot (repository identity, branch, HEAD, eligible paths, ranges, content hashes, candidate identities, original content). | [OWNER] | GIT_SCOPE_POLICY §6 |
-| REQ-GIT-009 | Any unexpected change to the plan, target file content or relevant Git state invalidates execution until re-review. | [OWNER] | GIT_SCOPE_POLICY §7 |
-| REQ-GIT-010 | Git access is read-only: no mutating commands and no index writes (including opportunistic index refresh). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §3 |
+| REQ-GIT-013 | Three distinct boundaries are enforced: repository boundary (canonical root only), repository-wide read-only discovery boundary (future phases), and the localization change boundary (immutable eligible files + changed ranges of a server-owned scope snapshot). | [OWNER] (PHASE 02 brief §4) | GIT_SCOPE_POLICY §2 |
+| REQ-GIT-014 | Scope discovery never yields a partial scope: exceeding a mandatory limit, an unsafe repository state or an inconsistent collection blocks the scan explicitly. | [OWNER] (PHASE 02 brief §20) | GIT_SCOPE_POLICY §5, §13 |
+| REQ-GIT-015 | Snapshots are server-owned and immutable; revalidation reports precise invalidation reasons; narrowing can only remove already-eligible files and never expands scope. | [OWNER] (PHASE 02 brief §14–§17) | GIT_SCOPE_POLICY §9–§12 |
+| REQ-GIT-008 | Create a scope snapshot (repository identity, branch, HEAD, eligible paths, ranges, content hashes, candidate identities, original content). | [OWNER] | GIT_SCOPE_POLICY §9 |
+| REQ-GIT-009 | Any unexpected change to the plan, target file content or relevant Git state invalidates execution until re-review. | [OWNER] | GIT_SCOPE_POLICY §11 |
+| REQ-GIT-010 | Git access is read-only: no mutating commands and no index writes (including opportunistic index refresh). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §4 |
 
 ### 5.3 Repository intelligence (REQ-RULE)
 
@@ -200,8 +203,8 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REP-003 | Before editing, verify the file content hash and the exact original text at each candidate range. | [OWNER] | ARCHITECTURE §4.9 |
 | REQ-REP-004 | Apply minimal range patches; preserve unrelated content, encoding, BOM and line endings; no full-file formatting or AST reprinting. | [OWNER] | ARCHITECTURE §4.9 |
 | REQ-REP-005 | Add only strictly necessary imports/hooks, only in already eligible files, respecting framework hook placement rules. | [OWNER] | ARCHITECTURE §4.9 |
-| REQ-REP-006 | If safe replacement requires changing a file outside the locked scope, stop and report; never expand scope silently. | [OWNER] | GIT_SCOPE_POLICY §7 |
-| REQ-REP-007 | Preserve the developer's staging state (index is never written). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §3 |
+| REQ-REP-006 | If safe replacement requires changing a file outside the locked scope, stop and report; never expand scope silently. | [OWNER] | GIT_SCOPE_POLICY §11 |
+| REQ-REP-007 | Preserve the developer's staging state (index is never written). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §4 |
 | REQ-REP-008 | After replacement, verify that only approved ranges changed, files still parse, and the changed-path set did not grow beyond the locked scope. | [PROVISIONAL] | ARCHITECTURE §4.9 |
 
 ### 5.12 Partial success and recovery (REQ-REC)
@@ -244,7 +247,7 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-001 | Server starts over stdio from a local directory, is listed by Cursor, and writes nothing but protocol messages to stdout. *(automated + manual in Cursor)* | INV-001, REQ-SEC-004 |
 | AC-002 | With `process.cwd()` set to the MCP install directory and no explicit target, the session refuses to start. | REQ-WS-001, REQ-WS-004 |
 | AC-003 | A target path that escapes via `..` or a symlink, or that resolves to a non-Git directory, is rejected. | REQ-WS-002, REQ-WS-005 |
-| AC-004 | Staged-only, unstaged-only, staged-then-reverted, untracked, renamed, deleted, binary and ignored file fixtures produce the scope defined in `GIT_SCOPE_POLICY.md` §4 exactly, with no duplicate candidates. | REQ-GIT-001…004 |
+| AC-004 | Staged-only, unstaged-only, staged-then-reverted, untracked, renamed, deleted, binary and ignored file fixtures produce the scope defined in `GIT_SCOPE_POLICY.md` §5–§6 exactly, with no duplicate candidates. | REQ-GIT-001…004 |
 | AC-005 | Unchanged texts in a changed file, whitespace-only edits, formatting-only edits and moved texts produce zero candidates; a copied occurrence of an existing string in a new UI location produces exactly one candidate (the new occurrence); unresolvable correspondence produces ambiguity, not candidates. | REQ-GIT-005…007, REQ-GIT-011 |
 | AC-006 | `.git/index` bytes and mtime are identical before and after a full mock-mode run. | REQ-GIT-010, INV-012 |
 | AC-007 | A proposed key that exists in any repository definition, usage, other uncommitted change, the same plan or another session's reservation is rejected — including when the Turkish value matches. | REQ-KEY-004, INV-004 |

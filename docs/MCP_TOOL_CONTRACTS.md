@@ -23,6 +23,21 @@ Observed host behavior (Cursor 3.31.11): the Cursor Agent receives the text summ
 
 Resource: `ui://localization-mcp/compatibility-probe` (`text/html;profile=mcp-app`). The page embeds no brand or translation data; it obtains state natively from the `localization_probe_app` result or via `localization_probe_app_state`, and reports which mechanism worked (ADR-028).
 
+## 0a. Implemented Git scope tools (PHASE 02) — read-only
+
+All four are model-visible, annotated read-only/non-destructive, declare input and output schemas, return `structuredContent` plus a concise text summary, never return file contents or raw diffs, never accept caller-built snapshots or ranges, and always report `authorization: "none"`. Semantics: `GIT_SCOPE_POLICY.md`.
+
+| Tool | Input | Output (structured) | Side effects | Failures |
+|---|---|---|---|---|
+| `localization_scan_git_scope` | `{ workspacePath?: absolute path, useRoots?: boolean = true }` | `snapshotStatus` `CREATED`/`BLOCKED`; scope summary (`scopeId`, `rootScopeId`, `parentScopeId`, `fingerprint`, `createdAt`, `expiresAt`, repository, baseline `{mode, headOid, branch, detached}`, counts, classification and exclusion summaries, warnings); eligible file list (bounded, `eligibleFilesTruncated`); `blocking[]`; workspace `{repositoryRoot, sources, rootsStatus}`; `semanticNote` | Read-only Git + file reads; stores one immutable snapshot in memory | `WORKSPACE_*`, `PATH_ESCAPE`, `GIT_UNAVAILABLE`, `CONFIG_INVALID`, `SCOPE_BUSY`; blocked states are a `BLOCKED` result, not an error |
+| `localization_get_git_scope` | `{ scopeId }` | summary + `files[]` (full per-file evidence incl. ranges, bounded by `maxResponseFiles` with `filesTruncated`) + `excluded[]` + `narrowing` | none | `SCOPE_NOT_FOUND` (unknown/expired/malformed) |
+| `localization_validate_git_scope` | `{ scopeId }` | `{ scopeId, status, reasons[], fingerprint, checkedAt, note }` — status `VALID`/`STALE`/`EXPIRED`/`UNKNOWN_SCOPE`/`REPOSITORY_UNAVAILABLE`/`UNSAFE_REPOSITORY_STATE`/`VALIDATION_FAILED` | Read-only re-collection; never updates the snapshot | `SCOPE_BUSY` |
+| `localization_narrow_git_scope` | `{ scopeId, keepPaths? \| removePaths? }` (exactly one) | `{ scope (child summary), removedPaths, authorization }` | Stores one child snapshot | `SCOPE_EXPANSION_REJECTED`, `SCOPE_STALE`, `SCOPE_NOT_FOUND`, `INVALID_INPUT` (empty/no-op) |
+
+New error codes: `SCOPE_NOT_FOUND`, `SCOPE_STALE`, `SCOPE_BUSY`, `SCOPE_EXPANSION_REJECTED`. Tool count: 11 (`localization_health` reports `build.registeredToolCount`).
+
+Hardening additions (ADR-038): eligible files always have `precision: "exact"`, `renameDetection` (`git` / `untracked-similarity` / null) and `copySource` (copies: whole-file `ranges` + comparison with the source as evidence); exclusions may carry `detail`; scope summaries include `inventoryComplete: true`; `localization_get_git_scope` adds `totals` and `responseNote`; validation reasons add `PREVIOUSLY_INVALIDATED`, `UNSAFE_STATE`, `SCAN_FAILED`; scans may block with `HIDDEN_INDEX_FLAGS` or `GIT_UNSUPPORTED`.
+
 The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
 
 ## 1. Design principles

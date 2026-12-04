@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildAppProbeHtml, transformAppBundle } from "../../src/ui/app-probe-html.js";
+import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
 function extractModuleScript(html: string): string {
@@ -19,7 +20,8 @@ describe("MCP Apps probe HTML (ADR-024)", () => {
     expect(html).toContain("DIAGNOSTIC ONLY — NO API REQUESTS WILL BE SENT.");
     expect(html).toContain("Run Compatibility Test");
     expect(html).toContain('id="select-all"');
-    expect(html).toMatch(/Page served by: Localization MCP 0\.1\.1 · PHASE 01\.1 · build [0-9a-f]{12}/);
+    expect(html).toContain(`Page served by: Localization MCP ${SERVER_VERSION} · ${CURRENT_PHASE} · build `);
+    expect(html).toMatch(/· build [0-9a-f]{12}</);
   });
 
   it("embeds no brand or translation data: the view must obtain server state (FIX-001)", () => {

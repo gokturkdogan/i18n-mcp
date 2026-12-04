@@ -1,67 +1,104 @@
-# Manual Cursor Retest — PHASE 01.1
+# Manual Cursor Smoke Test — PHASE 02 (Git Scope Isolation)
 
-Purpose: verify the PHASE 01.1 build in Cursor, prioritising what failed or stayed pending in PHASE 01 (`CURSOR_COMPATIBILITY.md` §3). Everything is harmless: no API request, no file change, no credentials. Duration ≈ 15 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6.
+Purpose: verify the read-only Git scope tools in Cursor on a **synthetic** repository. The Atlas repository and other company repositories are not used. Nothing here sends API requests or changes files except the one manual edit you make yourself in step 8. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6.
 
-## 0. Rebuild and reconnect (configuration unchanged)
+The PHASE 01.1 compatibility checks are not repeated; they were owner-confirmed.
+
+## 0. Rebuild and restart
 
 ```bash
 cd /Users/gokturk.dogan/Desktop/Projects/i18n-mcp
 pnpm install --frozen-lockfile
-pnpm check                      # expect exit 0
+pnpm check                                   # expect exit 0
+node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
 ```
 
-Your existing `~/.cursor/mcp.json` entry stays as it is (same `dist/index.js`). **A rebuild is not picked up by already-running server processes.** Quit Cursor completely (⌘Q), confirm no old server remains with `pgrep -fl "i18n-mcp/dist/index.js"` (expect no output), then reopen Cursor. Expected build ID: the output of `node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"` run in the project directory; RETEST-01 must show the same ID and no `STALE PROCESS` warning. Open a throwaway repository, e.g. `mkdir -p ~/lmcp-smoke && cd ~/lmcp-smoke && git init -q -b main`, as the only folder of the window.
+Note the printed build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, then reopen Cursor. The `~/.cursor/mcp.json` entry is unchanged.
 
-## RETEST-01 — Health and raw output
-> Call `localization_health` from `localization-mcp`. Quote the tool's returned text verbatim, then say whether you received a separate structuredContent object or only text.
+## 1. Create the synthetic fixture
 
-Expected: `PHASE 01.1` in the text (proves the new build is running) and a last line `[structuredContent sent separately: …]`. Record whether the agent says it saw structuredContent.
+```bash
+rm -rf ~/lmcp-scope-smoke && mkdir -p ~/lmcp-scope-smoke && cd ~/lmcp-scope-smoke
+git init -q -b main
+printf '<h1>Hoş Geldiniz</h1>\n<button>Sepete Ekle</button>\n<p>Ücretsiz Kargo</p>\n' > index.html
+printf 'debug.log\n' > .gitignore
+git add -A && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm baseline
+# Developer changes: line 2 modified, line 3 unchanged, line 4 new; one new untracked file; one ignored file
+printf '<h1>Hoş Geldiniz</h1>\n<button>Hemen Satın Al</button>\n<p>Ücretsiz Kargo</p>\n<p>Yeni Sezon Ürünleri</p>\n' > index.html
+printf '<section>\n  <h2>Kampanya</h2>\n  <p>Sepette %%20 İndirim</p>\n</section>\n' > campaign.html
+printf 'log\n' > debug.log
+```
 
-## RETEST-02 — Workspace discovery
-> Call `localization_probe_workspace` from `localization-mcp` with `workspacePath` set to the absolute path of the folder open in this window and `useRoots` true. Quote the returned text verbatim.
+Open `~/lmcp-scope-smoke` in Cursor as the only folder of the window.
 
-Record: `Resolution`, the line for each source (`argument`, `environment`, `roots`), and whether the environment line says `unavailable` (placeholder not interpolated) or `valid`. If it is `unavailable`, the server ignores it safely; optional fix: remove the `"env"` block from the `localization-mcp` entry in `~/.cursor/mcp.json`.
+## 2. Agent prompts (copy-paste, one at a time)
 
-## RETEST-03 — Initial application state
-> Call `localization_probe_app` from `localization-mcp`. Do not call any other tool.
+**P1 — Version and build**
+> Call `localization_health` from `localization-mcp` and quote the returned text verbatim.
 
-In the app, record the badges:
-- *Native initial tool result*: `STRUCTURED` (spec path) or `TEXT-ONLY` (Cursor stored text) or `NOT-RECEIVED` / `UNEXPECTED`.
-- *Fallback state fetch*: `NOT-NEEDED`, `PASS` or `FAIL`.
-- *Probe session correlation* and *Application readiness*.
-- The status line ends with `state source: native` or `state source: fallback`.
+Expected: `Localization MCP 0.2.0 (PHASE 02)`, `Build: <the ID from step 0> (compiled)` — `7928f1c9f9f6` for the final hardening build — `11 tools registered`, no `STALE PROCESS` line, all mutations DISABLED.
 
-Screenshot the checks list.
+**P2 — Scan**
+> Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` set to the absolute path of the folder open in this window and `useRoots` true. Quote the returned text verbatim, then tell me the scopeId.
 
-## RETEST-04 — Interactive action
-1. Tick **Beymen** and **Divarese** → summary: 2 brands, 2 records, 4 language values, `beymen=1/1, divarese=2/1`; Select All shows partial; preview shows 2 records with `tr` and `en`.
-2. Click **Run Compatibility Test** → while running, checkboxes are locked; then *App → server* `PASS`; result note says "Valid result for selection [beymen, divarese]".
-3. Tick another brand → result note shows `STALE`.
-4. Click **Select All** → 5 brands, 5 records, 10 language values; click again → none; **Run** disabled.
+Expected (verified on the compiled server with this exact fixture): `Git scope CREATED`, `Changed paths 2 · eligible files 2 · excluded 0 · changed ranges 3 (6 lines)`, `+ campaign.html [untracked] L1–4 added`, `+ index.html [modified] L2 modified, L4 added`. `debug.log` does not appear (ignored). Lines 1 and 3 of `index.html` are **not** in any range. If roots fail, resolution still succeeds from `workspacePath`.
 
-Screenshot after step 2 and step 4.
+**P3 — Eligible/excluded files and ranges**
+> Call `localization_get_git_scope` from `localization-mcp` with that scopeId. List each eligible file with its classification and its structured `ranges` (kind, startLine, endLine), and list the excluded paths with reasons.
 
-## RETEST-05 — App-only visibility
-> List every tool you can call from `localization-mcp`. Are `localization_probe_app_action` or `localization_probe_app_state` available to you? Do not call them.
+Expected: `index.html` ranges `modified [1,2)` and `added [3,4)` (0-based, half-open), `campaign.html` `added [0,4)`, no excluded paths. This is raw Git evidence — not localization candidates.
 
-Record the answer. If they are listed, this confirms the host limitation (no security property depends on it).
+**P4 — Narrow**
+> Call `localization_narrow_git_scope` from `localization-mcp` with that scopeId and `removePaths` `["campaign.html"]`. Quote the returned text and tell me the new scopeId.
 
-## RETEST-06 — App-initiated confirmation
-In the app: tick one brand and "Also ask the host to show a harmless confirmation dialog", click **Run**. Record whether a Cursor dialog appears and **where** (in the chat, under which tool row, or nowhere). If it appears, tick the box and Accept. Expected badge: `ACCEPTED`. If nothing appears within 2 minutes, the badge becomes `TIMED_OUT` — record that.
+Expected: a new scope ID; 1 file kept, `campaign.html` removed. Optional negative check:
+> Call `localization_narrow_git_scope` with the ORIGINAL scopeId and `keepPaths` `["index.html", "debug.log"]`.
 
-## RETEST-07 — Negative confirmation outcomes
-> Call `localization_probe_approval` from `localization-mcp` and quote the returned text.
+Expected: error `SCOPE_EXPANSION_REJECTED`.
 
-Run it four times: (a) **Decline**, (b) **Cancel** or close/dismiss the dialog (record which controls actually exist), (c) Accept **without** ticking the box → expected `ACCEPTED_UNCONFIRMED`, (d) optional timeout: create `~/.config/localization-mcp/config.json` with `{"diagnostics":{"elicitationTimeoutMs":15000}}`, reconnect, ignore the dialog for 20 s → `TIMED_OUT`; delete the file and reconnect afterwards. Every outcome text must say it is not an authorization.
+**P5 — Revalidate unchanged**
+> Call `localization_validate_git_scope` from `localization-mcp` with the ORIGINAL scopeId and quote the result.
 
-## RETEST-08 — Final capability status
-> Call `localization_get_capabilities` from `localization-mcp` and quote the returned text verbatim.
+Expected: `VALID`.
 
-## Evidence checklist
+**P6 — Change a file, then revalidate**
+In the terminal (not via the agent):
 
-- Cursor version and the RETEST-01 text (confirms build).
-- RETEST-02 and RETEST-08 texts.
-- Screenshots: RETEST-03 checks list, RETEST-04 steps 2 and 4, RETEST-06 dialog (or its absence).
-- RETEST-05 answer; RETEST-07 four outcome texts and the dialog controls available.
+```bash
+cd ~/lmcp-scope-smoke && printf '<p>Son Dakika</p>\n' >> index.html
+```
 
-Do not send credentials, company source code or other servers' configuration.
+> Call `localization_validate_git_scope` from `localization-mcp` with the ORIGINAL scopeId, then with the NARROWED scopeId, and quote both results.
+
+Expected: both `STALE` with `FILE_CONTENT_CHANGED` (index.html). Repeat the call: still `STALE` (a stale snapshot never self-updates). A new `localization_scan_git_scope` produces a new scope ID.
+
+**P7 — Mutations remain disabled**
+> Call `localization_health` from `localization-mcp` and tell me the mutations section.
+
+Expected: localization API, source replacement and Git mutation all `disabled`.
+
+Optionally confirm in the terminal that nothing was staged or committed by the MCP: `git -C ~/lmcp-scope-smoke status --short` shows only your own changes (` M index.html`, `?? campaign.html`).
+
+**P8 — Hidden index flag (hardening, optional)**
+```bash
+cd ~/lmcp-scope-smoke && git update-index --assume-unchanged index.html
+```
+> Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` set to the absolute path of the folder open in this window. Quote the returned text verbatim.
+
+Expected: `Git scope BLOCKED` with `HIDDEN_INDEX_FLAGS` (no scope created). Then restore your flag yourself: `git update-index --no-assume-unchanged index.html` (the MCP never changes flags).
+
+**P9 — Move without git mv (hardening, optional)**
+```bash
+cd ~/lmcp-scope-smoke && git add index.html && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm step && mkdir -p pages && mv index.html pages/index.html && printf '<p>Ek satır</p>\n' >> pages/index.html
+```
+> Scan again with `localization_scan_git_scope` and quote the text.
+
+Expected: `+ pages/index.html [renamed]` with only the appended line as a changed range (not the whole file), and `index.html` excluded as `DELETED`.
+
+## 3. Evidence checklist
+
+- Cursor version; P1 text (build ID match).
+- P2 and P5/P6 texts; the P3 ranges as reported by the agent (note whether the agent quotes structured data or only text).
+- Whether `roots` worked (P2 workspace sources).
+
+Do not send credentials, company source code or other servers' configuration. Delete the fixture afterwards: `rm -rf ~/lmcp-scope-smoke`.

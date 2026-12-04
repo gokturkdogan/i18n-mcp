@@ -12,7 +12,7 @@ Permanent rules for anyone (human or AI) developing this repository. The authori
 
 - **Never send requests to the real localization API** (`test.internal.api.beymen.com` or any Beymen host), not even to "check" it. Use the mock API. Live calls require a separate, owner-approved test plan.
 - Never add production endpoints, credentials or secrets to code, config examples, docs, tests or commits.
-- Never run mutating Git commands against target repositories in code paths (see `docs/GIT_SCOPE_POLICY.md` §3). Tests use temporary fixture repositories only.
+- Never run mutating Git commands against target repositories in code paths (see `docs/GIT_SCOPE_POLICY.md` §4). Tests use temporary fixture repositories only.
 - Never weaken an invariant (`INV-001…012` in `docs/PROJECT_REQUIREMENTS.md`) to make something work. If an invariant blocks progress, stop and record an open decision.
 - Never fabricate evidence: no invented API responses described as real, no claimed test results without a run, no fake diffs.
 
@@ -33,10 +33,11 @@ Permanent rules for anyone (human or AI) developing this repository. The authori
 - Tool visibility (`_meta.ui.visibility`) is never a security boundary: Cursor 3.31.11 exposed an app-only tool to the agent. Every future mutation tool enforces state, plan integrity, scope and human confirmation server-side, whoever calls it.
 - Session IDs are correlation handles only: server-generated, explicitly passed, no "latest session" fallback, fail closed when unknown or expired.
 - Views never embed state that should come from the server; report which delivery mechanism actually worked.
+- Every future extraction/replacement must consume a server-owned Git scope snapshot by `scopeId`, revalidate it first, and stay inside its `files[].ranges` (always exact). Excluded files (incl. `RANGES_UNRESOLVED`, `AMBIGUOUS_RENAME`) are never targets. Never accept caller-supplied paths or ranges as scope, and never treat a (possibly truncated) tool response as the scope.
 - Never edit `~/.cursor/mcp.json` or any Cursor configuration automatically.
 - A rebuild does not update running server processes. Before any Cursor test, the owner fully restarts Cursor and confirms `localization_health` reports the expected `build.buildId` and no `staleProcess` warning (ADR-032).
 - stdout is reserved for the MCP protocol. No `console.log` in server code; log to stderr.
-- Child processes: `execFile` with argument arrays only, `shell: false`, only allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` §3 and the side-effect test.
+- Child processes: `execFile` with argument arrays only, `shell: false`, only allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`; `status`/`diff-index` always with the empty-tree `--attr-source`). Never use porcelain `git diff` (it rewrote `.git/index` in testing) — use `diff-index`. Attribute-sensitive calls must also neutralize every configured filter driver (`--attr-source` alone was bypassed via `.git/info/attributes`/`core.attributesFile`). Never weaken hardening to support an older Git; fail closed (`GIT_UNSUPPORTED`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` §4 and the side-effect test.
 - All filesystem access to target repositories goes through the path guard; writes only through the replacement engine.
 - All tool inputs and outputs are schema-validated. No tool accepts an approval flag.
 - The brand registry is a frozen constant; brands are identified by `brandId` and `(tenantId, storeId)`, never `storeId` alone.

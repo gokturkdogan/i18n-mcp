@@ -75,7 +75,30 @@
 
 Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 → 7 (`server`, `stdio`); app action now requires `probeSessionId` (`server`, `elicitation`, `side-effects`; a missing-session case was added); the HTML test now asserts that **no** state is embedded (previously asserted `Keşfet` was embedded); the placeholder test now expects `unavailable` + `not-specified` instead of `invalid` (FIX-004); health phase label `PHASE 01.1`.
 
-Observed during PHASE 01: a plain `git status` (without `--no-optional-locks`) run by a test helper rewrote `.git/index` (mtime changed). This confirms the need for `--no-optional-locks` in every Git call (GIT_SCOPE_POLICY §3) and the test helper was corrected.
+### PHASE 02 additions (221 tests in 19 files)
+
+| File | Covers |
+|---|---|
+| `tests/integration/git-scope-engine.test.ts` (28) | Git state matrix: clean; single/multiple modified; staged-only/unstaged-only; staged-then-modified (Sepete Ekle → Satın Al → Alışverişe Başla); staged-then-reverted; added/untracked/ignored/empty; deleted; rename with/without edits; move without `git mv` (exact + ambiguous); copy; staged add + modify; staged delete + recreate; mode-only; binary/unsupported/secret/lockfile/minified/dist/non-UTF-8; tracked-but-ignored; mixed statuses (each path once); committed branch changes; detached HEAD; no HEAD; merge conflict, rebase in progress, sparse checkout; symlinks (file/dir), nested repository, submodule gitlink; spaces/Turkish/option-like filenames; linked worktree; limits (changed files, file size, aggregate size, Git output, Git timeout); consistency (persistent change → INCONSISTENT_STATE; single change absorbed by one retry). Every scan asserts the repository snapshot (files, index bytes+mtime, status, HEAD, refs, config) is unchanged. |
+| `tests/integration/git-runner-security.test.ts` (6) | Hostile local config (clean/process filter, textconv, external diff, fsmonitor, pager, post-index-change hook) runs nothing during a scan, with a control proving the fixture triggers under plain Git; forbidden options/NUL; mandatory attribute source; rejected calls never spawn; inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` ignored |
+| `tests/integration/git-scope-tools.test.ts` (21) | MCP tools: scan/get with ranges and exclusions, no content leakage, repository untouched; text vs structured coordinates; BLOCKED result; invalid/forbidden/missing/conflicting workspaces; unknown/malformed scope IDs; repository isolation; concurrency limit; VALID; STALE after modification, deletion, new untracked file, staging, commit, branch change, symlink replacement; unsafe state; repository removed; narrowing (subset, new identity, parent unchanged, child VALID), expansion rejection, stale parent |
+| `tests/unit/scope-primitives.test.ts` (21) | line splitting, hunk shapes (insert start/end, single/multi-line, deletion-only, multiple hunks, missing final newline, CRLF), Keşfet copy example, repeated lines, formatting/moves as raw evidence, reconstruction fuzz, coarse fallback; BOM/CRLF/mixed/no-newline/binary/invalid UTF-8; raw-byte hashing, UTF-16 offsets; undecodable paths; relative-path validation; path policy; sibling-prefix containment; safe read vs symlink file/parent, directory, FIFO, oversize, missing |
+| `tests/unit/scope-store.test.ts` (6) | canonical JSON, deterministic fingerprint vs random IDs, immutability, malformed/unknown/expired/bounded, narrowing evidence preservation, precise invalidation reasons |
+| `tests/integration/raw-protocol.test.ts` (+1) | scan/get/validate through the compiled server over raw JSON-RPC |
+
+### PHASE 02 final hardening additions (245 tests in 19 files)
+
+| File | Added |
+|---|---|
+| `git-runner-security.test.ts` (+8) | filters named via `.git/info/attributes` and `core.attributesFile` (incl. process filter, `required`, dotted driver names) never run, with controls proving `--attr-source` alone does not stop them; partial clone: missing blob not lazily fetched, scan still works; Git version gate (`GIT_UNSUPPORTED`, no weaker retry); installed Git meets the minimum; filter-override validation |
+| `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
+| `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
+
+Existing tests changed in the hardening (none removed, weakened or skipped): the copied-file test now expects whole-file ranges plus `copySource` (intended semantic change, ADR-038); the allowlist assertion includes the three exact-argument subcommands and additionally asserts that `config`/`ls-files`/`version` writes or variants are rejected.
+
+Existing tests changed in PHASE 02 (none removed, weakened or skipped): version/phase/tool-count expectations now read `SERVER_VERSION`, `CURRENT_PHASE` and `TOOL_INFO` instead of literals; the Git allowlist assertion now lists the six read-only subcommands and additionally asserts that 21 mutating subcommands are rejected.
+
+Observed during PHASE 01: a plain `git status` (without `--no-optional-locks`) run by a test helper rewrote `.git/index` (mtime changed). This confirms the need for `--no-optional-locks` in every Git call (GIT_SCOPE_POLICY §4) and the test helper was corrected.
 
 ## 4. Fixtures
 

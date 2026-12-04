@@ -92,7 +92,7 @@ export function registerWorkspaceProbeTool(ctx: ToolContext): void {
   );
 }
 
-async function fetchRoots(ctx: ToolContext, timeoutMs: number): Promise<RootsInfo> {
+export async function fetchRoots(ctx: ToolContext, timeoutMs: number): Promise<RootsInfo> {
   const low = ctx.server.server;
   if (low.getClientCapabilities()?.roots === undefined) return { status: "not-advertised", uris: [] };
   const at = new Date().toISOString();

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { connectHarness, PROJECT_ROOT, structured } from "../helpers/harness.js";
 import { createTempRepo, snapshotRepo, type TempRepo } from "../helpers/temp-repo.js";
 import { blockedAttempts } from "../setup/network-guard.js";
+import { checkGitArgs } from "../../src/git/git-runner.js";
 
 function sourceFiles(dir = join(PROJECT_ROOT, "src")): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -50,7 +51,15 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
   it("allowlists only read-only Git subcommands", () => {
     const runner = SOURCES.find((s) => s.file.endsWith(join("git", "git-runner.ts")))?.text ?? "";
     const allowlist = /ALLOWED_SUBCOMMANDS = new Set\(\[([^\]]*)\]\)/.exec(runner)?.[1];
-    expect(allowlist?.replace(/\s/g, "")).toBe('"rev-parse","symbolic-ref"');
+    // PHASE 02 extended the allowlist with read-only subcommands only (GIT_SCOPE_POLICY §4).
+    expect(allowlist?.replace(/\s/g, "")).toBe('"rev-parse","symbolic-ref","status","diff-index","cat-file","check-ignore","ls-files","config","version"');
+    for (const mutating of ["add", "commit", "push", "pull", "fetch", "stash", "reset", "restore", "checkout", "switch", "clean", "rebase", "merge", "gc", "update-index", "apply", "rm", "mv", "hash-object", "write-tree"]) {
+      expect(checkGitArgs([mutating])).toMatch(/not allowlisted/);
+    }
+    // config / ls-files / version are allowlisted ONLY with one exact read-only argument list.
+    for (const args of [["config", "user.name", "x"], ["config", "--unset", "core.bare"], ["config", "-z", "--get-regexp", "."], ["ls-files", "--others"], ["version", "--build-options"]]) {
+      expect(checkGitArgs(args)).toMatch(/only allowed as/);
+    }
     expect(runner).toContain('"--no-optional-locks"');
   });
 

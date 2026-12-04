@@ -68,7 +68,10 @@ If no source is present → reject with guidance. `process.cwd()` is never a sou
 
 Validation pipeline: absolute path → `fs.realpath` → `git rev-parse --show-toplevel` (via the Git runner) → `realpath` again → must equal itself after canonicalization; must not equal/contain/be contained by the MCP install dir or state dir; optional `allowedRepositoryParents` allowlist from local config (OD-004). The resolved root, branch (`git symbolic-ref --short -q HEAD` or "detached"), and `HEAD` OID are bound into the scope snapshot and displayed to the human in every review surface (REQ-WS-007), so a wrong agent-supplied path is visible before approval.
 
-### 4.2 Git Runner and Scope Engine (REQ-GIT-*)
+### 4.2 Git Runner and Scope Engine (REQ-GIT-*) — implemented in PHASE 02
+
+Modules: `src/git/git-runner.ts` (hardened runner), `src/scope/git-state.ts` (metadata parsing), `src/scope/path-policy.ts` (eligibility + safe reads), `src/scope/source-text.ts` (decoding/hashing), `src/scope/line-diff.ts` (ranges), `src/scope/scope-engine.ts` (collection + consistency), `src/scope/scope-store.ts` (snapshots, fingerprint, revalidation comparison, narrowing), `src/tools/git-scope.ts` (4 MCP tools). Workspace resolution reuses `src/workspace/workspace-probe.ts`.
+
 
 A single module executes `git` with `child_process.execFile` (no shell), a fixed allowlist of read-only subcommands, hardened flags and environment. Scope semantics, exact commands and edge-case handling are specified in `GIT_SCOPE_POLICY.md`.
 
@@ -147,11 +150,11 @@ A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configura
 
 ### 4.9 Replacement Engine (REQ-REP-*)
 
-1. Acquire repository lock; re-run scope revalidation (`GIT_SCOPE_POLICY.md` §7).
+1. Acquire repository lock; re-run scope revalidation (`GIT_SCOPE_POLICY.md` §11).
 2. For each file: read bytes; verify SHA-256 equals the snapshot hash bound to the approved plan; decode with detected encoding (UTF-8 with/without BOM; other encodings → file unsupported).
 3. For each approved, fully verified candidate: verify the exact original text at its range; apply the adapter's precomputed patch (range replacement + approved import/hook insertions). Patches are applied from the end of the file backwards so offsets stay valid.
 4. Write in place (same inode, preserving mode) — no temp files inside the target repository (ADR-012).
-5. Verify: re-read; resulting bytes equal the approved post-image; adapter re-parse succeeds; changed-path set (per `GIT_SCOPE_POLICY.md` §3) ⊆ locked scope set.
+5. Verify: re-read; resulting bytes equal the approved post-image; adapter re-parse succeeds; changed-path set (per `GIT_SCOPE_POLICY.md` §4) ⊆ locked scope set.
 6. The MCP never runs the repository's formatter, linter, type-checker or tests (ADR-014); the final report recommends the developer run them.
 
 The approved post-image for every file is computed **before** approval and shown as the code diff, so the human approves the exact bytes that will be written.
@@ -181,7 +184,7 @@ The approved post-image for every file is computed **before** approval and shown
 
 ### 5.2 Scope snapshot
 
-See `GIT_SCOPE_POLICY.md` §6.
+See `GIT_SCOPE_POLICY.md` §9.
 
 ### 5.3 Canonical plan and plan hash
 
