@@ -55,6 +55,26 @@ export const ConfigSchema = z.strictObject({
       maxGitOutputBytes: z.int().min(1024 * 1024).max(256 * 1024 * 1024).default(32 * 1024 * 1024),
     })
     .prefault({}),
+  /** Repository Intelligence Engine limits (PHASE 03, REPOSITORY_INTELLIGENCE.md §10). */
+  intel: z
+    .strictObject({
+      /** Tracked + non-ignored untracked paths enumerated from Git (repository-wide, not the changed-file limit). */
+      maxInventoryFiles: z.int().min(100).max(1_000_000).default(200_000),
+      /** Files that are read and analyzed (rules, docs, manifests, resources, sources). */
+      maxRelevantFiles: z.int().min(10).max(200_000).default(30_000),
+      maxFileBytes: z.int().min(1_024).max(16 * 1024 * 1024).default(2 * 1024 * 1024),
+      maxRuleFileBytes: z.int().min(1_024).max(4 * 1024 * 1024).default(256 * 1024),
+      maxTotalBytes: z.int().min(1024 * 1024).max(2 * 1024 * 1024 * 1024).default(256 * 1024 * 1024),
+      maxIndexedKeys: z.int().min(100).max(2_000_000).default(300_000),
+      maxLocationsPerKey: z.int().min(1).max(1_000).default(20),
+      maxDynamicPatterns: z.int().min(10).max(200_000).default(20_000),
+      maxRuleReferenceDepth: z.int().min(0).max(10).default(3),
+      maxProfiles: z.int().min(1).max(32).default(4),
+      ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
+      maxResponseItems: z.int().min(10).max(2_000).default(200),
+      maxCheckKeys: z.int().min(1).max(1_000).default(200),
+    })
+    .prefault({}),
   api: z
     .strictObject({
       /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */

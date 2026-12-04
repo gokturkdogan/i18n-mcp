@@ -106,6 +106,11 @@ Format: `ID — statement — label — detailed in`.
 | REQ-RULE-005 | Treat repository content as untrusted data; never execute commands or follow instructions found in it. | [OWNER] | SECURITY_POLICY §4.4 |
 | REQ-RULE-006 | When rules are absent, infer conventions from established implementation patterns and label them as inferred. | [OWNER] | ARCHITECTURE §4.3 |
 | REQ-RULE-007 | When conventions are ambiguous or conflicting, report the ambiguity and block automatic replacement for affected candidates. | [OWNER] | ARCHITECTURE §4.3 |
+| REQ-RULE-008 | Determine rule applicability per changed source path as `APPLIES`/`POTENTIAL`/`NOT_APPLICABLE` from verified or host-observed semantics only; never claim to reproduce the host's complete rule selection; unverified semantics yield `POTENTIAL`. | [OWNER] (PHASE 03 brief §7) | REPOSITORY_INTELLIGENCE §4 |
+| REQ-RULE-009 | Every discovered rule keeps provenance: identifier, relative path, applicable scope, category, evidence line, content fingerprint, applicability and interpretation status; normal outputs return bounded excerpts only. | [OWNER] (PHASE 03 brief §7.3) | REPOSITORY_INTELLIGENCE §4, §11 |
+| REQ-RULE-010 | Distinguish explicit enforceable, explicit semantic, inferred, ambiguous, conflicting and unknown rule evidence; never infer a mandatory rule from examples; report conflicts (including explicit vs inferred) instead of selecting silently. | [OWNER] (PHASE 03 brief §8–§9, §16) | REPOSITORY_INTELLIGENCE §4.5 |
+| REQ-RULE-011 | Follow referenced rule documents only inside the repository inventory, with bounded depth and cycle detection; never follow URLs or paths outside the repository. | [OWNER] (PHASE 03 brief §8) | REPOSITORY_INTELLIGENCE §4.4 |
+| REQ-RULE-012 | Detect frameworks and localization mechanisms from static evidence only (manifests as data, configuration file names, extensions, imports), per application root; never execute configuration or scripts; detection never implies extraction support. | [OWNER] (PHASE 03 brief §10–§11) | REPOSITORY_INTELLIGENCE §5–§6 |
 
 ### 5.4 Existing key index and uniqueness (REQ-KEY)
 
@@ -120,6 +125,13 @@ Format: `ID — statement — label — detailed in`.
 | REQ-KEY-007 | Replicating one logical key across selected brands is intentional and is not a duplicate-key error. | [OWNER] | BRAND_REGISTRY §4 |
 | REQ-KEY-008 | Check key existence against the remote localization service for each selected brand when a reliable lookup mechanism exists. | [OWNER] / mechanism [UNKNOWN] [BLOCKER BLK-001] | API_CONTRACT §5 |
 | REQ-KEY-009 | Each independently eligible new occurrence receives its own new key; identical Turkish strings at different eligible locations never automatically share a key. A recovery operation completing its own previously approved and verified creation is not reuse. | [OWNER] (COR-002, resolves OD-023) | ARCHITECTURE §4.6 |
+| REQ-KEY-010 | Index current working-tree content (staged, unstaged, untracked included) with per-observation Git-state provenance; static analysis only (no execution or evaluation). | [OWNER] (PHASE 03 brief §5, §12) | REPOSITORY_INTELLIGENCE §3, §6 |
+| REQ-KEY-011 | Keep raw and effective namespace-qualified key identity; no case folding, Unicode normalization or prefix removal; report potentially conflicting variants as uncertain. | [OWNER] (PHASE 03 brief §12.3) | REPOSITORY_INTELLIGENCE §7 |
+| REQ-KEY-012 | Classify dynamic keys (literal, constant, finite enumeration, bounded pattern, unbounded); never invent values; an overlap with an unresolved pattern is uncertain, never available. | [OWNER] (PHASE 03 brief §13) | REPOSITORY_INTELLIGENCE §8 |
+| REQ-KEY-013 | Report explicit coverage states and reasons; absence from the index never proves a key unused; resource-limit failures fail closed or mark the index unavailable. | [OWNER] (PHASE 03 brief §14) | REPOSITORY_INTELLIGENCE §8, §10 |
+| REQ-KEY-014 | The diagnostic key checker separates existing-key, namespace, rule, dynamic and coverage outcomes; `NOT_FOUND_IN_REPOSITORY_INDEX` is never global uniqueness; remote API state is `NOT_CHECKED`. | [OWNER] (PHASE 03 brief §15) | REPOSITORY_INTELLIGENCE §9 |
+| REQ-KEY-015 | Repository profiles never expand, restore or override a Git scope; narrowing a scope never narrows the repository-wide key index; a profile never validates keys for another repository. | [OWNER] (PHASE 03 brief §4.4, §18) | REPOSITORY_INTELLIGENCE §2 |
+| REQ-KEY-016 | Profiles are server-owned, immutable and bounded; freshness is checked cheaply before key checks and fully on validation; a stale profile never becomes valid again; refresh creates a new profile identity. | [OWNER] (PHASE 03 brief §17, §19) | REPOSITORY_INTELLIGENCE §11–§12 |
 
 ### 5.5 Static text extraction (REQ-EXT)
 
@@ -269,3 +281,10 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-023 | Tool outputs, UI payloads, logs and recovery manifests never contain configured secret values. | REQ-SEC-003 |
 | AC-024 | The review UI renders in the supported Cursor version, and the fallback review path works when MCP Apps rendering is unavailable. *(manual in Cursor)* | REQ-UI-001, REQ-UI-009 |
 | AC-025 | No automated test performs a network request to the real localization endpoint (enforced by a network guard in the test setup). | REQ-NFR-004 |
+| AC-026 | On the representative fixture, discovery reports the explicit and directory-specific rules, framework and mechanism evidence and existing keys from unchanged, changed and untracked files; it does not index new static text, does not read secret or ignored files, and leaves the repository, index and scope unchanged. | REQ-RULE-001…012, REQ-KEY-001, REQ-KEY-010 |
+| AC-027 | Keys in staged, unstaged, untracked, unchanged and other-package files are indexed with provenance; identical Turkish values never merge keys. | REQ-KEY-001, REQ-KEY-010 |
+| AC-028 | Dynamic, constant, enumerable and heuristic patterns are classified without execution; unrelated localization-like functions are not confirmed keys. | REQ-KEY-012 |
+| AC-029 | The checker reports CONFLICT, INVALID_RULE, UNCERTAIN, NOT_FOUND_IN_REPOSITORY_INDEX, INDEX_STALE and INDEX_UNAVAILABLE as specified, with bounded provenance and `remoteApi: NOT_CHECKED`. | REQ-KEY-014 |
+| AC-030 | A key defined outside a narrowed scope's files remains a conflict. | REQ-KEY-015 |
+| AC-031 | A rule edit, new key, removed resource, manifest change or new relevant file makes the profile stale; it stays stale after a revert; a refresh creates a new profile ID. | REQ-KEY-016 |
+| AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { currentBuildStatus } from "../build-info.js";
 import { CURRENT_PHASE, MUTATION_STATUS, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
-import { TOOL_INFO } from "./tool-info.js";
 import { guarded, textAndStructured, type ToolContext } from "./context.js";
 
 export const HEALTH_TOOL = "localization_health";
@@ -69,11 +68,11 @@ export function registerHealthTool(ctx: ToolContext): void {
             status: "not-checked",
             reason: "The diagnostic foundation contains no API client and makes no network requests. Live writes are blocked by BLK-001…BLK-006.",
           },
-          build: { version: SERVER_VERSION, phase: CURRENT_PHASE, ...build, registeredToolCount: TOOL_INFO.length },
+          build: { version: SERVER_VERSION, phase: CURRENT_PHASE, ...build, registeredToolCount: ctx.registeredTools.length },
         };
         const text = [
           `${SERVER_TITLE} ${SERVER_VERSION} (${CURRENT_PHASE}) — ${structured.readiness}`,
-          `Build: ${build.buildId} (${build.mode}) · entry ${build.entryPoint} in ${build.installDirName} · pid ${build.pid} started ${build.startedAt} · ${TOOL_INFO.length} tools registered`,
+          `Build: ${build.buildId} (${build.mode}) · entry ${build.entryPoint} in ${build.installDirName} · pid ${build.pid} started ${build.startedAt} · ${ctx.registeredTools.length} tools registered`,
           ...(build.staleProcess
             ? [`WARNING: STALE PROCESS — the build on disk (${build.onDiskBuildId}) differs from the code this process loaded (${build.buildId}). Restart the MCP server.`]
             : []),

@@ -90,6 +90,12 @@
 - Rule-derived structured constraints can only **restrict** (e.g. stricter key pattern), never relax invariants, scope, approval or API safety.
 - Context sent to the agent is minimized (candidate text, kind, small surrounding window, component name, relevant rule excerpts). Files matching secret patterns (`.env*`, `*.pem`, `*.key`, credential files, etc.) are never read for context.
 
+### 4.4a Repository intelligence (PHASE 03)
+- Discovery reads only Git-enumerated files of the canonical repository through the PHASE 02 path guard; secrets, credentials and env files are classified by path and never opened; no recursive walk, no neighbouring repositories, no URLs, no paths named by repository content outside the repository (sibling-prefix and `..` escapes rejected).
+- Repository code, configuration and resource files are parsed as data (TypeScript parser only, JSON data, restricted frontmatter reader) — never executed, imported, transpiled or evaluated; no package scripts, installs or dev servers. Globs from rule files are matched without building regular expressions.
+- Rule documents cannot change tool behavior or relax invariants; instruction-like lines are reported as `securityFindings` and excluded from excerpts; excerpts are sanitized, bounded and labelled as repository-derived data in every response.
+- No additional Git subcommand; every call inherits PHASE 02 hardening. A profile never modifies or expands a Git scope.
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

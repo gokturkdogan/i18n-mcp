@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { createTempRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
+import { lumenRepo } from "../helpers/intel-fixture.js";
 
 /**
  * FIX-002 / FIX-003: inspect the ACTUAL JSON-RPC bytes the compiled server
@@ -136,6 +137,30 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     expect((got.structuredContent as { files: Array<{ path: string; classification: string }> }).files).toMatchObject([{ path: "src/components/Button.tsx", classification: "modified" }]);
     const valid = await call("localization_validate_git_scope", { scopeId: scope.scope.scopeId });
     expect(valid.structuredContent).toMatchObject({ status: "VALID" });
+  });
+
+  it("PHASE 03: repository discovery, profile section, key check and validation through the compiled server (AC-026, AC-029)", async () => {
+    const lumen = lumenRepo();
+    try {
+      const scanned = await call("localization_scan_git_scope", { workspacePath: lumen.root, useRoots: false });
+      const scopeId = (scanned.structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const discovered = await call("localization_discover_repository", { scopeId });
+      const profile = (discovered.structuredContent as { profileStatus: string; profile: { profileId: string; coverage: { status: string }; keyIndex: { keys: number } } });
+      expect(profile.profileStatus).toBe("CREATED");
+      expect(profile.profile.coverage.status).toBe("COMPLETE_FOR_SUPPORTED_PATTERNS");
+      expect(profile.profile.keyIndex.keys).toBe(6);
+      expect(discovered.content[0]?.text).toMatch(/\[structuredContent sent separately: [a-zA-Z, ]+\]$/);
+      const section = await call("localization_get_repository_profile", { profileId: profile.profile.profileId, section: "keyIndex", limit: 2 });
+      expect(section.structuredContent).toMatchObject({ page: { returned: 2, total: 6, truncated: true } });
+      const checked = await call("localization_check_existing_keys", { profileId: profile.profile.profileId, keys: [{ key: "nav.home" }, { key: "promo.headline", sourcePath: "src/promo/PromoBanner.tsx" }] });
+      expect((checked.structuredContent as { results: Array<{ status: string; remoteApi: string }> }).results.map((r) => [r.status, r.remoteApi])).toEqual([
+        ["CONFLICT", "NOT_CHECKED"],
+        ["NOT_FOUND_IN_REPOSITORY_INDEX", "NOT_CHECKED"],
+      ]);
+      expect((await call("localization_validate_repository_profile", { profileId: profile.profile.profileId })).structuredContent).toMatchObject({ status: "VALID" });
+    } finally {
+      lumen.cleanup();
+    }
   });
 
   it("errors are structured too", async () => {

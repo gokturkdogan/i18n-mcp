@@ -40,11 +40,12 @@
 - **Status (2026-12-04):** implementation checkpoint reached; owner GUI retest pending.
 
 ### PHASE 02 — Git Scope Isolation Engine
-- **Status (2026-12-04):** implementation checkpoint reached — read-only scope engine and 4 MCP tools implemented; 221 automated tests pass; owner Cursor smoke test pending (`MANUAL_SMOKE_TEST.md`).
+- **Status (2026-12-04):** **approved by the owner** (PHASE 03 brief), including the final hardening review; owner-reported successful Cursor smoke tests.
 - Exit: all Git scope and workspace cases in `TEST_STRATEGY.md` §3 pass (file-level); `.git/index` immutability test passes; scope snapshot and `scopeHash` deterministic.
 
 ### PHASE 03 — Repository Intelligence & Existing Key Index
 - Exit: profile and index produced for fixture repos and at least one owner-provided real repository (read-only run, results reviewed by owner); completeness reported honestly; prompt-injection fixtures have no effect.
+- **Status (2026-12-04):** implementation checkpoint reached — 4 read-only tools (`REPOSITORY_INTELLIGENCE.md`); synthetic fixtures pass; owner Cursor smoke test and the optional owner-run real-repository discovery are pending.
 
 ### PHASE 04 — Framework-Aware Static Text Extraction
 - First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §8).

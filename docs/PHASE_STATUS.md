@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-04 |
-| Current phase | **PHASE 02 — Git Scope Isolation Engine: conditionally approved; final hardening review completed (automated); owner Cursor smoke test pending; awaiting owner acceptance** |
-| Next phase | PHASE 03 — blocked until explicit owner approval |
+| Current phase | **PHASE 03 — Repository Intelligence, Rules Discovery & Existing Localization Key Index: implementation checkpoint (automated gates passed); owner Cursor smoke test pending; awaiting owner review** |
+| Next phase | PHASE 04 — blocked until explicit owner approval |
 
 ## 1. Phase table
 
@@ -13,8 +13,8 @@
 | 00 Requirements & Architecture | **Conditionally approved** (corrections COR-001…COR-005 applied in PHASE 01) | Owner, PHASE 01 brief, 2026-12-03 |
 | 01 MCP Foundation & Cursor Connectivity | Automated gates passed; owner Cursor tests performed (EVIDENCE-001…006) revealing issues addressed in 01.1 | Owner, PHASE 01.1 brief, 2026-12-04 (automated gates accepted) |
 | 01.1 Cursor Compatibility, Security & Foundation Fixes | Owner-verified in Cursor (build identity, native MCP Apps, correlation, interaction) | Owner, PHASE 02 brief, 2026-12-04 |
-| 02 Git Scope Isolation Engine | Implementation checkpoint; owner smoke test pending | — |
-| 03 Repository Intelligence & Existing Key Index | Not started | — |
+| 02 Git Scope Isolation Engine | **Approved** incl. final hardening; owner-reported successful Cursor smoke tests | Owner, PHASE 03 brief, 2026-12-04 |
+| 03 Repository Intelligence & Existing Key Index | Implementation checkpoint; owner smoke test pending | — |
 | 04 Framework-Aware Static Text Extraction | Not started | — |
 | 05 Translation & Unique Key Generation | Not started | — |
 | 06 Brand Registry & Localization API Integration | Not started | — |
@@ -190,3 +190,33 @@ Owner decisions recorded (ADR-033/036 conditionally approved, ADR-034/035/037 ap
 | `pnpm audit` | 0 | "No known vulnerabilities found" |
 
 Compiled server: version 0.2.0, `PHASE 02`, build **`7928f1c9f9f6`**, 11 tools, no stale warning, mutations disabled. Before/after hashes of the smoke fixture (`.git/index` bytes + mtime, `HEAD`, config, refs, working files) identical after scan, get, validate and narrow.
+
+### 5.6 Owner acceptance (recorded 2026-12-04, PHASE 03 brief)
+PHASE 00, 01, 01.1 and 02 (incl. final hardening) approved; ADR-033…ADR-038 approved; OD-032…OD-035 resolutions approved; the owner reported successful completion of the PHASE 02 manual Cursor smoke tests (no detailed logs supplied; none are invented here). BLK-001…BLK-008 remain open.
+
+## 6. PHASE 03 record
+
+### 6.1 Baseline
+Owner commit `86fa912` ("phase 03" — the approved PHASE 02 hardening state), clean tree; version 0.2.0, build `7928f1c9f9f6`, 245 tests.
+
+### 6.2 Implemented
+Read-only Repository Intelligence Engine (`src/intel/`: inventory, rules + glob, frameworks, key index, key checker, profile/store/freshness) and four tools (`src/tools/repository-intel.ts`); config `intel.*`; error codes `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`; health counts actually registered tools; version 0.3.0 / `PHASE 03`. `typescript` 6.0.3 moved to runtime dependencies (ADR-040; no new package). No new Git subcommand. Semantics: `REPOSITORY_INTELLIGENCE.md`; contracts: `MCP_TOOL_CONTRACTS.md` §0b; decisions ADR-039…043; new open decisions OD-036…OD-039. Official Cursor rules documentation was unreachable (redirect to a non-Cursor domain, not followed); rule semantics were taken read-only from the installed Cursor 3.31.11 bundle (ADR-041).
+
+### 6.3 Quality gates (actual runs, 2026-12-04, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors |
+| `pnpm test` | 0 | 22 files, **312 passed** (245 previous + 67 new), 0 failed, 0 skipped |
+| `pnpm build` | 0 | — |
+| `pnpm check` | 0 | all of the above |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (raw stdio JSON-RPC on the `MANUAL_SMOKE_TEST.md` fixture): version 0.3.0, `PHASE 03`, build **`a573a9f96a2a`**, 15 tools, no stale warning, mutations disabled; Tests A–E produced the documented outputs; fixture hashes (all working files, `.git/index` bytes and mtime, HEAD, config, refs) unchanged except the deliberate Test E rule edit.
+
+### 6.4 Performance (synthetic, compiled build, macOS arm64, Node 24.22.1)
+3 000 sources + 40 resources (16 440 keys): discovery 1.4 s, 200-key check 8–9 ms, cheap freshness 0.15 s, full re-collection 1.1 s, ~35 MB retained; 8 000 sources (52 400 keys): 3.2–3.3 s, 18–22 ms, 0.28 s, 2.7 s, ~86 MB. Not Atlas measurements.
+
+### 6.5 Pending
+Owner Cursor smoke test (`MANUAL_SMOKE_TEST.md` Tests A–E); optional owner-run read-only discovery in a real repository (OD-013, BLK-008); owner review of ADR-039…043 and OD-036…OD-039.

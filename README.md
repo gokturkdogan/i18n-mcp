@@ -11,11 +11,11 @@ A local MCP server, used from Cursor IDE, that will automate the localization st
 
 ## Status
 
-**PHASE 02 — read-only Git Scope Isolation Engine.** The server runs over stdio and exposes **read-only tools only**: diagnostics (health, capabilities, workspace, confirmation and MCP Apps probes) and Git scope tools (scan, get, validate, narrow) that lock the net working-tree changes vs HEAD into immutable server-owned snapshots with changed line ranges. There is no extraction, translation, API or source-modification functionality. Cursor smoke test of the PHASE 02 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+**PHASE 03 — Repository Intelligence & Existing Key Index (v0.3.0).** The server runs over stdio and exposes **15 read-only tools**: diagnostics (health, capabilities, workspace, confirmation and MCP Apps probes), Git scope tools (scan, get, validate, narrow) and repository intelligence tools (discover, get profile, check existing keys, validate profile) that discover repository rules, frameworks, localization mechanisms and a repository-wide index of existing keys. There is no extraction, translation, key generation, API or source-modification functionality. Cursor smoke test of the PHASE 03 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
 
 Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
 
-Supported frameworks: **none yet**. A framework is listed here only after its adapter is implemented and tested.
+Supported frameworks for extraction: **none yet**. A framework is listed here only after its extraction adapter is implemented and tested (PHASE 04). PHASE 03 *detects* frameworks and recognizes existing keys of i18next/react-i18next, next-intl and (partially) ngx-translate on synthetic fixtures only — see [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md).
 
 ## Quick start
 
@@ -42,6 +42,7 @@ Requirements: Node.js ≥ 22.12, pnpm 10, Git. No cloud service, database, conta
 | [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) | Invariants (INV), requirements (REQ), acceptance criteria (AC), provenance labels |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data model, approval design, state machine, host capability findings |
 | [docs/GIT_SCOPE_POLICY.md](docs/GIT_SCOPE_POLICY.md) | Scope semantics, Git commands, file- and occurrence-level eligibility, revalidation |
+| [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md) | Rules discovery, framework/mechanism detection, existing key index, coverage, key conflict checker, profile freshness |
 | [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | Confirmed `bulkupsert` contract, unknowns, live-write prerequisites, mock API |
 | [docs/BRAND_REGISTRY.md](docs/BRAND_REGISTRY.md) | The five brands, composite identity, payload expansion |
 | [docs/SECURITY_POLICY.md](docs/SECURITY_POLICY.md) | Threat model and controls |

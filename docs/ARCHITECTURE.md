@@ -75,39 +75,15 @@ Modules: `src/git/git-runner.ts` (hardened runner), `src/scope/git-state.ts` (me
 
 A single module executes `git` with `child_process.execFile` (no shell), a fixed allowlist of read-only subcommands, hardened flags and environment. Scope semantics, exact commands and edge-case handling are specified in `GIT_SCOPE_POLICY.md`.
 
-### 4.3 Repository Intelligence Engine (REQ-RULE-*)
+### 4.3 Repository Intelligence Engine (REQ-RULE-*) — implemented in PHASE 03
 
-Output: a **Localization Profile** per target repository.
+`src/intel/`: Git-enumerated discovery inventory (`inventory.ts`), rules discovery with host-observed Cursor rule semantics and bounded reference following (`rules.ts`, `glob.ts`), static framework/mechanism detection per application root (`frameworks.ts`), and an immutable server-owned **Repository Intelligence Profile** with provenance, applicability per changed file, explicit/ambiguous/semantic/inferred/conflicting rule evidence and coverage (`profile.ts`). Authoritative semantics: `REPOSITORY_INTELLIGENCE.md`.
 
-```
-LocalizationProfile {
-  sources: RuleSource[]            // path, kind (.mdc | .cursorrules | AGENTS.md | doc | i18n-config | package.json | inferred), applicability scope, sha256
-  ruleExcerpts: Excerpt[]          // verbatim localization-relevant excerpts, each tagged with source + applicable directories
-  keyPattern: { casing, separator, segments[], regex } | null   // only when explicit or confidently inferred
-  translationAccess: { kind: "hook" | "function" | "component" | "pipe" | ..., importSource, callee, example } | null
-  interpolation: { syntax, example } | null
-  pluralization: { supported: boolean, syntax? } | null
-  confidence: per field: "explicit-rule" | "inferred-from-code" | "configured-by-owner" | "unknown"
-  ambiguities: Ambiguity[]         // conflicting rules or patterns
-}
-```
+Principles retained from PHASE 00: discovery is read-only and bounded; locations are candidates; natural-language rules are not enforced deterministically — only narrow explicit constraints are (ADR-006); everything else is passed on as repository-derived data with provenance. PHASE 00 drafts that are **superseded**: confidence thresholds for inference (inferred conventions are observational only, no thresholds — ADR-042) and a regex `keyPattern` field (no regular expressions are built from repository text). Blocking replacement when `translationAccess` is unknown (REQ-RULE-007) and an owner-maintained per-repository override (OD-020, OD-039) remain future decisions.
 
-Principles:
+### 4.4 Existing Key Index (REQ-KEY-001…003, REQ-KEY-010…016) — implemented in PHASE 03
 
-- Discovery is read-only and bounded (path allowlist, size limits, excluded dirs). Discovered locations are candidates, not assumed structure.
-- **Natural-language rules cannot be enforced deterministically.** The server deterministically enforces only what is encoded in structured profile fields (e.g. `keyPattern.regex`). Rule excerpts are passed to the agent as data and displayed to the human for review (ADR-006).
-- `.mdc` frontmatter (`globs`, `alwaysApply`) and nested `AGENTS.md` placement determine which excerpts apply to which candidate file. Unparseable metadata → excerpt applies nowhere automatically and is reported.
-- Inference from code (e.g. casing statistics of existing keys, dominant translation hook import) is labeled `inferred-from-code`. Inference below a confidence threshold → field `null` + ambiguity.
-- A `null` `translationAccess` or an unresolved ambiguity relevant to a candidate blocks automatic replacement for that candidate (REQ-RULE-007). Translation/API creation for that candidate is also excluded from the plan by default, because a created key with no safe replacement would be orphaned (OD-015).
-- An optional owner-maintained per-repository profile override, stored in MCP local config (never in the target repo), can fill gaps (OD-020).
-
-### 4.4 Existing Key Index (REQ-KEY-001…003)
-
-- Walks the repository read-only, excluding `node_modules`, VCS dirs, build/output dirs, coverage, caches, and `.gitignore`d paths (via `git ls-files --cached --others --exclude-standard`), with file size limits.
-- Detection methods (each recorded as provenance): resource file entries (adapter-defined formats, e.g. JSON locale files), translation call first arguments (as defined by the profile's `translationAccess`), constants referenced by translation calls when statically resolvable, framework-specific expressions supplied by adapters.
-- Working-tree content is indexed (so keys introduced by other uncommitted changes are included — REQ-KEY-004).
-- Dynamic keys (template literals, concatenation) are recorded as **patterns** (`prefix*`) when the static prefix is resolvable, otherwise counted as unresolved. Completeness is reported as `{ resolvedKeys, dynamicPatterns, unresolvedDynamicUsages, unsupportedFiles }` — never as "complete" when unresolved > 0.
-- A proposed key that matches a dynamic pattern prefix is treated as a collision.
+`src/intel/key-index.ts` (TypeScript-parser-based static analysis, never execution — ADR-040) and `src/intel/key-check.ts` (conflict checker). Enumeration uses the PHASE 02 hardened runner (`ls-files -z -v` + `status`), not `ls-files --others` (no new Git subcommand). Working-tree content is indexed with Git-state provenance; dynamic keys are patterns, never invented values; coverage is explicit and `NOT_FOUND_IN_REPOSITORY_INDEX` never means global or API uniqueness. A key overlapping a dynamic pattern is `UNCERTAIN`, which future generation must treat as unavailable. Details: `REPOSITORY_INTELLIGENCE.md` §6–§9.
 
 ### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
 

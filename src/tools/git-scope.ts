@@ -150,7 +150,7 @@ function rangeText(f: ScopeFile): string {
 }
 
 /** Bounded concurrency gate for scope operations. */
-async function withSlot<T>(ctx: ToolContext, config: Config, fn: () => Promise<T>): Promise<T> {
+export async function withSlot<T>(ctx: ToolContext, config: Config, fn: () => Promise<T>): Promise<T> {
   if (ctx.scopeOps.active >= config.scope.maxConcurrentOperations) {
     throw new LocalizationMcpError("SCOPE_BUSY", `Too many concurrent scope operations (limit ${config.scope.maxConcurrentOperations}). Retry shortly.`, { retryable: true });
   }

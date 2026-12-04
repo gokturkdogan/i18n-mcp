@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 (PHASE 02) |
+| Last updated | 2026-12-04 (PHASE 03) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -17,7 +17,7 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | BLK-005 | Live API writes | Plain-HTTP internal endpoint: owner confirmation of internal network policy required. | Owner / security | SECURITY_POLICY §4.6 |
 | BLK-006 | Live API writes | `lastModifiedId` semantics unconfirmed (examples used `0` and `1`). | API team | U-API-14, OD-005 |
 | BLK-007 | Any mutation (API or source) | A trusted human confirmation channel has not been sufficiently verified. **Partial evidence (owner, 2026-12-04):** agent-initiated elicitation displayed a real Cursor dialog and returned `accepted` (EVIDENCE-006). **Still unverified:** decline, cancel/dismiss, timeout in Cursor; app-initiated elicitation (static risk S-8); plan-bound confirmation (future). | RETEST-06/07 + owner decision OD-003/OD-031 | ADR-009 |
-| BLK-008 | PHASE 04 adapter work | Target frameworks and representative repositories not yet identified. | Owner | OD-012, OD-013 |
+| BLK-008 | PHASE 04 adapter work | Target frameworks and representative repositories not yet identified. PHASE 03 detection was verified on synthetic fixtures only; this does not establish company framework or localization support (an optional owner-run read-only discovery in Cursor may supply evidence). | Owner | OD-012, OD-013 |
 
 ## 2. Open decisions
 
@@ -35,14 +35,14 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-010 | Internal HTTP policy | Accept HTTP for test env / require HTTPS | Owner/security to confirm. | Live enablement (BLK-005) |
 | OD-011 | Batch size and splitting | Single request per plan / split with explicit approval | Single request; refuse plans exceeding the limit once known. | PHASE 06 |
 | OD-012 | First framework adapter(s) | React (TSX/JSX), Next.js, Angular, Vue, plain HTML | Owner to name the frameworks of the target repositories; recommend one adapter first. | PHASE 04 |
-| OD-013 | Representative target repositories for read-only analysis and fixtures | — | Owner to provide 1–2 repositories (read-only use; anonymized fixtures). | PHASE 03 |
+| OD-013 | Representative target repositories for read-only analysis and fixtures | — | Owner to provide 1–2 repositories (read-only use; anonymized fixtures). PHASE 03 offers an owner-controlled read-only discovery prompt (`MANUAL_SMOKE_TEST.md`) whose summary the owner may share; Claude Code does not access company repositories. | PHASE 04 |
 | OD-014 | Cross-file moved text | Exclude by default / manual review / treat as new | Exclude by default, listed as `probable-move` in review. | PHASE 04 |
 | OD-015 | Behavior when no key convention can be determined | Block those candidates / owner-defined default convention in MCP config | Block, with optional owner-defined per-repo profile override. | PHASE 05 |
 | OD-016 | Local state location and retention | `~/.localization-mcp` / XDG dirs; retention 30/90 days / manual | `~/.localization-mcp/state`, manifests kept until recovered or manually removed. | PHASE 09 |
 | OD-017 | Entirely new files (added/untracked): are all their texts eligible? | All eligible (subject to move check) / require developer confirmation per file | All eligible, subject to cross-file move check, visible in review. | PHASE 04 |
 | OD-018 | Replace the Visual Studio `.gitignore` | — | **Resolved (PHASE 01):** replaced with root-anchored Node/TypeScript rules; verified with `git check-ignore` (dist, build, coverage, env files, local state, OS artifacts ignored; src, docs, tests, lockfile not ignored). | — |
 | OD-019 | Guidance on Cursor auto-run for this server and terminal commands | Require manual tool approval / allow auto-run | Recommend manual approval for this server's destructive tools and terminal commands; not relied on for safety. | PHASE 11 |
-| OD-020 | Configuration file location and per-repository profile overrides | — | **Location resolved → ADR-022.** Per-repository profile overrides remain open for PHASE 03/05. | PHASE 03 |
+| OD-020 | Configuration file location and per-repository profile overrides | — | **Location resolved → ADR-022.** Per-repository overrides were not needed for PHASE 03 synthetic evidence; see OD-039. | PHASE 05 |
 | OD-021 | Distribution method | Internal Git repository clone / packed tarball / internal npm registry | Clone or tarball (no remote Git required to run). | PHASE 11 |
 | OD-022 | Allow correcting Turkish source text in review | No (current) / Yes with diff | No; [FUTURE]. | — |
 | OD-023 | Identical Turkish texts at multiple new locations in one plan | — | **Resolved by owner (COR-002):** one new key per eligible occurrence (REQ-KEY-009, ADR-017). | — |
@@ -54,7 +54,11 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-029 | Accept the text-marker + state-fetch correlation (ADR-028) as the pattern for future review sessions? | Accept / require native structured delivery only | Accept for read-only state; never for authorization. | PHASE 07 |
 | OD-030 | Residual host limitation: app-only tools visible to the Cursor Agent | — | **Resolved — accepted by owner (PHASE 02 brief, ADR-037).** No security property depends on visibility. | — |
 | OD-031 | If app-initiated elicitation is unreliable in Cursor (RETEST-06), adopt the frozen-plan + agent-visible confirmation fallback (ARCHITECTURE §6.6)? | Adopt / browser alternative (§6.4) / keep writes disabled | Decide after RETEST-06; adopt §6.6 if the agent-initiated dialog remains reliable. | PHASE 07 |
-| OD-032 | Minimum supported Git version | — | **Resolved (owner direction, implemented):** minimum **2.54.0** (lowest verified), runtime feature probe with all hardening options, `GIT_UNSUPPORTED` fail-closed, no weaker fallback (GIT_SCOPE_POLICY §4.4). Windows/Linux and other versions unverified. | — |
+| OD-032 | Minimum supported Git version | — | **Resolved and approved by owner (PHASE 03 brief):** minimum **2.54.0** (lowest verified), runtime feature probe with all hardening options, `GIT_UNSUPPORTED` fail-closed, no weaker fallback (GIT_SCOPE_POLICY §4.4). Windows/Linux and other versions unverified. | — |
 | OD-033 | Tracked files matching ignore rules | — | **Resolved by owner:** retain exclusion (`TRACKED_BUT_IGNORED`) as an intentional localization policy — not a claim that Git ignores tracked files. | — |
-| OD-034 | Moved-and-edited files without `git mv` | — | **Resolved by owner direction, implemented:** ambiguous moves never become whole-file additions; bounded similarity analysis, uncertain → `AMBIGUOUS_RENAME` (GIT_SCOPE_POLICY §6). | — |
+| OD-034 | Moved-and-edited files without `git mv` | — | **Resolved and approved by owner (PHASE 03 brief):** ambiguous moves never become whole-file additions; bounded similarity analysis, uncertain → `AMBIGUOUS_RENAME` (GIT_SCOPE_POLICY §6). | — |
 | OD-035 | Sparse-checkout repositories | — | **Resolved by owner:** unsupported, fail closed (`SPARSE_CHECKOUT_UNSUPPORTED`; eligible skip-worktree entries → `HIDDEN_INDEX_FLAGS`). | — |
+| OD-036 | Official Cursor rule semantics | Verify against official docs / accept host-observed semantics (ADR-041) | Official docs were unreachable (redirect to a non-Cursor domain). Owner to confirm, ideally from official docs: glob base of nested `.cursor/rules`, whether basename-only globs match at any depth, CLAUDE.md enablement, and rule precedence. Until then these yield `POTENTIAL`. | PHASE 05 |
+| OD-037 | Treatment of unbounded dynamic key usages and heuristic (unconfirmed) helper calls in future key generation | Treat as blocking uncertainty (current) / owner-approved exceptions per repository | Keep conservative (`UNCERTAIN` = not available) until real repository evidence (OD-013) shows how often it applies; the remote existence check (BLK-001) may reduce reliance. | PHASE 05 |
+| OD-038 | Resolution of TypeScript path aliases and package re-exports for imported key constants | Read `tsconfig.json` `paths` as data / keep unresolved | Decide after real repository evidence; unresolved imports are unbounded patterns today. | PHASE 05 |
+| OD-039 | Evidence-based adapter or per-repository profile for custom/API-driven localization helpers | MCP-local owner configuration naming helper modules / code adapter / none | Only when real repository evidence (OD-013) shows a custom mechanism; never hardcode company paths. | PHASE 04/05 |

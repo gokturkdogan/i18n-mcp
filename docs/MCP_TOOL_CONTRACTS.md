@@ -34,9 +34,22 @@ All four are model-visible, annotated read-only/non-destructive, declare input a
 | `localization_validate_git_scope` | `{ scopeId }` | `{ scopeId, status, reasons[], fingerprint, checkedAt, note }` — status `VALID`/`STALE`/`EXPIRED`/`UNKNOWN_SCOPE`/`REPOSITORY_UNAVAILABLE`/`UNSAFE_REPOSITORY_STATE`/`VALIDATION_FAILED` | Read-only re-collection; never updates the snapshot | `SCOPE_BUSY` |
 | `localization_narrow_git_scope` | `{ scopeId, keepPaths? \| removePaths? }` (exactly one) | `{ scope (child summary), removedPaths, authorization }` | Stores one child snapshot | `SCOPE_EXPANSION_REJECTED`, `SCOPE_STALE`, `SCOPE_NOT_FOUND`, `INVALID_INPUT` (empty/no-op) |
 
-New error codes: `SCOPE_NOT_FOUND`, `SCOPE_STALE`, `SCOPE_BUSY`, `SCOPE_EXPANSION_REJECTED`. Tool count: 11 (`localization_health` reports `build.registeredToolCount`).
+New error codes: `SCOPE_NOT_FOUND`, `SCOPE_STALE`, `SCOPE_BUSY`, `SCOPE_EXPANSION_REJECTED`. Tool count after PHASE 02: 11 (`localization_health` reports `build.registeredToolCount`, counted from actual registrations since PHASE 03).
 
 Hardening additions (ADR-038): eligible files always have `precision: "exact"`, `renameDetection` (`git` / `untracked-similarity` / null) and `copySource` (copies: whole-file `ranges` + comparison with the source as evidence); exclusions may carry `detail`; scope summaries include `inventoryComplete: true`; `localization_get_git_scope` adds `totals` and `responseNote`; validation reasons add `PREVIOUSLY_INVALIDATED`, `UNSAFE_STATE`, `SCAN_FAILED`; scans may block with `HIDDEN_INDEX_FLAGS` or `GIT_UNSUPPORTED`.
+
+## 0b. Implemented repository intelligence tools (PHASE 03) — read-only
+
+Model-visible, annotated read-only/non-destructive, schema-validated input and output, `structuredContent` plus a text summary carrying the essential results (the Cursor agent was observed to receive text). Responses are bounded; the full profile and key index stay on the server. Every response carries `repositoryContentNotice` (repository-derived values are untrusted data). No tool accepts an approval-like field, generates or reserves keys, or contacts the localization API. Semantics: `REPOSITORY_INTELLIGENCE.md`.
+
+| Tool | Input | Output (structured) | Side effects | Failures |
+|---|---|---|---|---|
+| `localization_discover_repository` | `{ scopeId }` (must be VALID; revalidated first) | `profileStatus` `CREATED`/`BLOCKED`; profile summary (`profileId`, `fingerprint`, times, repository, baseline, scope, inventory counts, applications with frameworks/localization/conflicts, mechanisms, rule counts, key-index counts, coverage, warnings); `blocking[]`; `authorization: "none"` | Read-only Git + file reads; stores one immutable profile in memory | `SCOPE_NOT_FOUND`, `SCOPE_STALE`, `SCOPE_BUSY`, `CONFIG_INVALID`; blocked collections are a `BLOCKED` result |
+| `localization_get_repository_profile` | `{ profileId, section = summary \| rules \| applicability \| frameworks \| localization \| keyIndex \| coverage \| unresolved \| exclusions, offset = 0, limit = 50 (≤ intel.maxResponseItems), keyPrefix? }` | the selected section (+ `page {offset, returned, total, truncated}` for lists) | none | `PROFILE_NOT_FOUND` |
+| `localization_check_existing_keys` | `{ profileId, scopeId? (same repository), keys: [{ key (1–512 chars, no control characters), sourcePath? (eligible file of the scope) }] (≤ intel.maxCheckKeys) }` | `freshness {status FRESH_BY_CHEAP_CHECK/STALE, reasons}`; per key `status` (`CONFLICT`/`INVALID_RULE`/`UNCERTAIN`/`NOT_FOUND_IN_REPOSITORY_INDEX`/`INDEX_STALE`/`INDEX_UNAVAILABLE`), `existingKey`, `namespace`, `ruleCompliance`, `dynamicUncertainty`, `indexCoverage`, `remoteApi: "NOT_CHECKED"`, `sessionReservations`; `duplicateInputs`; `counts` | cheap freshness check; a stale profile is invalidated permanently | `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`, `SCOPE_EXPANSION_REJECTED`, `SCOPE_STALE`, `SCOPE_NOT_FOUND`, `INVALID_INPUT` |
+| `localization_validate_repository_profile` | `{ profileId }` | `{ profileId, status VALID/STALE/EXPIRED/UNKNOWN_PROFILE/REPOSITORY_UNAVAILABLE/VALIDATION_FAILED, reasons[], fingerprint, checkedAt, note }` | full re-collection and re-hash; never refreshes the profile | `SCOPE_BUSY` |
+
+New error codes: `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`. Tool count: **15**.
 
 The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
 

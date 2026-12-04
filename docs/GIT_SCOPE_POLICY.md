@@ -15,8 +15,10 @@ Define exactly which files and source ranges future localization phases may touc
 | Boundary | Definition | Used for |
 |---|---|---|
 | **Repository boundary** | Canonical root of the explicitly selected Git working tree (`realpath` + `git rev-parse --show-toplevel`). Git may read legitimate metadata outside it (e.g. a linked worktree's common directory); that never authorizes reading other source files. Neighbouring repositories, nested repositories and submodules are never entered. | Every filesystem and Git access |
-| **Repository-wide discovery boundary** | Read-only discovery inside the repository (keys, rules, conventions) — PHASE 03, not implemented in PHASE 02. Never permission to localize or modify every file. | PHASE 03 |
+| **Repository-wide discovery boundary** | Read-only discovery inside the repository (keys, rules, conventions) — implemented in PHASE 03. Never permission to localize or modify every file. | PHASE 03 |
 | **Localization change boundary** | The immutable set of eligible changed files and changed line ranges in a Git scope snapshot. Being inside the repository, or inside a changed file, is not sufficient; PHASE 04 further restricts to new/genuinely modified text occurrences (§8). | PHASE 04 extraction, PHASE 08 replacement |
+
+PHASE 03 implements the repository-wide read-only discovery boundary (`REPOSITORY_INTELLIGENCE.md` §2–§3): it reads Git-enumerated files outside the scope but never adds them, their ranges or excluded files to any scope, and uses no Git subcommand beyond §4.1.
 
 ## 3. Baseline and scope modes
 

@@ -4,6 +4,7 @@ import type { Config } from "../config/schema.js";
 import type { Observations } from "../diagnostics/observations.js";
 import type { ProbeSessionStore } from "../diagnostics/probe-sessions.js";
 import type { ScopeStore } from "../scope/scope-store.js";
+import type { ProfileStore } from "../intel/profile.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
@@ -15,6 +16,10 @@ export interface ToolContext {
   observations: Observations;
   probeSessions: ProbeSessionStore;
   scopeStore: ScopeStore;
+  /** Server-owned repository intelligence profiles (PHASE 03). */
+  profileStore: ProfileStore;
+  /** Names of the tools actually registered on this server (health reports their count). */
+  registeredTools: string[];
   /** Mutable counter for the bounded scope-operation concurrency gate. */
   scopeOps: { active: number };
   env: Env;

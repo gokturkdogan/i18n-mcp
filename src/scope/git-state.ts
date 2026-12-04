@@ -309,19 +309,31 @@ export async function readFilterDrivers(git: GitRunner, root: string): Promise<{
   };
 }
 
-/** Index entries flagged assume-unchanged (lowercase tag) or skip-worktree ("S"/"s") — `git ls-files -z -v`. */
-export async function readHiddenFlags(git: GitRunner, root: string): Promise<HiddenFlagEntry[]> {
+/** Every index entry with its `ls-files -v` tag (`git ls-files -z -v`; read-only, no index refresh). */
+export async function readTrackedEntries(git: GitRunner, root: string): Promise<Array<{ path: string; tag: string }>> {
   const r = await run(git, root, ["ls-files", "-z", "-v"]);
   if (r.exitCode !== 0) throw new GitStateError("GIT_COMMAND_FAILED", "git ls-files -v failed");
-  const out: HiddenFlagEntry[] = [];
+  const out: Array<{ path: string; tag: string }> = [];
   for (const rec of splitNul(r.bytes)) {
-    const tag = String.fromCharCode(rec[0] ?? 0);
     if (rec[1] !== 0x20) throw new GitStateError("GIT_OUTPUT_INVALID", "malformed ls-files -v record");
-    const skipWorktree = tag === "S" || tag === "s";
-    const assumeUnchanged = tag !== "S" && tag >= "a" && tag <= "z";
-    if (skipWorktree || assumeUnchanged) out.push({ path: decodePath(rec.subarray(2)), assumeUnchanged: assumeUnchanged || tag === "s", skipWorktree });
+    out.push({ path: decodePath(rec.subarray(2)), tag: String.fromCharCode(rec[0] ?? 0) });
   }
   return out;
+}
+
+export function hiddenFlagsOf(entries: ReadonlyArray<{ path: string; tag: string }>): HiddenFlagEntry[] {
+  const out: HiddenFlagEntry[] = [];
+  for (const { path, tag } of entries) {
+    const skipWorktree = tag === "S" || tag === "s";
+    const assumeUnchanged = tag !== "S" && tag >= "a" && tag <= "z";
+    if (skipWorktree || assumeUnchanged) out.push({ path, assumeUnchanged: assumeUnchanged || tag === "s", skipWorktree });
+  }
+  return out;
+}
+
+/** Index entries flagged assume-unchanged (lowercase tag) or skip-worktree ("S"/"s") — `git ls-files -z -v`. */
+export async function readHiddenFlags(git: GitRunner, root: string): Promise<HiddenFlagEntry[]> {
+  return hiddenFlagsOf(await readTrackedEntries(git, root));
 }
 
 /** Returns the subset of tracked paths matched by ignore rules (`check-ignore --no-index`). */

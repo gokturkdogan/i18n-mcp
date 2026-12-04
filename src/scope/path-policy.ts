@@ -44,10 +44,10 @@ export interface EligibilityPolicy {
   maxFileBytes: number;
 }
 
-const SECRET_BASENAME = /^(\.env(\..*)?|\.npmrc|\.yarnrc(\.yml)?|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\..*)?|secrets?(\..*)?)$/i;
-const SECRET_EXTENSION = /\.(pem|key|p12|pfx|jks|keystore|crt|cer|der|asc|gpg|kdbx)$/i;
-const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"]);
-const MINIFIED = /\.(min|bundle|chunk)\.[a-z0-9]+$|\.map$/i;
+export const SECRET_BASENAME = /^(\.env(\..*)?|\.npmrc|\.yarnrc(\.yml)?|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\..*)?|secrets?(\..*)?)$/i;
+export const SECRET_EXTENSION = /\.(pem|key|p12|pfx|jks|keystore|crt|cer|der|asc|gpg|kdbx)$/i;
+export const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"]);
+export const MINIFIED = /\.(min|bundle|chunk)\.[a-z0-9]+$|\.map$/i;
 
 /** Validates a repository-relative path as reported by Git. Returns null if acceptable. */
 export function relativePathProblem(rel: string): ExclusionReason | null {

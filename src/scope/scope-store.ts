@@ -150,7 +150,7 @@ export function createScopeStore(options: { maxScopes: number; ttlMs: number; no
       if (!invalidated.has(scope.rootScopeId)) invalidated.set(scope.rootScopeId, { at: new Date(now()).toISOString(), reasons: structuredClone(reasons) });
       if (invalidated.size > 1024) invalidated.delete(invalidated.keys().next().value as string);
     },
-    invalidation(scope: ScopeSnapshot): { at: string; reasons: ValidationReason[] } | null {
+    invalidation(scope: Pick<ScopeSnapshot, "rootScopeId">): { at: string; reasons: ValidationReason[] } | null {
       return invalidated.get(scope.rootScopeId) ?? null;
     },
   };

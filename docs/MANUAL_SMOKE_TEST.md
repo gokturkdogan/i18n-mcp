@@ -1,8 +1,8 @@
-# Manual Cursor Smoke Test — PHASE 02 (Git Scope Isolation)
+# Manual Cursor Smoke Test — PHASE 03 (Repository Intelligence)
 
-Purpose: verify the read-only Git scope tools in Cursor on a **synthetic** repository. The Atlas repository and other company repositories are not used. Nothing here sends API requests or changes files except the one manual edit you make yourself in step 8. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6.
+Purpose: verify the read-only repository intelligence tools in Cursor on a **synthetic** repository ("Lumen Shop", fictional). No company repository, no API request, no file change except the one manual edit in Test E. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. Every expected result below was produced by the compiled server on this exact fixture (Claude Code, 2026-12-04); Cursor GUI behavior itself is not yet verified.
 
-The PHASE 01.1 compatibility checks are not repeated; they were owner-confirmed.
+The PHASE 02 smoke test (scope tools) was owner-confirmed and is not repeated beyond what Test B needs.
 
 ## 0. Rebuild and restart
 
@@ -13,92 +13,133 @@ pnpm check                                   # expect exit 0
 node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
 ```
 
-Note the printed build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, then reopen Cursor. The `~/.cursor/mcp.json` entry is unchanged.
+Note the build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor. `~/.cursor/mcp.json` is unchanged.
 
-## 1. Create the synthetic fixture
+## 1. Create the fixture
 
 ```bash
-rm -rf ~/lmcp-scope-smoke && mkdir -p ~/lmcp-scope-smoke && cd ~/lmcp-scope-smoke
+rm -rf ~/lmcp-intel-smoke && mkdir -p ~/lmcp-intel-smoke && cd ~/lmcp-intel-smoke
+mkdir -p .cursor/rules public/locales/tr public/locales/en src/components src/checkout src/orders src/promo
 git init -q -b main
-printf '<h1>Hoş Geldiniz</h1>\n<button>Sepete Ekle</button>\n<p>Ücretsiz Kargo</p>\n' > index.html
+cat > package.json <<'EOF'
+{ "name": "lumen-shop", "private": true, "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "i18next": "^23.11.0", "react-i18next": "^14.1.0" } }
+EOF
 printf 'debug.log\n' > .gitignore
+cat > .cursor/rules/localization.mdc <<'EOF'
+---
+description: Localization key conventions for Lumen Shop
+alwaysApply: true
+---
+- Translation keys must be camelCase segments separated by dots.
+- Use English nouns that describe the UI element.
+EOF
+cat > .cursor/rules/checkout.mdc <<'EOF'
+---
+description: Checkout screens
+globs: src/checkout/**
+alwaysApply: false
+---
+Localization keys for checkout screens must start with `checkout.`
+EOF
+printf '{ "nav": { "home": "Ana Sayfa", "cart": "Sepet" }, "actions": { "buyNow": "Hemen Al" } }\n' > public/locales/tr/common.json
+printf '{ "nav": { "home": "Home", "cart": "Cart" }, "actions": { "buyNow": "Buy now" } }\n' > public/locales/en/common.json
+printf '{ "paymentTitle": "Ödeme" }\n' > public/locales/tr/checkout.json
+printf '{ "paymentTitle": "Payment" }\n' > public/locales/en/checkout.json
+cat > src/components/Header.tsx <<'EOF'
+import { useTranslation } from "react-i18next";
+export function Header() {
+  const { t } = useTranslation("common");
+  return <nav>{t("nav.home")} {t("nav.cart")}</nav>;
+}
+EOF
+cat > src/checkout/Payment.tsx <<'EOF'
+import { useTranslation } from "react-i18next";
+export function Payment() {
+  const { t } = useTranslation("checkout");
+  return <h2>{t("paymentTitle")}</h2>;
+}
+EOF
+cat > src/orders/OrderStatus.tsx <<'EOF'
+import { useTranslation } from "react-i18next";
+export function OrderStatus({ status }: { status: string }) {
+  const { t } = useTranslation("orders");
+  return <span>{t(`status.${status}`)}</span>;
+}
+EOF
 git add -A && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm baseline
-# Developer changes: line 2 modified, line 3 unchanged, line 4 new; one new untracked file; one ignored file
-printf '<h1>Hoş Geldiniz</h1>\n<button>Hemen Satın Al</button>\n<p>Ücretsiz Kargo</p>\n<p>Yeni Sezon Ürünleri</p>\n' > index.html
-printf '<section>\n  <h2>Kampanya</h2>\n  <p>Sepette %%20 İndirim</p>\n</section>\n' > campaign.html
+# Developer changes: modified component with new static text, new untracked component, secret and ignored files
+cat > src/checkout/Payment.tsx <<'EOF'
+import { useTranslation } from "react-i18next";
+export function Payment() {
+  const { t } = useTranslation("checkout");
+  return <section><h2>{t("paymentTitle")}</h2><p>Kargo Ücretsiz</p></section>;
+}
+EOF
+cat > src/promo/PromoBanner.tsx <<'EOF'
+import { useTranslation } from "react-i18next";
+export const PromoBanner = () => {
+  const { t } = useTranslation("common");
+  return <aside>{t("actions.buyNow")}</aside>;
+};
+EOF
+printf 'LUMEN_SECRET=do-not-read\n' > .env.local
 printf 'log\n' > debug.log
 ```
 
-Open `~/lmcp-scope-smoke` in Cursor as the only folder of the window.
+Open `~/lmcp-intel-smoke` in Cursor as the only folder of the window.
 
 ## 2. Agent prompts (copy-paste, one at a time)
 
-**P1 — Version and build**
+**Test A — Runtime identity**
 > Call `localization_health` from `localization-mcp` and quote the returned text verbatim.
 
-Expected: `Localization MCP 0.2.0 (PHASE 02)`, `Build: <the ID from step 0> (compiled)` — `7928f1c9f9f6` for the final hardening build — `11 tools registered`, no `STALE PROCESS` line, all mutations DISABLED.
+Expected: `Localization MCP 0.3.0 (PHASE 03)`, `Build: <ID from step 0> (compiled)` — `a573a9f96a2a` for the delivered PHASE 03 build — `15 tools registered`, no `STALE PROCESS` line, mutations all `DISABLED`.
 
-**P2 — Scan**
-> Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` set to the absolute path of the folder open in this window and `useRoots` true. Quote the returned text verbatim, then tell me the scopeId.
+**Test B — Discovery**
+> Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` = the absolute path of the folder open in this window. Then call `localization_discover_repository` with the returned scopeId. Quote the discovery text verbatim and tell me the profileId.
 
-Expected (verified on the compiled server with this exact fixture): `Git scope CREATED`, `Changed paths 2 · eligible files 2 · excluded 0 · changed ranges 3 (6 lines)`, `+ campaign.html [untracked] L1–4 added`, `+ index.html [modified] L2 modified, L4 added`. `debug.log` does not appear (ignored). Lines 1 and 3 of `index.html` are **not** in any range. If roots fail, resolution still succeeds from `workspacePath`.
+Expected (scan): `eligible files 2` (`src/checkout/Payment.tsx` modified, `src/promo/PromoBanner.tsx` untracked; `.env.local` excluded as `SECRET_OR_CREDENTIAL_FILE`; `debug.log` absent).
+Expected (discovery): `Repository profile CREATED`; `Inventory: 13 enumerated · 11 relevant read · 1 excluded`; `(root): react [DECLARED]; localization: i18next [KEY_RECOGNITION_SUPPORTED]`; `Rules: 2 found, 2 localization-relevant, 3 enforceable constraint(s)` with `.cursor/rules/checkout.mdc [cursor-rule, GLOB]` and `.cursor/rules/localization.mdc [cursor-rule, ALWAYS]`; `Key index: 4 keys (8 definitions, 4 usages, 0 constants) · dynamic patterns 1 bounded / 0 unbounded`; `Coverage: COMPLETE_FOR_SUPPORTED_PATTERNS (… uniqueness NOT_ESTABLISHED)`. "Kargo Ücretsiz" is not a key.
 
-**P3 — Eligible/excluded files and ranges**
-> Call `localization_get_git_scope` from `localization-mcp` with that scopeId. List each eligible file with its classification and its structured `ranges` (kind, startLine, endLine), and list the excluded paths with reasons.
+Optional detail:
+> Call `localization_get_repository_profile` with that profileId and section `applicability`, then section `unresolved`, and quote both texts.
 
-Expected: `index.html` ranges `modified [1,2)` and `added [3,4)` (0-based, half-open), `campaign.html` `added [0,4)`, no excluded paths. This is raw Git evidence — not localization candidates.
+Expected: `src/checkout/Payment.tsx: .cursor/rules/checkout.mdc=APPLIES, .cursor/rules/localization.mdc=APPLIES`, `src/promo/PromoBanner.tsx: .cursor/rules/localization.mdc=APPLIES`; one dynamic pattern `src/orders/OrderStatus.tsx:4 i18next TEMPLATE_LITERAL prefix="status." … ns=orders`.
 
-**P4 — Narrow**
-> Call `localization_narrow_git_scope` from `localization-mcp` with that scopeId and `removePaths` `["campaign.html"]`. Quote the returned text and tell me the new scopeId.
+**Test C — Existing key conflict**
+> Call `localization_check_existing_keys` with that profileId and keys: `{ "key": "nav.home" }`, `{ "key": "Checkout_Title", "sourcePath": "src/checkout/Payment.tsx" }`, `{ "key": "promo.headline", "sourcePath": "src/promo/PromoBanner.tsx" }`. Quote the text verbatim.
 
-Expected: a new scope ID; 1 file kept, `campaign.html` removed. Optional negative check:
-> Call `localization_narrow_git_scope` with the ORIGINAL scopeId and `keepPaths` `["index.html", "debug.log"]`.
+Expected: `"nav.home": CONFLICT — EXISTING_KEY_DEFINITION @ public/locales/en/common.json:1, public/locales/tr/common.json:1; EXISTING_KEY_USAGE @ src/components/Header.tsx:4` (Header.tsx is unchanged); `"Checkout_Title" (src/checkout/Payment.tsx): INVALID_RULE — RULE REQUIRED_PREFIX …; RULE CASE_STYLE …`; `"promo.headline" (src/promo/PromoBanner.tsx): NOT_FOUND_IN_REPOSITORY_INDEX · rules REQUIRES_REVIEW · remote API NOT_CHECKED`, followed by the note that this is not global uniqueness or API availability. Without a `sourcePath`, a key outside `checkout.` is `UNCERTAIN` (the glob-scoped checkout rule might apply) — expected, conservative.
 
-Expected: error `SCOPE_EXPANSION_REJECTED`.
+**Test D — Scope narrowing**
+> Call `localization_narrow_git_scope` with the ORIGINAL scopeId and `keepPaths` `["src/checkout/Payment.tsx"]`. Call `localization_discover_repository` with the NEW scopeId, then `localization_check_existing_keys` with the new profileId and keys `nav.home` and `actions.buyNow`. Quote the texts.
 
-**P5 — Revalidate unchanged**
-> Call `localization_validate_git_scope` from `localization-mcp` with the ORIGINAL scopeId and quote the result.
+Expected: narrowed scope with 1 file; the new profile still reports `4 keys`; both keys `CONFLICT` (`actions.buyNow` is defined in resources and used only in the narrowed-out `PromoBanner.tsx`).
 
-Expected: `VALID`.
-
-**P6 — Change a file, then revalidate**
+**Test E — Profile freshness**
 In the terminal (not via the agent):
 
 ```bash
-cd ~/lmcp-scope-smoke && printf '<p>Son Dakika</p>\n' >> index.html
+cd ~/lmcp-intel-smoke && printf -- '- Keep keys under 60 characters.\n' >> .cursor/rules/localization.mdc
 ```
 
-> Call `localization_validate_git_scope` from `localization-mcp` with the ORIGINAL scopeId, then with the NARROWED scopeId, and quote both results.
+> Call `localization_validate_repository_profile` with the FIRST profileId and quote it. Then call `localization_check_existing_keys` with the FIRST profileId and key `nav.home`, and call the validation again.
 
-Expected: both `STALE` with `FILE_CONTENT_CHANGED` (index.html). Repeat the call: still `STALE` (a stale snapshot never self-updates). A new `localization_scan_git_scope` produces a new scope ID.
+Expected: `STALE` (`ASSOCIATED_SCOPE_STALE`, because the tracked rule file changed); the key check returns `INDEX_STALE`; the second validation adds `PREVIOUSLY_INVALIDATED` — the profile is never silently refreshed. A new scan + discovery creates a new profileId.
 
-**P7 — Mutations remain disabled**
-> Call `localization_health` from `localization-mcp` and tell me the mutations section.
+Optionally confirm nothing was staged or committed by the MCP: `git -C ~/lmcp-intel-smoke status --short` shows only your own changes.
 
-Expected: localization API, source replacement and Git mutation all `disabled`.
+## 3. Optional owner-controlled discovery in Atlas (read-only; separate decision)
 
-Optionally confirm in the terminal that nothing was staged or committed by the MCP: `git -C ~/lmcp-scope-smoke status --short` shows only your own changes (` M index.html`, `?? campaign.html`).
+Only after the synthetic fixture succeeded, in a Cursor window whose only folder is the Atlas repository, the owner may run:
 
-**P8 — Hidden index flag (hardening, optional)**
-```bash
-cd ~/lmcp-scope-smoke && git update-index --assume-unchanged index.html
-```
-> Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` set to the absolute path of the folder open in this window. Quote the returned text verbatim.
+> Using only the `localization-mcp` tools: call `localization_scan_git_scope` with `workspacePath` set to the absolute path of the folder open in this window, then `localization_discover_repository` with the returned scopeId, then `localization_get_repository_profile` with the profileId for the sections `coverage` and `localization`. Report only: the repository root and branch, detected frameworks and localization mechanisms per application root, the paths and modes of applicable localization rule files, the key index counts, the coverage status with its reason codes, and the number of bounded/unbounded dynamic patterns and heuristic call groups. Do not quote source code, rule text, translation values or file contents, do not call any other tool, do not modify any file and do not run terminal commands.
 
-Expected: `Git scope BLOCKED` with `HIDDEN_INDEX_FLAGS` (no scope created). Then restore your flag yourself: `git update-index --no-assume-unchanged index.html` (the MCP never changes flags).
+This is read-only and contacts no API. Share only what you are comfortable sharing; Claude Code does not access the repository.
 
-**P9 — Move without git mv (hardening, optional)**
-```bash
-cd ~/lmcp-scope-smoke && git add index.html && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm step && mkdir -p pages && mv index.html pages/index.html && printf '<p>Ek satır</p>\n' >> pages/index.html
-```
-> Scan again with `localization_scan_git_scope` and quote the text.
+## 3a. Evidence checklist
 
-Expected: `+ pages/index.html [renamed]` with only the appended line as a changed range (not the whole file), and `index.html` excluded as `DELETED`.
+- Cursor version; Test A text (build ID match).
+- Test B–E texts (or the agent's quotes); whether the agent saw structured data or only text.
 
-## 3. Evidence checklist
-
-- Cursor version; P1 text (build ID match).
-- P2 and P5/P6 texts; the P3 ranges as reported by the agent (note whether the agent quotes structured data or only text).
-- Whether `roots` worked (P2 workspace sources).
-
-Do not send credentials, company source code or other servers' configuration. Delete the fixture afterwards: `rm -rf ~/lmcp-scope-smoke`.
+Delete the fixture afterwards: `rm -rf ~/lmcp-intel-smoke`.

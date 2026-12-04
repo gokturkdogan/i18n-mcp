@@ -162,30 +162,53 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Decision:** Version 0.1.1 / `PHASE 01.1`. `buildId` = first 12 hex of SHA-256 over the loaded code tree (sorted relative paths + contents of `.js`/`.ts`, excluding maps and declarations), computed at process start and recomputed from disk on each health call; `staleProcess` when they differ. Health also reports mode (compiled/source), entry point relative to the installation directory (absolute paths outside it are not disclosed), installation directory name, pid, start time and registered tool count. The MCP App shows the serving build and the state build. No build step, timestamp, database or dependency.
 
 ### ADR-033 — Hardened Git runner: plumbing diff-index, empty-tree attribute source, stdin path lists
-- **Status:** Conditionally approved — owner, PHASE 02 final hardening brief (2026-12-04), subject to hardening verification → verification performed: two bypasses found and closed (attribute sources outside `--attr-source`; lazy fetch in partial clones), see ADR-038. Verified on Git 2.54.0 only.
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04)** (PHASE 02 incl. final hardening approved; owner-reported successful Cursor smoke test). History: conditionally approved in the PHASE 02 final hardening brief, subject to hardening verification → verification performed: two bypasses found and closed (attribute sources outside `--attr-source`; lazy fetch in partial clones), see ADR-038. Verified on Git 2.54.0 only.
 - **Evidence:** plain `status` ran a configured clean filter and fsmonitor; `core.fsmonitor=false` alone left the filter running; `--attr-source=<empty tree>` stopped it; porcelain `git diff HEAD` rewrote `.git/index` despite `--no-optional-locks`, `diff-index` did not (GIT_SCOPE_POLICY §4.3).
 - **Decision:** Allowlist `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`; forbidden-option guard; mandatory empty-tree attribute source for `status`/`diff-index`; NUL-delimited stdin input for path lists; sanitized environment; timeout + output cap. Git versions without `--attr-source` fail closed.
 
 ### ADR-034 — Changed ranges from an own deterministic line diff over raw bytes
-- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04). Amended by ADR-038: coarse results are excluded, never eligible.
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04)** (PHASE 02 incl. final hardening approved; owner-reported successful Cursor smoke test). History: approved in the PHASE 02 final hardening brief. Amended by ADR-038: coarse results are excluded, never eligible.
 - **Decision:** Git supplies metadata and baseline blobs; ranges come from a Myers diff over terminator-preserving lines (zero-based half-open lines + UTF-16 offsets), with explicit `coarse` precision above `maxEditDistance`. Git diff output (and its configuration) is not parsed.
 
 ### ADR-035 — Immutable server-owned scope snapshots with deterministic fingerprints
-- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04). Amended by ADR-038: sticky family invalidation; explicit response totals.
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04)** (PHASE 02 incl. final hardening approved; owner-reported successful Cursor smoke test). History: approved in the PHASE 02 final hardening brief. Amended by ADR-038: sticky family invalidation; explicit response totals.
 - **Decision:** Random `scopeId` + SHA-256 canonical-JSON `fingerprint`; deep-frozen; bounded in-memory store (16, 30 min); consistency re-check with one bounded retry; revalidation by fresh collection; narrowing only to subsets of a VALID parent. No persistence, no "latest" lookup, no caller-supplied snapshots or ranges.
 
 ### ADR-036 — Conservative file eligibility policy
-- **Status:** Conditionally approved — owner, PHASE 02 final hardening brief (2026-12-04), subject to conservative eligibility verification → verified (hidden index flags block; ambiguous moves excluded; tracked-but-ignored exclusion retained per OD-033).
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04)** (PHASE 02 incl. final hardening approved; owner-reported successful Cursor smoke test). History: conditionally approved in the PHASE 02 final hardening brief, subject to conservative eligibility verification → verified (hidden index flags block; ambiguous moves excluded; tracked-but-ignored exclusion retained per OD-033).
 - **Decision:** Path-based exclusions before any read (excluded directories, secrets/credentials, lockfiles, minified/generated, unsupported extensions); symlinks, submodules, nested repositories, non-regular files, binary and non-UTF-8 files excluded; tracked files matching ignore rules excluded. Source extensions are configurable and do not imply extraction support (BLK-008).
 
 ### ADR-037 — Progression approvals recorded
-- **Status:** Approved — owner, PHASE 02 final hardening brief (2026-12-04): PHASE 00/01/01.1 approved for progression; OD-030 accepted (app-only visibility is not an authorization boundary).
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04)** (PHASE 02 incl. final hardening approved; owner-reported successful Cursor smoke test). History: approved in the PHASE 02 final hardening brief: PHASE 00/01/01.1 approved for progression; OD-030 accepted (app-only visibility is not an authorization boundary).
 
 ### ADR-038 — PHASE 02 final hardening corrections
-- **Status:** Verified by automated tests (245 tests); owner acceptance pending.
+- **Status:** **Approved — owner, PHASE 03 brief (2026-12-04).** Verified by automated tests (245 tests at the time).
 - **Defects found and closed:** (1) a clean filter named in `.git/info/attributes` or `core.attributesFile` still ran despite `--attr-source=<empty tree>` → every configured filter driver is now neutralized (`config -z --get-regexp ^filter\.` → `-c filter.<name>.{clean,smudge,process}=` and `required=false`), plus `core.attributesFile=<null device>` and `GIT_ATTR_NOSYSTEM=1`; (2) partial clones lazily fetched missing objects → `--no-lazy-fetch`, `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`; (3) `assume-unchanged`/`skip-worktree` hid changes → `HIDDEN_INDEX_FLAGS` block on eligible paths; (4) a STALE scope could become VALID again after a revert → sticky per-family invalidation.
 - **Behavior changes:** coarse diffs → `RANGES_UNRESOLVED` exclusion (never eligible); copies → whole-file ranges + `copySource` evidence (copy-source comparison never excludes new occurrences); moves without `git mv` → bounded similarity analysis, uncertain cases `AMBIGUOUS_RENAME`; minimum Git 2.54.0 with a feature probe (`GIT_UNSUPPORTED`, no weaker fallback); responses report `totals` and `inventoryComplete`.
 - **Runner allowlist additions (read-only, exact argument lists):** `config -z --get-regexp ^filter\.`, `ls-files -z -v`, `version`.
+
+### ADR-039 — Repository Intelligence Engine: Git-enumerated, read-only, profile-based (PHASE 03)
+- **Status:** Proposed — verified by automated tests; owner review pending.
+- **Decision:** Discovery requires a VALID server-owned Git scope (single repository identity source), enumerates files from Git only (`ls-files -z -v` + `status`; no new subcommand), classifies paths before reading, reads through the PHASE 02 path guard, and stores an immutable, bounded, in-memory profile (random `profileId`, canonical-evidence `fingerprint`). Profiles never alter scopes; the key index is repository-wide regardless of narrowing. Semantics: `REPOSITORY_INTELLIGENCE.md`.
+
+### ADR-040 — Static analysis with the TypeScript parser (existing dependency moved to runtime)
+- **Status:** Proposed — owner review pending.
+- **Decision:** `typescript` 6.0.3 (already pinned, ADR-021) moves from devDependencies to dependencies and is loaded lazily, only for discovery. Only `createSourceFile` and `parseJsonText` are used (syntax trees with positions for JS/JSX/TS/TSX and JSON with line numbers); no program, type checker, module resolution, transpilation or evaluation. No new package was added.
+- **Alternatives:** regular expressions (rejected: cannot establish bindings, scopes or completeness — REQ-EXT-001 principle); `@babel/parser`, `acorn`+`acorn-jsx`, `@typescript-eslint/typescript-estree`, `oxc-parser`/`@swc/core` (each a new dependency, some with native binaries; TypeScript already audited and pinned); `JSON.parse` alone (no line numbers or duplicate detection; still used for `package.json` data); a YAML library for frontmatter (rejected: only three scalar/list fields are needed; a restricted line reader avoids general YAML loading).
+- **Security:** parser input is untrusted text only; no file system or network access by the parser; bounded recursion depth; a parser exception in one file marks it `ANALYSIS_FAILED` (coverage PARTIAL).
+
+### ADR-041 — Cursor rule semantics from the installed host (official documentation unreachable)
+- **Status:** Proposed — official verification pending (OD-036).
+- **Evidence:** `cursor.com/docs` and `docs.cursor.com` redirected to a non-Cursor domain on 2026-12-04 (not followed). Read-only inspection of the installed Cursor 3.31.11 bundle (`cursor-agent-host`) showed the rule-type order alwaysApply → globs → description → manual, `.cursor/rules/**/*.mdc` and `AGENTS.md` loaded from a directory and its ancestors, `.cursorrules` loaded from the Git root as always-apply, `globs` split on top-level commas, and `CLAUDE.md` gated by a third-party setting. Nothing was modified.
+- **Decision:** implement exactly these; unverified aspects (nested glob base, CLAUDE.md enablement, model-driven selection) yield `POTENTIAL`, never `APPLIES`.
+
+### ADR-042 — Conservative coverage and key-check semantics
+- **Status:** Proposed — owner review pending.
+- **Decision:** Coverage `COMPLETE_FOR_SUPPORTED_PATTERNS` only without any processing or recognition limitation; dynamic patterns are evaluated per key (overlap ⇒ `UNCERTAIN`); uniqueness is always `NOT_ESTABLISHED`. Raw-key matches anywhere and namespace-qualified matches are `CONFLICT`; the same raw key in another or unresolved namespace, case/normalization variants, dotted-prefix leaves and heuristic calls are `UNCERTAIN`; rule violations of applicable explicit constraints are `INVALID_RULE`; unknown applicability or conflicting rules are `UNCERTAIN`; any coverage limitation turns a not-found key into `UNCERTAIN`. Inferred conventions use no numeric thresholds and are never enforced.
+
+### ADR-043 — Profile freshness: cheap check before key checks, full validation on request, sticky staleness
+- **Status:** Proposed — owner review pending.
+- **Decision:** Before every key check: HEAD, branch, raw Git status and size/mtime/inode of every input (documented limit: same-size, same-mtime, same-inode rewrites). Full validation re-collects and re-hashes all inputs and revalidates the associated scope. Stale is permanent per profile; refresh = new discovery with a new `profileId`. Default retention lowered to 4 profiles after measuring ~35–86 MB retained per profile at 16k–52k keys.
 
 ## Dependency justifications (INV-010)
 
@@ -195,7 +218,7 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 | `@modelcontextprotocol/ext-apps` | 2.0.4 | runtime | Official MCP Apps helpers and `App` view class |
 | `zod` | 4.6.7 | runtime | Schema validation (SDK peer, config, tool inputs) |
 | `@modelcontextprotocol/client` | 2.4.0 | dev | Official SDK client for integration tests |
-| `typescript` | 6.0.3 | dev | Compiler (ADR-021) |
+| `typescript` | 6.0.3 | runtime (since PHASE 03) | Compiler (ADR-021); its parser API is used at runtime for read-only static analysis of repository files (ADR-040) |
 | `@types/node` | 24.19.4 | dev | Node type definitions |
 | `vitest` | 5.1.2 | dev | Test runner (owner-specified) |
 | `eslint`, `@eslint/js`, `typescript-eslint` | 10.16.0, 10.0.1, 8.74.0 | dev | Type-aware linting incl. no-console / no-network-import rules |
