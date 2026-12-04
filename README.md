@@ -11,7 +11,7 @@ A local MCP server, used from Cursor IDE, that will automate the localization st
 
 ## Status
 
-**PHASE 01 — diagnostic foundation.** The server runs over stdio and exposes **read-only diagnostic tools only** (health, host capabilities, workspace probe, confirmation-dialog probe, MCP Apps compatibility probe). There is no localization, API or source-modification functionality. Manual Cursor verification is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+**PHASE 01.1 — Cursor compatibility fixes on the diagnostic foundation.** The server runs over stdio and exposes **read-only diagnostic tools only** (health, host capabilities, workspace probe, confirmation-dialog probe, MCP Apps compatibility probe with session-correlated state). There is no localization, API or source-modification functionality. Cursor retest of the 01.1 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
 
 Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
 

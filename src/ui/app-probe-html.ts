@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { DIAGNOSTIC_BRANDS, DIAGNOSTIC_NOTICE, SYNTHETIC_TRANSLATION } from "../diagnostics/brand-fixture.js";
-import { buildSyntheticPayload, selectAllState, toggleAll, toggleBrand } from "./probe-logic.js";
+import { DIAGNOSTIC_NOTICE } from "../diagnostics/brand-fixture.js";
+import { STARTUP_BUILD } from "../build-info.js";
+import { CURRENT_PHASE, SERVER_VERSION } from "../version.js";
+import { PROBE_LOGIC_FUNCTIONS } from "./probe-logic.js";
 import { VIEW_SCRIPT } from "./app-probe-view.js";
 
 /**
@@ -12,8 +14,11 @@ import { VIEW_SCRIPT } from "./app-probe-view.js";
  *   (`app-with-deps`, a self-contained ES module) is inlined. Its single
  *   trailing `export{…}` statement is rewritten into a local binding, so no
  *   CDN, bundler or hand-written protocol code is needed.
- * - Brand-selection logic is inlined from probe-logic.ts via toString(), so
- *   the unit-tested functions are the functions the view runs.
+ * - View logic is inlined from probe-logic.ts via toString(), so the
+ *   unit-tested functions are the functions the view runs.
+ * - The page embeds NO brand or translation data (FIX-001): the view must
+ *   obtain server-held state, natively from the tool result or through the
+ *   session-correlated state fetch, and reports which mechanism worked.
  * - No external scripts, styles, fonts or network access.
  */
 
@@ -53,10 +58,6 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** JSON safe to embed inside an inline <script>. */
-function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
-}
 
 const STYLES = `
 :root { color-scheme: light dark; --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --accent:#0969da; --warn-bg:#fff8c5; --warn-fg:#4d2d00; --ok:#1a7f37; --bad:#cf222e; --code-bg:#f6f8fa; }
@@ -85,12 +86,7 @@ ul.checks li { padding: 1px 0; }
 `;
 
 export function buildAppProbeHtml(): string {
-  const fixture = {
-    notice: DIAGNOSTIC_NOTICE,
-    brands: DIAGNOSTIC_BRANDS,
-    translation: SYNTHETIC_TRANSLATION,
-  };
-  const logic = [selectAllState, toggleBrand, toggleAll, buildSyntheticPayload].map((fn) => fn.toString()).join("\n");
+  const logic = PROBE_LOGIC_FUNCTIONS.map((fn) => fn.toString()).join("\n");
 
   return `<!doctype html>
 <html lang="en">
@@ -103,33 +99,36 @@ export function buildAppProbeHtml(): string {
 <body>
 <h1>Localization MCP — Compatibility Test</h1>
 <p class="notice" role="note">${escapeHtml(DIAGNOSTIC_NOTICE)}</p>
-<p class="muted">PHASE 01 host capability probe with synthetic data. This is not the localization review interface.</p>
+<p class="muted">Host capability probe with synthetic data. This is not the localization review interface.</p>
+<p class="mono" id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
+<p class="mono" id="state-build">Server state build: not loaded</p>
+<p id="status" class="mono" aria-live="polite"></p>
 
 <h2>Host checks</h2>
 <ul class="checks" id="checks" aria-live="polite"></ul>
 
 <h2>Target brands (synthetic)</h2>
-<label><input type="checkbox" id="select-all" aria-describedby="brand-summary"> <strong>Select All</strong></label>
+<label><input type="checkbox" id="select-all" aria-describedby="brand-summary" disabled> <strong>Select All</strong></label>
 <div class="brands" id="brands"></div>
 <p id="brand-summary" class="mono"></p>
 
 <h2>Synthetic translation</h2>
 <table><thead><tr><th>Key (synthetic)</th><th>tr</th><th>en</th></tr></thead>
-<tbody><tr><td class="mono">${escapeHtml(SYNTHETIC_TRANSLATION.key)}</td><td>${escapeHtml(SYNTHETIC_TRANSLATION.tr)}</td><td>${escapeHtml(SYNTHETIC_TRANSLATION.en)}</td></tr></tbody></table>
+<tbody><tr><td class="mono" id="t-key">—</td><td id="t-tr">—</td><td id="t-en">—</td></tr></tbody></table>
 
 <h2>Synthetic request body preview (never sent)</h2>
 <pre id="payload" aria-label="Synthetic request body preview"></pre>
 
 <h2>Action</h2>
 <label><input type="checkbox" id="request-confirmation"> Also ask the host to show a harmless confirmation dialog</label>
-<p><button id="run" type="button">Run Compatibility Test</button> <span id="run-hint" class="muted"></span></p>
+<p><button id="run" type="button" disabled>Run Compatibility Test</button> <span id="run-hint" class="muted"></span></p>
 
 <h2>Result</h2>
+<p id="result-note" class="muted"></p>
 <pre id="result" aria-live="polite">No test run yet.</pre>
 
 <script type="module">
 ${loadInlinedAppBundle()}
-const __PROBE_FIXTURE = ${scriptJson(fixture)};
 ${logic}
 ${VIEW_SCRIPT}
 </script>

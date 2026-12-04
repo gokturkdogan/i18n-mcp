@@ -90,11 +90,12 @@ describe("runtime side effects", () => {
       expect(ws).toMatchObject({ resolution: { status: "resolved" } });
       const approval = structured(await h.client.callTool({ name: "localization_probe_approval", arguments: {} }));
       expect(approval).toMatchObject({ outcome: "accepted", authorization: "none", mutationPathExists: false });
-      await h.client.callTool({ name: "localization_probe_app", arguments: {} });
+      const { probeSessionId } = structured(await h.client.callTool({ name: "localization_probe_app", arguments: {} }));
+      await h.client.callTool({ name: "localization_probe_app_state", arguments: { probeSessionId } });
       const action = structured(
         await h.client.callTool({
           name: "localization_probe_app_action",
-          arguments: { selectedBrandIds: ["beymen", "beymen-club", "beymen-beauty", "network", "divarese"], requestConfirmation: true },
+          arguments: { probeSessionId, selectedBrandIds: ["beymen", "beymen-club", "beymen-beauty", "network", "divarese"], requestConfirmation: true },
         }),
       );
       expect(action).toMatchObject({ apiRequestSent: false, repositoryModified: false, confirmation: { outcome: "accepted" } });

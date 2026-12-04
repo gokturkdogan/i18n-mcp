@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { APP_PROBE_URI } from "../../src/ui/app-probe-html.js";
 import { connectHarness, structured } from "../helpers/harness.js";
 
+// PHASE 01.1 added the app-only, read-only localization_probe_app_state (FIX-001).
 const EXPECTED_TOOLS = [
   "localization_get_capabilities",
   "localization_health",
   "localization_probe_app",
   "localization_probe_app_action",
+  "localization_probe_app_state",
   "localization_probe_approval",
   "localization_probe_workspace",
 ];
@@ -22,12 +24,12 @@ describe("MCP server foundation (in-process test client)", () => {
   it("initializes and negotiates the latest protocol version shared with Cursor's client", async () => {
     const h = await connectHarness();
     close = h.close;
-    expect(h.client.getServerVersion()).toMatchObject({ name: "localization-mcp", version: "0.1.0" });
+    expect(h.client.getServerVersion()).toMatchObject({ name: "localization-mcp", version: "0.1.1" });
     expect(h.server.server.getNegotiatedProtocolVersion()).toBe("2025-11-25");
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the six diagnostic tools, all annotated read-only and non-destructive", async () => {
+  it("discovers exactly the seven diagnostic tools, all annotated read-only and non-destructive", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();
@@ -45,6 +47,7 @@ describe("MCP server foundation (in-process test client)", () => {
     const meta = (name: string) => (tools.find((t) => t.name === name)?._meta ?? {}) as { ui?: { resourceUri?: string; visibility?: string[] } };
     expect(meta("localization_probe_app").ui).toEqual({ resourceUri: APP_PROBE_URI, visibility: ["model", "app"] });
     expect(meta("localization_probe_app_action").ui).toEqual({ resourceUri: APP_PROBE_URI, visibility: ["app"] });
+    expect(meta("localization_probe_app_state").ui).toEqual({ resourceUri: APP_PROBE_URI, visibility: ["app"] });
   });
 
   it("serves the UI resource with the MCP Apps MIME type and records the read as an observation", async () => {
@@ -65,13 +68,22 @@ describe("MCP server foundation (in-process test client)", () => {
     const result = await h.client.callTool({ name: "localization_health", arguments: {} });
     expect(result.isError).toBeFalsy();
     expect(structured(result)).toMatchObject({
-      server: { name: "localization-mcp", version: "0.1.0" },
+      server: { name: "localization-mcp", version: "0.1.1" },
       transport: "stdio",
-      phase: "PHASE 01",
+      phase: "PHASE 01.1",
       readiness: "ready",
       mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" },
       apiConnectivity: { status: "not-checked" },
     });
+  });
+
+  it("localization_health reports runtime build identity consistent with the registered tool list", async () => {
+    const h = await connectHarness();
+    close = h.close;
+    const { tools } = await h.client.listTools();
+    const sc = structured(await h.client.callTool({ name: "localization_health", arguments: {} }));
+    expect(sc.build).toMatchObject({ version: "0.1.1", phase: "PHASE 01.1", staleProcess: false, registeredToolCount: tools.length });
+    expect((sc.build as { buildId: string }).buildId).toMatch(/^[0-9a-f]{12}$/);
   });
 
   it("localization_get_capabilities distinguishes advertised from observed and never claims verification", async () => {
@@ -108,10 +120,13 @@ describe("MCP server foundation (in-process test client)", () => {
     close = h.close;
     const bad = await h.client.callTool({ name: "localization_probe_workspace", arguments: { workspacePath: 42 } });
     expect(bad.isError).toBe(true);
-    const badBrand = await h.client.callTool({ name: "localization_probe_app_action", arguments: { selectedBrandIds: ["acme"] } });
+    const { probeSessionId } = structured(await h.client.callTool({ name: "localization_probe_app", arguments: {} }));
+    const badBrand = await h.client.callTool({ name: "localization_probe_app_action", arguments: { probeSessionId, selectedBrandIds: ["acme"] } });
     expect(badBrand.isError).toBe(true);
-    const dup = await h.client.callTool({ name: "localization_probe_app_action", arguments: { selectedBrandIds: ["beymen", "beymen"] } });
+    const dup = await h.client.callTool({ name: "localization_probe_app_action", arguments: { probeSessionId, selectedBrandIds: ["beymen", "beymen"] } });
     expect(dup.isError).toBe(true);
+    const noSession = await h.client.callTool({ name: "localization_probe_app_action", arguments: { selectedBrandIds: ["beymen"] } });
+    expect(noSession.isError).toBe(true);
   });
 
   it("app probe tools return structured synthetic data and never send anything", async () => {
@@ -119,8 +134,9 @@ describe("MCP server foundation (in-process test client)", () => {
     close = h.close;
     const open = structured(await h.client.callTool({ name: "localization_probe_app", arguments: {} }));
     expect(open).toMatchObject({ kind: "localization-mcp/app-probe", diagnosticOnly: true });
+    const probeSessionId = open.probeSessionId as string;
     const action = structured(
-      await h.client.callTool({ name: "localization_probe_app_action", arguments: { selectedBrandIds: ["beymen", "divarese"] } }),
+      await h.client.callTool({ name: "localization_probe_app_action", arguments: { probeSessionId, selectedBrandIds: ["beymen", "divarese"] } }),
     ) as Record<string, unknown> & { counts: Record<string, number>; syntheticPayload: Array<{ tenantId: number; storeId: number }> };
     expect(action).toMatchObject({ kind: "localization-mcp/app-probe-action", apiRequestSent: false, repositoryModified: false, confirmation: { outcome: "not-requested" } });
     expect(action.counts).toEqual({ brands: 2, keys: 1, records: 2, languageValues: 4 });

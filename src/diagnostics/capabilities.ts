@@ -56,7 +56,7 @@ export function buildCapabilityReport(input: CapabilityReportInput) {
   const initialized = caps !== undefined;
 
   const elicitationCaps = caps?.elicitation as Record<string, unknown> | undefined;
-  const humanLikeOutcomes = obs.elicitations.filter((e) => ["accepted", "declined", "cancelled"].includes(e.outcome));
+  const humanLikeOutcomes = obs.elicitations.filter((e) => ["accepted", "accepted_unconfirmed", "declined", "cancelled"].includes(e.outcome));
   const lastElicitation = obs.elicitations.at(-1);
   const elicitation = {
     ...entry(
@@ -72,6 +72,7 @@ export function buildCapabilityReport(input: CapabilityReportInput) {
   const appsAdvertised = initialized ? Boolean(uiCap?.mimeTypes?.includes(RESOURCE_MIME_TYPE)) : null;
   const appEvidence: string[] = [];
   if (obs.appResourceReads > 0) appEvidence.push(`UI resource read ${obs.appResourceReads} time(s)`);
+  if (obs.appStateFetches > 0) appEvidence.push(`app-only state fetch called ${obs.appStateFetches} time(s) (caller origin unverifiable)`);
   if (obs.appActionCalls > 0) appEvidence.push(`app-only diagnostic tool called ${obs.appActionCalls} time(s) (caller origin cannot be verified by the server)`);
   const mcpApps = {
     ...entry(appsAdvertised, appEvidence.length > 0 ? appEvidence.join("; ") + "." : null, "Rendering and interaction can only be verified visually. " + VERIFY_NOTE),

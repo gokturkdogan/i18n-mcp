@@ -1,6 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { ProtocolError, ProtocolErrorCode, SdkError, SdkErrorCode, type ClientCapabilities } from "@modelcontextprotocol/server";
-import type { ElicitationOutcome } from "./observations.js";
+/**
+ * Outcome vocabulary. Only "accepted" (accept + confirmDiagnostic === true)
+ * describes a positive confirmation; every other value is non-authorizing.
+ * "accepted_unconfirmed": accept with confirmDiagnostic === false.
+ * "aborted": the tool call was cancelled or the connection closed while pending.
+ */
+export const ELICITATION_OUTCOMES = [
+  "accepted",
+  "accepted_unconfirmed",
+  "declined",
+  "cancelled",
+  "timed_out",
+  "aborted",
+  "unsupported",
+  "invalid",
+  "unknown",
+] as const;
+export type ElicitationOutcome = (typeof ELICITATION_OUTCOMES)[number];
 
 /**
  * Harmless elicitation experiment (BLK-007 evidence gathering).
@@ -36,7 +53,7 @@ export type ElicitFn = (
       required: string[];
     };
   },
-  options: { timeout: number },
+  options: { timeout: number; signal?: AbortSignal },
 ) => Promise<{ action: string; content?: Record<string, unknown> | undefined }>;
 
 export function elicitationFormSupported(caps: ClientCapabilities | undefined): boolean {
@@ -51,6 +68,8 @@ export async function runElicitationProbe(options: {
   elicit: ElicitFn;
   timeoutMs: number;
   message: string;
+  /** Abort signal of the enclosing tool call: cancelling the tool call cancels the pending dialog. */
+  signal?: AbortSignal;
 }): Promise<ElicitationProbeResult> {
   const probeId = randomUUID();
   const base = { probeId, confirmValue: null, authorization: "none" as const };
@@ -78,9 +97,12 @@ export async function runElicitationProbe(options: {
           required: [CONFIRM_FIELD],
         },
       },
-      { timeout: options.timeoutMs },
+      options.signal ? { timeout: options.timeoutMs, signal: options.signal } : { timeout: options.timeoutMs },
     );
   } catch (error) {
+    if (options.signal?.aborted || (error instanceof SdkError && error.code === SdkErrorCode.ConnectionClosed)) {
+      return { ...base, outcome: "aborted", detail: "The tool call was cancelled or the connection closed while the dialog was pending." };
+    }
     if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
       return { ...base, outcome: "timed_out", detail: `No response within ${options.timeoutMs} ms.` };
     }
@@ -108,7 +130,10 @@ export async function runElicitationProbe(options: {
       if (typeof value !== "boolean") {
         return { ...base, outcome: "invalid", detail: `Accepted, but '${CONFIRM_FIELD}' was missing or not a boolean.` };
       }
-      return { ...base, outcome: "accepted", confirmValue: value, detail: `Accepted with ${CONFIRM_FIELD}=${String(value)}.` };
+      if (value !== true) {
+        return { ...base, outcome: "accepted_unconfirmed", confirmValue: false, detail: `Accepted, but ${CONFIRM_FIELD}=false: not a confirmation.` };
+      }
+      return { ...base, outcome: "accepted", confirmValue: true, detail: `Accepted with ${CONFIRM_FIELD}=true.` };
     }
     case "decline":
       return { ...base, outcome: "declined", detail: "The user declined." };

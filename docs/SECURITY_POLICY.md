@@ -71,7 +71,10 @@
 - MCP Apps visibility is not authorization; the app-only `approvalChallenge` is a staleness check only.
 - Unsupported, declined, cancelled, timed-out, malformed or unverified confirmations fail closed.
 - Every approval and its channel are journaled.
-- **PHASE 01 status:** the server contains **no** mutation execution path at all. Diagnostic probes (`localization_probe_approval`, the app probe action) only report outcomes; a probe result is never stored as or converted into an authorization.
+- **Observed (PHASE 01.1, EVIDENCE-005):** in Cursor 3.31.11 an app-only tool was directly available to and callable by the agent. Design rule: assume **every** exposed tool can be invoked directly by an agent or any other MCP client. Future mutation-capable tools enforce the same server-side state, plan-integrity, scope and confirmation checks regardless of caller.
+- Never trusted: tool visibility; a claimed UI origin; a client-supplied `callerOrigin`; boolean approval arguments; client-provided approval status; a session ID on its own; agent-generated tokens; a tool invocation; diagnostic probe results.
+- The probe session ID (ADR-028) is a correlation handle for harmless synthetic state. It grants nothing; unknown, expired or malformed IDs fail closed and there is no "latest session" lookup. Future review sessions must use the same pattern (server-generated ID, explicit correlation, no global fallback) and must not expose another session's repository paths, candidates, payloads or patches.
+- **PHASE 01/01.1 status:** the server contains **no** mutation execution path at all. Diagnostic probes (`localization_probe_approval`, the app probe action) only report outcomes; a probe result is never stored as or converted into an authorization.
 
 ### 4.4 Untrusted repository content
 

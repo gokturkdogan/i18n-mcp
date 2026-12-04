@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { Env, LoadedConfig } from "../config/load-config.js";
 import { createObservations, type Observations } from "../diagnostics/observations.js";
+import { createProbeSessionStore } from "../diagnostics/probe-sessions.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
 import { registerAppProbe } from "../tools/app-probe.js";
@@ -46,6 +47,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
     logger: deps.logger,
     loadedConfig: deps.loadedConfig,
     observations,
+    probeSessions: createProbeSessionStore(),
     env: deps.env,
     installDir: deps.installDir,
     homedir: deps.homedir,

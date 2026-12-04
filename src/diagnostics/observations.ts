@@ -4,7 +4,7 @@
  * Nothing here is persisted, and nothing here is ever treated as authorization.
  */
 
-export type ElicitationOutcome = "accepted" | "declined" | "cancelled" | "timed_out" | "unsupported" | "invalid" | "unknown";
+import type { ElicitationOutcome } from "./elicitation-probe.js";
 
 export interface ElicitationObservation {
   probeId: string;
@@ -16,6 +16,7 @@ export interface ElicitationObservation {
 export interface Observations {
   appResourceReads: number;
   lastAppResourceReadAt: string | null;
+  appStateFetches: number;
   appActionCalls: number;
   lastAppActionAt: string | null;
   elicitations: ElicitationObservation[];
@@ -28,6 +29,7 @@ export function createObservations(): Observations {
   return {
     appResourceReads: 0,
     lastAppResourceReadAt: null,
+    appStateFetches: 0,
     appActionCalls: 0,
     lastAppActionAt: null,
     elicitations: [],

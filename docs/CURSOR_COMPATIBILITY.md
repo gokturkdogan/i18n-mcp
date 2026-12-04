@@ -2,72 +2,110 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-03 (PHASE 01) |
-| Cursor version inspected | 3.31.11 (macOS 27.2.1, arm64) — owner's development machine |
-| Manual GUI verification | **Not yet performed.** Procedure: `MANUAL_SMOKE_TEST.md` |
+| Last updated | 2026-12-04 (PHASE 01.1) |
+| Cursor version | 3.31.11 (macOS 27.2.1, arm64) — owner's machine; unchanged between PHASE 01 and PHASE 01.1 |
+| Owner GUI observations | PHASE 01 build: recorded in §4 (EVIDENCE-001…006). PHASE 01.1 build: **pending** (`MANUAL_SMOKE_TEST.md`) |
 
 ## 1. Evidence types
 
 | Type | Meaning | Proves Cursor behavior? |
 |---|---|---|
-| **Automated (test client)** | Vitest run against our server with the official SDK client (`@modelcontextprotocol/client` 2.4.0), in-process or over stdio with the compiled server | No — proves our server's behavior only |
-| **Static (Cursor bundle)** | Read-only inspection of the installed Cursor 3.31.11 application code (`extensions/cursor-mcp/dist/main.js`, `out/vs/workbench/workbench.desktop.main.js`) | No — shows intent/implementation, not runtime behavior |
-| **Cursor observation** | The owner performed the step in Cursor's GUI and recorded the result | Yes |
+| **Automated** | Vitest against our server with official SDK clients; includes the official ext-apps `AppBridge`/`App` lifecycle harness and raw stdio JSON-RPC inspection | No — proves our server/view logic only |
+| **Static** | Read-only inspection of the installed Cursor 3.31.11 code (`extensions/cursor-mcp/dist/main.js`, `out/vs/workbench/workbench.desktop.main.js`) | No — shows implementation intent; minified code can be misread |
+| **Owner-reported** | The owner performed the step in Cursor and supplied the output | Yes, for the build and version tested |
 
-Status values (per capability, for the **Cursor host**): `PASS`, `FAIL`, `UNSUPPORTED`, `NOT TESTED`, `BLOCKED`, `PARTIALLY VERIFIED`. `PARTIALLY VERIFIED` means automated and/or static evidence exists but no Cursor observation.
+Statuses: `PASS`, `FAIL`, `UNSUPPORTED`, `NOT TESTED`, `BLOCKED`, `PARTIALLY VERIFIED`, `HOST LIMITATION` (owner-observed behavior our server cannot change).
 
-## 2. Static findings from Cursor 3.31.11 (not runtime verification)
+## 2. Static findings (Cursor 3.31.11)
 
-| Finding | Location / detail |
-|---|---|
-| MCP client library | `cursor-mcp` extension pins `@modelcontextprotocol/sdk` **1.25.1** (package.json `overrides`) |
-| Declared client capabilities | `{ elicitation: { form: {} }, roots: { listChanged: false }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } }` |
-| Supported protocol versions | Latest `2025-11-25`; also `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07` |
-| `roots/list` | A handler returns **all** open workspace folders as `file://` URIs (multi-root ⇒ several roots) |
-| App-only tool filtering | Composer tool list keeps a tool only if `_meta.ui.visibility` is absent/empty or includes `"model"` |
-| stdio spawn working directory | Global config: home directory, unless `cwd` is set; project config: the matching workspace folder |
-| Path expansion in `cwd` | `~` and `.`-relative segments, relative to the **first** workspace folder |
-| `${workspaceFolder}` | Cursor's bundled `mcp.json` JSON schema documents variable resolution for `envFile` ("supports variable resolution like `${workspaceFolder}/.env`"); interpolation inside `env`/`args` not confirmed |
-| Non-JSON stdout | Client counts and skips non-JSON stdout lines (we emit none) |
-
-These supersede the older community reports cited in PHASE 00 **for this Cursor version**, but every item still needs a GUI observation.
+| # | Finding | Detail | Used for |
+|---|---|---|---|
+| S-1 | Client library | `cursor-mcp` pins `@modelcontextprotocol/sdk` 1.25.1 | SDK choice |
+| S-2 | Declared capabilities | `elicitation: {form: {}}`, `roots: {listChanged: false}`, `extensions["io.modelcontextprotocol/ui"]` | Matches EVIDENCE-002 |
+| S-3 | Protocol | latest `2025-11-25` | Matches EVIDENCE-002 |
+| S-4 | `roots/list` | Handler returns all open workspace folders | FIX-004 |
+| S-5 | **Tool result delivered to MCP Apps** | The view's `ui/notifications/tool-result` params are built from a **stored string** of the tool call (`toolCall.result.result`): if the string parses as a JSON object it is forwarded, otherwise it is wrapped as `{ content: [{ type: "text", text }] }`. One workbench path serializes `JSON.stringify({content, structuredContent})`; the owner's evidence (agent saw only text; view reported FAIL) is consistent with the stored string being the **text content only** in the path used. | FIX-001 root cause (probable) |
+| S-6 | Host context | Cursor sends `toolInfo.id` = Cursor's internal tool-call ID (not visible to the server through any documented channel) | Not usable for correlation |
+| S-7 | App-only filter | `getToolsForComposer` keeps a tool only if `meta.ui.visibility` is absent/empty or includes `"model"`. Several internal tool-list paths carry the server field as `_meta` while this filter reads `meta`; one snapshot path maps `_meta → meta`. Which path served the owner's agent is not determinable statically. | FIX-002 (host-side cause, unconfirmed) |
+| S-8 | Elicitation routing | Cursor attaches an elicitation dialog to `currentToolCallContext` for the server, which is set only for calls carrying a Cursor tool-call ID (agent calls). App-initiated calls may have no or a stale context, so the dialog's placement/visibility is uncertain. Malformed or failed provider responses are mapped to `decline`. | FIX-007 risk |
+| S-9 | Spawn cwd | Global config: home directory | Workspace never derived from cwd |
+| S-10 | `${workspaceFolder}` | Documented by Cursor's `mcp.json` schema only for `envFile`; interpolation in `env` unconfirmed | FIX-004 |
 
 ## 3. Capability matrix
 
-| Capability | Required evidence | Automated (test client) | Static (Cursor 3.31.11) | Cursor observation | Status |
-|---|---|---|---|---|---|
-| Local stdio startup | Actual connection | PASS — compiled `dist/index.js` via SDK `StdioClientTransport` (`stdio.test.ts`) | stdio servers supported | — | PARTIALLY VERIFIED |
-| MCP initialization | Negotiated protocol | PASS — negotiates `2025-11-25` | Client latest = `2025-11-25` | — | PARTIALLY VERIFIED |
-| Tool discovery | Tool list result | PASS — 6 tools (`server.test.ts`) | — | — | NOT TESTED |
-| Tool execution | Successful diagnostic invocation | PASS — `localization_health` etc. | — | — | NOT TESTED |
-| Structured output | Observed result | PASS — `structuredContent` + `outputSchema` | — | — | NOT TESTED |
-| MCP resources | Actual resource access | PASS — `resources/read` of `ui://localization-mcp/compatibility-probe` | Client declares UI extension | — | PARTIALLY VERIFIED |
-| MCP Apps rendering | Visible interactive application | Page HTML parses as a valid ES module; official `App` class intact (`app-probe-html.test.ts`) | Extension declared | — | NOT TESTED |
-| Checkbox interaction | Actual state update | Selection logic unit-tested (`probe-logic.test.ts`); not exercised in a browser | — | — | NOT TESTED |
-| App-to-server call | Observed diagnostic result | PASS — `localization_probe_app_action` called by test client | — | — | NOT TESTED |
-| App-only tool visibility | Host behavior | PASS — metadata `visibility: ["app"]` emitted | Composer filters non-`model` tools | — | PARTIALLY VERIFIED |
-| Elicitation | Actual client dialog | Request emitted (form mode) | `elicitation: { form: {} }` declared; handler present | — | PARTIALLY VERIFIED |
-| Elicitation accept | Observed response | PASS (test client) | — | — | NOT TESTED |
-| Elicitation decline | Observed response | PASS (test client) | — | — | NOT TESTED |
-| Elicitation cancel | Observed response | PASS (test client) | — | — | NOT TESTED |
-| Elicitation timeout handling | Observed or automated test | PASS — server reports `timed_out` (test client never answers) | — | — | PARTIALLY VERIFIED |
-| Workspace roots | Actual negotiated behavior | PASS — single root resolves; multi-root ⇒ ambiguous | `roots/list` handler returns all workspace folders | — | PARTIALLY VERIFIED |
-| Explicit workspace path | Validated diagnostic result | PASS — temp repos incl. spaces/Turkish characters, nested, symlink, forbidden, invalid | — | — | PARTIALLY VERIFIED |
-| `${workspaceFolder}` in `env` | Probe shows interpolated value | Placeholder detection tested | Documented for `envFile` only | — | NOT TESTED |
+| Capability | Automated | Static | Owner-reported (PHASE 01 build) | Status |
+|---|---|---|---|---|
+| Local stdio startup | PASS | — | PASS (EVIDENCE-001) | **PASS** |
+| MCP initialization / protocol | PASS (`2025-11-25`) | S-3 | PASS — `2025-11-25`, client `cursor-vscode 1.0.0` (EVIDENCE-002) | **PASS** |
+| Tool discovery | PASS (7 tools) | — | PASS (tools discovered) | **PASS** (6-tool build) |
+| Tool execution | PASS | — | PASS (health) | **PASS** |
+| `structuredContent` in raw protocol | PASS — every tool, raw stdio (`raw-protocol.test.ts`) | — | — | PARTIALLY VERIFIED |
+| `structuredContent` visible to the Cursor Agent | — | S-5 | Agent saw formatted text; JSON was reconstructed by the agent (EVIDENCE-001) | **HOST LIMITATION** (agent receives text) |
+| MCP resources (UI resource read) | PASS | — | Implied by rendering | **PASS** |
+| MCP Apps rendering | Page parses; official `App` intact | — | PASS (EVIDENCE-003) | **PASS** |
+| `ui/initialize` handshake | PASS (AppBridge harness) | — | PASS (EVIDENCE-003) | **PASS** |
+| Native initial tool result **with structuredContent** | PASS with spec host (AppBridge) | S-5 | FAIL — view received a result without usable structuredContent (EVIDENCE-003) | **HOST LIMITATION** (probable cause S-5); retest pending |
+| Fallback state fetch (session-correlated) | PASS (AppBridge harness, text-only delivery) | — | — (new in 01.1) | NOT TESTED |
+| Checkbox interaction | Reducer unit-tested | — | PENDING in EVIDENCE-003 | NOT TESTED |
+| App → server call | PASS (AppBridge harness) | — | Not directly observed (EVIDENCE-004 origin unverified) | NOT TESTED |
+| App-only tool hidden from agent | Metadata spec-correct in raw `tools/list` | S-7 | **FAIL** — `localization_probe_app_action` was directly available and callable by the Agent (EVIDENCE-005) | **HOST LIMITATION** (root cause unresolved) |
+| Elicitation dialog (agent-initiated) | PASS | S-2 | PASS — real dialog shown (EVIDENCE-006) | **PASS** |
+| Elicitation accept | PASS | — | PASS — `accepted`, `confirmDiagnostic=true` (EVIDENCE-006) | **PASS** |
+| Elicitation decline | PASS | — | — | NOT TESTED |
+| Elicitation cancel/dismiss | PASS | — | — | NOT TESTED |
+| Elicitation timeout | PASS (incl. late response) | — | — | PARTIALLY VERIFIED |
+| Elicitation from an App-initiated call | PASS (AppBridge harness) | S-8 risk | — | NOT TESTED |
+| Workspace roots | PASS | S-4 | Advertised (EVIDENCE-002) | PARTIALLY VERIFIED |
+| `${workspaceFolder}` interpolation in `env` | Placeholder handling PASS | S-10 | Variable present; value not shown (EVIDENCE-002) | NOT TESTED |
+| Explicit workspace path | PASS | — | — | PARTIALLY VERIFIED |
 
-## 4. Impact if a capability fails in Cursor
+## 4. Owner-reported evidence (PHASE 01 build, received 2026-12-04)
 
-| Capability | Impact | Proposed alternative |
-|---|---|---|
-| MCP Apps rendering | Interactive review (REQ-UI-001) cannot be native | Local browser review (ARCHITECTURE §6.4) for owner approval; text review remains diagnostic only (COR-005) |
-| Elicitation | No trusted confirmation channel ⇒ BLK-007 stays; mutations stay disabled | Evaluate browser-based confirmation threat model (§6.4); no mutation until approved |
-| App-only filtering | Agent could see/call app-only tools | Acceptable for safety (visibility is not authorization) but noted |
-| Roots | Workspace must come from explicit path | `workspacePath` argument + optional `allowedRoots`; repository shown in plan |
+| ID | Observation | Confirms | Does not confirm |
+|---|---|---|---|
+| EVIDENCE-001 | Health tool executed; ready; all mutations disabled; agent reported the tool returned formatted text and reconstructed JSON | stdio start, discovery, execution, config valid | `structuredContent` delivery to the agent |
+| EVIDENCE-002 | Protocol `2025-11-25`; client `cursor-vscode 1.0.0`; elicitation (form), MCP Apps, roots advertised; `LOCALIZATION_MCP_WORKSPACE` present | initialization, advertised capabilities | interpolated value, roots behavior, resolved repository |
+| EVIDENCE-003 | App rendered; script running; `ui/initialize` PASS; initial tool result FAIL; checkbox and App→server PENDING; all UI elements displayed | rendering, handshake | root cause of the FAIL (analysed under FIX-001) |
+| EVIDENCE-004 | Action result with 5 correct tenant/store pairs, 5 records, 10 values, `apiRequestSent:false` | payload mapping and counts | that the call originated from the app button |
+| EVIDENCE-005 | Agent: `localization_probe_app_action` directly available; invoked successfully | app-only visibility not enforced in this session | cause |
+| EVIDENCE-006 | Real Cursor dialog; accepted with `confirmDiagnostic=true`; no mutation | agent-initiated elicitation accept path | decline, cancel, timeout, app-initiated path, plan-bound authorization |
 
-## 5. Observation log
+Interpretation of EVIDENCE-003 (PHASE 01 view code): the `[FAIL]` badge for the initial result was set **only inside** the `ontoolresult` handler, when the delivered params lacked `structuredContent.kind`. A FAIL therefore means a notification **was** delivered, without usable structured content. This matches S-5. The PHASE 01.1 view reports this case as `TEXT-ONLY` instead of FAIL and recovers through the correlated fallback.
 
-Record each manual run here (date, Cursor version, OS, tester, step, result, evidence reference).
+## 5. Impact assessment
 
-| Date | Cursor | OS | Step | Result | Evidence |
-|---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| Limitation | Read-only phases | Interactive review | Future authorization | Live mutation |
+|---|---|---|---|---|
+| Agent sees text, not structuredContent | None (text summaries suffice; server state stays authoritative) | None (view reads structured results of its own calls) | None (agent output is never trusted) | None |
+| Native initial result without structuredContent | None | Mitigated by session-correlated state fetch (pending GUI verification) | None (state fetch is read-only; ID is not authorization) | None |
+| App-only tools visible to agent | None | None | **None by design**: visibility is not an authorization boundary (COR-004); every mutation tool must enforce plan/state/confirmation checks regardless of caller | Remains blocked by BLK-001…007 |
+| App-initiated elicitation (if it fails) | None | Execution from the UI would need the fallback in ARCHITECTURE §6.6 | BLK-007 remains open | Blocked |
+
+## 5a. Runtime build mismatch (PHASE 01.1 retest, 2026-12-04)
+
+Owner retest of the PHASE 01.1 build showed PHASE 01 behavior (version 0.1.0 / `PHASE 01`, no text footer, old view checks, 6 tools without `localization_probe_app_state`). Investigation evidence:
+
+| Check | Result |
+|---|---|
+| Source and `dist/` | Contain PHASE 01.1 (phase label, state tool, footer, new view checks; no old check text) |
+| `~/.cursor/mcp.json` `localization-mcp` entry | `node` (nvm 24.22.1) + `/…/i18n-mcp/dist/index.js` — correct entry point |
+| Running processes | 3 × `node …/i18n-mcp/dist/index.js`, children of `Cursor Helper: mcp-process`, cwd `~`, **all started 09:11:33** — the mtime of `mcp.json`, before the 01.1 source edits (09:43) and the rebuild (10:21) |
+| Fresh compiled server via SDK client | 7 tools incl. `localization_probe_app_state ["app"]`, `PHASE 01.1`, footer, new view |
+| `localization_probe_app_state` missing but `localization_probe_app_action` present | Both carry identical `["app"]` visibility ⇒ visibility filtering cannot explain the difference; the old 6-tool registration does |
+| `mcp_auth` | Synthesized by Cursor for an MCP server in "needs authentication" status (static: `cursor-mcp` `processStatusChanged`); not part of this server — consistent with the remote entry in the config |
+
+**Root cause (confirmed):** Cursor kept serving from server processes started before the rebuild. Node loads code at start, so those processes run PHASE 01 code from memory (including the HTML they generate). The reconnect step did not replace them (whether the toggle was performed or Cursor reused the processes is not determinable from here). Cursor's tool/snapshot caches may additionally hold old tool lists, but the stale processes alone fully explain every observation.
+
+**Prevention:** `localization_health` now reports `build.buildId` (content hash of the loaded code), `onDiskBuildId`, and `staleProcess: true` with a WARNING line when a newer build exists on disk; the app shows "Page served by … build <id>" and the build of the server state (ADR-032).
+
+## 6. Observation log
+
+| Date | Cursor | OS | Build | Step | Result | Source |
+|---|---|---|---|---|---|---|
+| 2026-12-04 | 3.31.11 | macOS 27.2.1 arm64 | PHASE 01 (0.1.0) | Connect + health | PASS | Owner (EVIDENCE-001) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01 | Capabilities | PASS (advertised) | Owner (EVIDENCE-002) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01 | App rendering / handshake / initial result | PASS / PASS / FAIL | Owner (EVIDENCE-003) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01 | Synthetic action result | Correct payload; origin unverified | Owner (EVIDENCE-004) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01 | App-only visibility | Exposed to agent | Owner (EVIDENCE-005) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01 | Agent-initiated elicitation accept | PASS | Owner (EVIDENCE-006) |
+| 2026-12-04 | 3.31.11 | macOS | PHASE 01.1 on disk, PHASE 01 processes running | Retest | Old behavior observed; root cause: stale processes started 09:11:33 | Owner + process inspection |

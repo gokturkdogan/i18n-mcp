@@ -5,6 +5,38 @@ import { guarded, requireValidConfig, textAndStructured, type ToolContext } from
 
 export const WORKSPACE_PROBE_TOOL = "localization_probe_workspace";
 
+const CandidateOutput = z.object({
+  source: z.enum(["argument", "environment", "roots"]),
+  input: z.string(),
+  status: z.enum(["valid", "invalid", "forbidden", "unavailable"]),
+  reasonCode: z.string().optional(),
+  reason: z.string().optional(),
+  canonicalPath: z.string().optional(),
+  repositoryRoot: z.string().optional(),
+  nestedInRepository: z.boolean().optional(),
+  symlinkResolved: z.boolean().optional(),
+  branch: z.string().nullable().optional(),
+  headOid: z.string().nullable().optional(),
+  headState: z.enum(["valid", "unborn"]).optional(),
+});
+
+const WorkspaceOutput = z.object({
+  resolution: z.object({
+    status: z.enum(["resolved", "not-specified", "ambiguous", "invalid"]),
+    code: z.string().optional(),
+    message: z.string(),
+    repositoryRoot: z.string().optional(),
+    sources: z.array(z.enum(["argument", "environment", "roots"])).optional(),
+  }),
+  candidates: z.array(CandidateOutput),
+  roots: z.object({ status: z.enum(["ok", "not-advertised", "not-requested", "error", "timeout"]), uris: z.array(z.string()), error: z.string().optional() }),
+  environment: z.object({ variable: z.string(), present: z.boolean(), uninterpolatedPlaceholder: z.boolean() }),
+  processCwd: z.object({ path: z.string(), usedForResolution: z.literal(false) }),
+  installDirectory: z.string(),
+  notes: z.array(z.string()),
+  authorization: z.literal("none"),
+});
+
 const Input = z.object({
   workspacePath: z
     .string()
@@ -23,6 +55,7 @@ export function registerWorkspaceProbeTool(ctx: ToolContext): void {
       description:
         "Read-only diagnostic. Validates how the target repository would be identified (explicit path, LOCALIZATION_MCP_WORKSPACE, MCP roots). Runs only `git rev-parse`/`git symbolic-ref`; does not scan source files and modifies nothing.",
       inputSchema: Input,
+      outputSchema: WorkspaceOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (args) =>
@@ -52,6 +85,8 @@ export function registerWorkspaceProbeTool(ctx: ToolContext): void {
         lines.push(`Roots: ${report.roots.status} (${report.roots.uris.length})`);
         lines.push(`Env ${WORKSPACE_ENV}: ${report.environment.present ? (report.environment.uninterpolatedPlaceholder ? "present, NOT interpolated" : "present") : "absent"}`);
         lines.push(`process.cwd() = ${report.processCwd.path} (never used for resolution)`);
+        for (const note of report.notes) lines.push(`Note: ${note}`);
+        lines.push("Diagnostic validation only — not authorization to operate on this repository.");
         return textAndStructured(lines.join("\n"), report as unknown as Record<string, unknown>);
       }),
   );

@@ -1,6 +1,6 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { runElicitationProbe, type ElicitFn, type ElicitationProbeResult } from "../diagnostics/elicitation-probe.js";
+import { ELICITATION_OUTCOMES, runElicitationProbe, type ElicitFn, type ElicitationProbeResult } from "../diagnostics/elicitation-probe.js";
 import { recordElicitation } from "../diagnostics/observations.js";
 import { DIAGNOSTIC_NOTICE } from "../diagnostics/brand-fixture.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
@@ -9,7 +9,7 @@ export const APPROVAL_PROBE_TOOL = "localization_probe_approval";
 
 const Output = z.object({
   probeId: z.string(),
-  outcome: z.enum(["accepted", "declined", "cancelled", "timed_out", "unsupported", "invalid", "unknown"]),
+  outcome: z.enum(ELICITATION_OUTCOMES),
   confirmValue: z.boolean().nullable(),
   detail: z.string(),
   authorization: z.literal("none"),
@@ -33,6 +33,7 @@ export async function performElicitationProbe(
     elicit: elicitFromContext(handlerCtx),
     timeoutMs: config.diagnostics.elicitationTimeoutMs,
     message,
+    signal: handlerCtx.mcpReq.signal,
   });
   recordElicitation(ctx.observations, { probeId: result.probeId, source, outcome: result.outcome, at: new Date().toISOString() });
   ctx.logger.info("elicitation probe finished", { source, probeId: result.probeId, outcome: result.outcome });

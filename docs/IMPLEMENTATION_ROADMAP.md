@@ -12,6 +12,7 @@
 |---|---|---|---|
 | 00 | Requirements & Architecture | Governance and architecture documents | — |
 | 01 | MCP Foundation & Cursor Connectivity | Project scaffold, stdio server, config schema, logging, host capability spike | OD-001, OD-002, OD-004, OD-018, OD-020 |
+| 01.1 | Cursor Compatibility, Security & Foundation Fixes (owner-authorized correction phase) | Evidence-based fixes for initial result delivery, structured output, workspace placeholders, elicitation outcomes; host limitations documented | Owner Cursor evidence (EVIDENCE-001…006) |
 | 02 | Git Scope Isolation Engine | Git runner, workspace resolver, path guard, scope engine, scope snapshot | — |
 | 03 | Repository Intelligence & Existing Key Index | Rule discovery, Localization Profile, key index | OD-013 |
 | 04 | Framework-Aware Static Text Extraction | Adapter interface, first adapter, text-level eligibility | OD-012, OD-013, OD-014, OD-017 |
@@ -32,6 +33,11 @@
 - **Host capability spike (RM-01, accepted):** in the team's Cursor version(s): render a minimal MCP Apps view; call an app-only tool from the view; confirm the app-only tool is absent from the agent's tool list and observe what happens if the agent is asked to call it by name; issue a form elicitation; test `roots/list`; test config interpolation for workspace path.
 - Exit: server connects in Cursor; protocol test proves stdout cleanliness; spike results recorded with Cursor version/OS; OD-001 and OD-004 resolved with evidence.
 - **Status (2026-12-03):** implementation checkpoint reached (automated gates pass; OD-001 resolved; OD-004 direction decided). Cursor GUI observations pending (`CURSOR_COMPATIBILITY.md`); PHASE 01 is not complete until they are recorded and the owner approves.
+
+### PHASE 01.1 — Cursor Compatibility, Security & Foundation Fixes
+- Scope: FIX-001…FIX-010 from the owner's PHASE 01.1 brief; no future-phase functionality.
+- Exit: automated gates pass; Cursor retest (`MANUAL_SMOKE_TEST.md`) recorded; owner decides OD-030 before PHASE 02.
+- **Status (2026-12-04):** implementation checkpoint reached; owner GUI retest pending.
 
 ### PHASE 02 — Git Scope Isolation Engine
 - Exit: all Git scope and workspace cases in `TEST_STRATEGY.md` §3 pass (file-level); `.git/index` immutability test passes; scope snapshot and `scopeHash` deterministic.

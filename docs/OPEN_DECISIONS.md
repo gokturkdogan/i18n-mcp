@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-03 (PHASE 01) |
+| Last updated | 2026-12-04 (PHASE 01.1) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -16,7 +16,7 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | BLK-004 | Live API writes | Authentication requirements unknown. | API team / owner | U-API-11, OD-009 |
 | BLK-005 | Live API writes | Plain-HTTP internal endpoint: owner confirmation of internal network policy required. | Owner / security | SECURITY_POLICY §4.6 |
 | BLK-006 | Live API writes | `lastModifiedId` semantics unconfirmed (examples used `0` and `1`). | API team | U-API-14, OD-005 |
-| BLK-007 | Any mutation (API or source) | A trusted human approval channel has not been verified in the team's Cursor version. PHASE 01: server-side probes implemented and tested against a test client; Cursor 3.31.11 statically declares form elicitation and MCP Apps. **Still open:** no actual Cursor dialog has been observed (COR-004). | Manual smoke test (`MANUAL_SMOKE_TEST.md`) + owner decision OD-003 | ADR-009 |
+| BLK-007 | Any mutation (API or source) | A trusted human confirmation channel has not been sufficiently verified. **Partial evidence (owner, 2026-12-04):** agent-initiated elicitation displayed a real Cursor dialog and returned `accepted` (EVIDENCE-006). **Still unverified:** decline, cancel/dismiss, timeout in Cursor; app-initiated elicitation (static risk S-8); plan-bound confirmation (future). | RETEST-06/07 + owner decision OD-003/OD-031 | ADR-009 |
 | BLK-008 | PHASE 04 adapter work | Target frameworks and representative repositories not yet identified. | Owner | OD-012, OD-013 |
 
 ## 2. Open decisions
@@ -51,3 +51,6 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-026 | Migration from push-style elicitation/roots to `inputRequired` (protocol 2026-07-28) | Migrate when Cursor's client adopts 2026-07-28 / keep 2025-era | Keep 2025-era push-style while Cursor negotiates `2025-11-25`; re-check Cursor's client protocol at each phase start. | Ongoing |
 | OD-027 | `@modelcontextprotocol/ext-apps` 2.1.0 is published but not tagged `latest` | Stay on 2.0.4 / move to 2.1.0 | Stay on the `latest`-tagged 2.0.4 until 2.1.x is tagged. | PHASE 07 |
 | OD-028 | Technology of the final PHASE 07 review UI | Framework-free (as the probe) / React single-file bundle / other | Decide in PHASE 07 using the probe's Cursor results; keep no external resources. | PHASE 07 |
+| OD-029 | Accept the text-marker + state-fetch correlation (ADR-028) as the pattern for future review sessions? | Accept / require native structured delivery only | Accept for read-only state; never for authorization. | PHASE 07 |
+| OD-030 | Accept the residual host limitation that app-only tools are visible to the Cursor Agent (EVIDENCE-005)? | Accept (no security property depends on visibility) / block | Accept and keep server-side enforcement for every future mutation tool regardless of caller. | Before PHASE 02 |
+| OD-031 | If app-initiated elicitation is unreliable in Cursor (RETEST-06), adopt the frozen-plan + agent-visible confirmation fallback (ARCHITECTURE §6.6)? | Adopt / browser alternative (§6.4) / keep writes disabled | Decide after RETEST-06; adopt §6.6 if the agent-initiated dialog remains reliable. | PHASE 07 |

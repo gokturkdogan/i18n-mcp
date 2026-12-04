@@ -20,7 +20,8 @@ export type CandidateSource = "argument" | "environment" | "roots";
 export interface CandidateReport {
   source: CandidateSource;
   input: string;
-  status: "valid" | "invalid" | "forbidden";
+  /** "unavailable": the source carries no usable path (e.g. an uninterpolated ${...} placeholder); it is ignored, never resolved. */
+  status: "valid" | "invalid" | "forbidden" | "unavailable";
   reasonCode?: ErrorCode;
   reason?: string;
   canonicalPath?: string;
@@ -52,6 +53,8 @@ export interface WorkspaceProbeReport {
   processCwd: { path: string; usedForResolution: false };
   installDirectory: string;
   notes: string[];
+  /** A diagnostic validation result is never permission to operate on a repository. */
+  authorization: "none";
 }
 
 export interface ProbeContext {
@@ -186,10 +189,13 @@ export async function probeWorkspace(argumentPath: string | undefined, ctx: Prob
       candidates.push({
         source: "environment",
         input: ctx.envValue as string,
-        status: "invalid",
+        status: "unavailable",
         reasonCode: "WORKSPACE_INVALID",
-        reason: "Value still contains a ${...} placeholder: the host did not interpolate it.",
+        reason: "Value still contains a ${...} placeholder: the host did not interpolate it. It is ignored (never resolved against any directory).",
       });
+      notes.push(
+        `${WORKSPACE_ENV} arrived uninterpolated. Either remove the "env" entry from the Cursor MCP configuration, or rely on workspacePath/roots.`,
+      );
     } else {
       candidates.push(await validateCandidate("environment", ctx.envValue as string, ctx));
     }
@@ -217,10 +223,11 @@ export async function probeWorkspace(argumentPath: string | undefined, ctx: Prob
     processCwd: { path: ctx.cwd, usedForResolution: false },
     installDirectory: ctx.installDir,
     notes,
+    authorization: "none",
   });
 
   // Explicit sources (argument, environment) must be valid if supplied: no silent fallback.
-  const explicit = candidates.filter((c) => c.source !== "roots");
+  const explicit = candidates.filter((c) => c.source !== "roots" && c.status !== "unavailable");
   const badExplicit = explicit.find((c) => c.status !== "valid");
   if (badExplicit) {
     return report({

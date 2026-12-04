@@ -138,6 +138,29 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 ### ADR-027 — Roadmap refinements RM-01…RM-03 accepted (OD-025)
 - **Status:** Approved — owner, PHASE 01 brief.
 
+### ADR-028 — Session-correlated state fetch for the MCP Apps probe (FIX-001)
+- **Status:** Proposed — verified by automated tests (official AppBridge/App harness); Cursor GUI verification pending.
+- **Context:** Cursor delivered an initial tool result to the view without usable `structuredContent` (EVIDENCE-003; static S-5).
+- **Decision:** `localization_probe_app` creates an in-memory probe session (server-generated UUID v4, 15-minute TTL, at most 32). The ID travels in `structuredContent` and in a server-written text marker. The view uses native structured state when present; otherwise it recovers the ID from the marker and calls the app-only, read-only `localization_probe_app_state` for **that** session. No "latest session" lookup; unknown/expired/malformed IDs fail closed. The page embeds no state. Native delivery, fallback, correlation and readiness are reported separately. The ID is correlation, never authorization.
+- **Alternatives rejected:** embedding fixture data (hides a broken path); global latest-session state (cross-instance leakage); Cursor `toolInfo.id`/progress-token equality (undocumented internals).
+
+### ADR-029 — Uniform structured output convention (FIX-003)
+- **Status:** Proposed — verified at raw protocol level; Cursor agent receives text only (host behavior).
+- **Decision:** Every tool declares an `outputSchema` and returns validated `structuredContent` plus a concise text summary ending with `[structuredContent sent separately: <keys>]`. Text never duplicates the structured payload; agent prose is never parsed as server state.
+
+### ADR-030 — Uninterpolated workspace placeholders are "unavailable", not invalid (FIX-004; refines ADR-023)
+- **Status:** Proposed — verified by automated tests.
+- **Decision:** A `LOCALIZATION_MCP_WORKSPACE` value containing `${...}` is reported as an unavailable source with an actionable note, never resolved against any directory, and excluded from agreement checks. Any other invalid explicit source still fails closed; conflicting valid sources remain ambiguous.
+
+### ADR-031 — Elicitation outcome vocabulary extended (FIX-006)
+- **Status:** Proposed — verified by automated tests; Cursor decline/cancel pending.
+- **Decision:** `accepted` only for accept with `confirmDiagnostic === true`; new `accepted_unconfirmed` (accept with `false`) and `aborted` (tool call cancelled or connection closed; the tool's abort signal is forwarded to the pending elicitation). Late responses after a timeout are discarded by the SDK's request correlation and cannot change a recorded outcome.
+
+### ADR-032 — Runtime build identification
+- **Status:** Proposed — verified by automated tests and an end-to-end stale-process demonstration on the compiled server.
+- **Context:** The PHASE 01.1 retest ran stale PHASE 01 processes (CURSOR_COMPATIBILITY §5a).
+- **Decision:** Version 0.1.1 / `PHASE 01.1`. `buildId` = first 12 hex of SHA-256 over the loaded code tree (sorted relative paths + contents of `.js`/`.ts`, excluding maps and declarations), computed at process start and recomputed from disk on each health call; `staleProcess` when they differ. Health also reports mode (compiled/source), entry point relative to the installation directory (absolute paths outside it are not disclosed), installation directory name, pid, start time and registered tool count. The MCP App shows the serving build and the state build. No build step, timestamp, database or dependency.
+
 ## Dependency justifications (INV-010)
 
 | Package | Version | Kind | Justification |

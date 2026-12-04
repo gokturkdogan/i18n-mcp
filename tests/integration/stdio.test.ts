@@ -80,9 +80,19 @@ describe("compiled stdio server (dist/index.js)", () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(6);
+      expect(tools).toHaveLength(7);
       const health = await client.callTool({ name: "localization_health", arguments: {} });
       expect(health.structuredContent).toMatchObject({ transport: "stdio", readiness: "ready", mutations: { localizationApi: "disabled" } });
+      // Runtime build identity of the COMPILED server (runtime mismatch investigation).
+      expect(health.structuredContent).toMatchObject({
+        build: { version: "0.1.1", phase: "PHASE 01.1", mode: "compiled", entryPoint: "dist/index.js", staleProcess: false, registeredToolCount: 7 },
+      });
+      const text = (health.content as Array<{ text: string }>)[0]?.text ?? "";
+      expect(text).toMatch(/^Build: [0-9a-f]{12} \(compiled\) · entry dist\/index\.js/m);
+      const resource = await client.readResource({ uri: "ui://localization-mcp/compatibility-probe" });
+      const html = (resource.contents[0] as { text: string }).text;
+      const buildId = (health.structuredContent as { build: { buildId: string } }).build.buildId;
+      expect(html).toContain(`build ${buildId}`);
     } finally {
       await client.close();
     }

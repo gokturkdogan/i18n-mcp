@@ -62,6 +62,19 @@
 | `tests/integration/stdio.test.ts` | compiled server via SDK stdio client; stdout contains only JSON-RPC lines with debug logging; stderr JSON logs; clean exit on stdin close and SIGTERM; degraded start with invalid config |
 | `tests/integration/side-effects.test.ts` | static scans (no network code, no fs write APIs, child processes only in the Git runner without shell, read-only Git allowlist, no approval-like inputs or mutation-named tools); full probe session with accepted confirmations leaves the temp repo and `.git/index` byte-identical; no blocked network attempts |
 
+### PHASE 01.1 additions (132 tests in 13 files; 138 in 14 files after the runtime build identification fix — `tests/unit/build-info.test.ts`)
+
+| File | Covers |
+|---|---|
+| `tests/unit/probe-view.test.ts` (new) | native result classification (structured / Cursor-style text-only / unexpected), session marker extraction and fail-closed cases, state validation, view reducer: readiness, fallback correlation (mismatch, other request, error), not-received vs late delivery, zero/one/Beymen+Divarese/all brands, Select All on/off/partial, selection lock while pending, duplicate run prevention, stale results, stale completions, malformed/mismatched/unsafe results, confirmation display |
+| `tests/unit/probe-sessions.test.ts` (new) | UUID v4 server IDs, malformed/unknown/expired fail closed, bounded store |
+| `tests/integration/app-lifecycle.test.ts` (new) | official `AppBridge` + `App`: structured delivery to a pre-registered handler; Cursor-style text-only delivery → fallback state fetch → action; late handler registration misses the notification; per-session isolation; app-initiated elicitation through a spec host |
+| `tests/integration/raw-protocol.test.ts` (new) | compiled server, raw JSON-RPC: serialized `_meta` for app-only tools, `outputSchema` on every tool, `structuredContent` + non-JSON text summary on every tool, structured errors, stdout purity |
+| `tests/integration/elicitation.test.ts` (extended) | accept+false → `accepted_unconfirmed`, wrong field type, late response after timeout, concurrent request correlation, tool-call cancellation → `aborted`, client disconnect → `aborted` |
+| `tests/integration/workspace.test.ts` (extended) | env-only resolution, placeholder does not block a valid argument, other placeholder forms, non-placeholder invalid env fails closed, env vs roots conflict, three agreeing sources |
+
+Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 → 7 (`server`, `stdio`); app action now requires `probeSessionId` (`server`, `elicitation`, `side-effects`; a missing-session case was added); the HTML test now asserts that **no** state is embedded (previously asserted `Keşfet` was embedded); the placeholder test now expects `unavailable` + `not-specified` instead of `invalid` (FIX-004); health phase label `PHASE 01.1`.
+
 Observed during PHASE 01: a plain `git status` (without `--no-optional-locks`) run by a test helper rewrote `.git/index` (mtime changed). This confirms the need for `--no-optional-locks` in every Git call (GIT_SCOPE_POLICY §3) and the test helper was corrected.
 
 ## 4. Fixtures

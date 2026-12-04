@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { loadConfig } from "./config/load-config.js";
 import { createLogger, redirectConsoleToLogger } from "./logging/logger.js";
 import { createLocalizationServer } from "./server/create-server.js";
+import { STARTUP_BUILD } from "./build-info.js";
 import { CURRENT_PHASE, SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 /**
@@ -78,7 +79,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 try {
   await server.connect(transport);
-  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, phase: CURRENT_PHASE, transport: "stdio", installDir });
+  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId, pid: process.pid, transport: "stdio", installDir });
 } catch (error) {
   logger.error("failed to start stdio transport", { error });
   exit(1);

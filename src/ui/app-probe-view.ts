@@ -1,81 +1,72 @@
 /**
- * Browser-side script of the PHASE 01 MCP Apps compatibility probe.
+ * Browser-side script of the MCP Apps compatibility probe (PHASE 01.1).
  *
- * Plain JavaScript embedded as a string (no UI framework, no bundler — the
- * final PHASE 07 review UI is a separate decision). It runs inside the host's
- * sandboxed iframe, after the inlined ext-apps bundle has defined
- * `__LocalizationMcpApp` and the page has defined `__PROBE_FIXTURE` and the
- * pure functions from probe-logic.ts.
+ * Plain JavaScript embedded as a string (no UI framework, no bundler). It runs
+ * inside the host's sandboxed iframe after the inlined ext-apps bundle has
+ * defined `__LocalizationMcpApp` and the page has defined the pure functions
+ * from probe-logic.ts. All state transitions go through `reduceProbeView`,
+ * which is unit-tested; this script only wires events and renders.
  *
- * It calls exactly one server tool, `localization_probe_app_action`, which is
- * diagnostic and harmless by construction. It performs no network requests.
+ * Server calls (both harmless, app-only):
+ *   localization_probe_app_state  — read-only state fetch for THIS probe session (fallback)
+ *   localization_probe_app_action — diagnostic echo, optional confirmation dialog
+ * No network requests are made by the page.
  */
 export const VIEW_SCRIPT = String.raw`
 (() => {
   "use strict";
   const AppClass = __LocalizationMcpApp;
-  const F = __PROBE_FIXTURE;
-  const allIds = F.brands.map((b) => b.id);
-  const OBSERVED = ["accepted", "declined", "cancelled"];
-  const state = {
-    selected: [],
-    running: false,
-    checks: {
-      script: "pass",
-      connect: "pending",
-      toolResult: "pending",
-      checkbox: "pending",
-      serverCall: "pending",
-      confirmation: "not requested",
-    },
-  };
-  const CHECK_LABELS = {
-    script: "MCP App rendered (view script is running)",
-    connect: "Connected to host (ui/initialize handshake)",
-    toolResult: "Initial tool result delivered to the view by the host",
-    checkbox: "Checkbox interaction updated view state",
-    serverCall: "App → server diagnostic tool call returned a structured result",
-    confirmation: "Host confirmation dialog outcome (optional)",
-  };
+  const NATIVE_RESULT_WAIT_MS = 8000;
+  const OBSERVED = ["accepted", "accepted_unconfirmed", "declined", "cancelled"];
+  let state = initialViewState();
+  let fallbackRequested = false;
   const byId = (id) => document.getElementById(id);
 
-  function checkClass(value) {
-    if (value === "pass" || OBSERVED.includes(value)) return "pass";
-    if (value === "fail" || value === "timed_out" || value === "invalid" || value === "unsupported") return "fail";
+  const CHECKS = [
+    ["connect", "Connected to host (ui/initialize handshake)"],
+    ["native", "Native initial tool result (structured = spec path)"],
+    ["fallback", "Fallback state fetch for this probe session"],
+    ["correlation", "Probe session correlation"],
+    ["readiness", "Application readiness (server state loaded)"],
+    ["checkbox", "Checkbox interaction updated view state"],
+    ["serverCall", "App → server diagnostic call returned a valid structured result"],
+    ["confirmation", "Host confirmation dialog outcome (optional)"],
+  ];
+
+  function badgeClass(name, value) {
+    if (["pass", "structured", "ready"].includes(value) || OBSERVED.includes(value)) return "pass";
+    if (name === "fallback" && value === "not-needed") return "pass";
+    if (["fail", "not-ready", "unexpected", "timed_out", "invalid", "unsupported", "aborted", "unknown"].includes(value)) return "fail";
     return "pending";
   }
 
-  function setCheck(name, value) {
-    state.checks[name] = value;
-  }
-
-  function renderChecks() {
+  function render() {
+    const s = state;
+    byId("status").textContent = s.message + (s.stateSource !== "none" ? " · state source: " + s.stateSource : "");
+    byId("state-build").textContent = "Server state build: " + (s.stateBuild || (s.brands ? "not reported" : "not loaded"));
     const list = byId("checks");
     list.textContent = "";
-    for (const [name, label] of Object.entries(CHECK_LABELS)) {
-      const value = state.checks[name];
+    const rendered = document.createElement("li");
+    rendered.innerHTML = '<span class="pass">[PASS] </span>MCP App rendered (view script is running)';
+    list.append(rendered);
+    for (const [name, label] of CHECKS) {
+      const value = s.checks[name];
       const item = document.createElement("li");
       const badge = document.createElement("span");
-      badge.className = checkClass(value);
+      badge.className = badgeClass(name, value);
       badge.textContent = "[" + String(value).toUpperCase() + "] ";
       item.append(badge, document.createTextNode(label));
       list.append(item);
     }
-  }
 
-  function renderBrands() {
     const container = byId("brands");
-    if (container.childElementCount === 0) {
-      for (const brand of F.brands) {
+    if (s.brands && container.childElementCount === 0) {
+      for (const brand of s.brands) {
         const label = document.createElement("label");
         const box = document.createElement("input");
         box.type = "checkbox";
         box.dataset.brandId = brand.id;
-        box.addEventListener("change", () => {
-          state.selected = toggleBrand(state.selected, brand.id, allIds);
-          setCheck("checkbox", "pass");
-          render();
-        });
+        box.addEventListener("change", () => dispatch({ type: "toggle", id: brand.id }));
         const text = document.createElement("span");
         text.textContent = brand.displayName + " (tenantId " + brand.tenantId + " / storeId " + brand.storeId + ")";
         label.append(box, text);
@@ -83,106 +74,99 @@ export const VIEW_SCRIPT = String.raw`
       }
     }
     for (const box of container.querySelectorAll("input[type=checkbox]")) {
-      box.checked = state.selected.includes(box.dataset.brandId);
+      box.checked = s.selected.includes(box.dataset.brandId);
+      box.disabled = s.running;
     }
+    const total = s.brands ? s.brands.length : 0;
+    const sas = selectAllState(s.selected.length, total);
     const selectAll = byId("select-all");
-    const sas = selectAllState(state.selected.length, allIds.length);
-    selectAll.checked = sas === "all";
+    selectAll.disabled = !s.brands || s.running;
+    selectAll.checked = total > 0 && sas === "all";
     selectAll.indeterminate = sas === "partial";
-    selectAll.setAttribute("aria-checked", sas === "partial" ? "mixed" : String(sas === "all"));
-    const pairs = F.brands
-      .filter((b) => state.selected.includes(b.id))
-      .map((b) => b.id + "=" + b.tenantId + "/" + b.storeId);
-    const n = state.selected.length;
-    byId("brand-summary").textContent =
-      "Select All: " + sas + " · selected brands: " + n + " · keys: 1 · records: " + n +
-      " · language values: " + n * 2 + (pairs.length ? " · tenant/store: " + pairs.join(", ") : "");
+    selectAll.setAttribute("aria-checked", sas === "partial" ? "mixed" : String(total > 0 && sas === "all"));
+    const pairs = (s.brands || []).filter((b) => s.selected.includes(b.id)).map((b) => b.id + "=" + b.tenantId + "/" + b.storeId);
+    const n = s.selected.length;
+    byId("brand-summary").textContent = s.brands
+      ? "Select All: " + sas + " · selected brands: " + n + " · keys: 1 · records: " + n + " · language values: " + n * 2 + (pairs.length ? " · tenant/store: " + pairs.join(", ") : "")
+      : "Brands appear once server state is loaded.";
+
+    if (s.translation) {
+      byId("t-key").textContent = s.translation.key;
+      byId("t-tr").textContent = s.translation.tr;
+      byId("t-en").textContent = s.translation.en;
+    }
+    const payload = s.brands && s.translation ? buildSyntheticPayload(s.brands, s.selected, s.translation) : [];
+    byId("payload").textContent = payload.length ? JSON.stringify(payload, null, 2) : "Select at least one brand to generate the synthetic request body.";
+
+    byId("run").disabled = !canRun(s);
+    byId("request-confirmation").disabled = s.running;
+    byId("run-hint").textContent = s.running
+      ? "Running… (selection locked)"
+      : s.checks.readiness !== "ready"
+        ? "Not ready: server state not loaded."
+        : n === 0
+          ? "Select at least one brand."
+          : "";
+    if (s.lastResult) {
+      byId("result").textContent = s.lastResult.text;
+      byId("result-note").textContent =
+        (s.lastResult.ok ? "Valid result" : "Invalid or failed result") +
+        " for selection [" + s.lastResult.selection.join(", ") + "]" +
+        (s.resultStale ? " — STALE: selection changed since this run." : "");
+    }
   }
 
-  function render() {
-    renderChecks();
-    renderBrands();
-    const payload = buildSyntheticPayload(F.brands, state.selected, F.translation);
-    byId("payload").textContent = payload.length
-      ? JSON.stringify(payload, null, 2)
-      : "Select at least one brand to generate the synthetic request body.";
-    const connected = state.checks.connect === "pass";
-    byId("run").disabled = state.running || !connected || state.selected.length === 0;
-    byId("run-hint").textContent = !connected
-      ? "Waiting for host connection…"
-      : state.selected.length === 0
-        ? "Select at least one brand."
-        : state.running
-          ? "Running…"
-          : "";
+  function dispatch(event) {
+    state = reduceProbeView(state, event);
+    render();
+    maybeFetchFallback();
   }
+
+  function maybeFetchFallback() {
+    if (fallbackRequested || state.brands || state.checks.fallback !== "pending" || !state.probeSessionId) return;
+    fallbackRequested = true;
+    const requestedSessionId = state.probeSessionId;
+    dispatch({ type: "fallback-started" });
+    app
+      .callServerTool({ name: "localization_probe_app_state", arguments: { probeSessionId: requestedSessionId } })
+      .then((r) => dispatch({ type: "fallback-result", requestedSessionId, isError: !!(r && r.isError), structured: r && r.structuredContent }))
+      .catch((error) => dispatch({ type: "fallback-failed", error: error && error.message ? error.message : String(error) }));
+  }
+
+  byId("select-all").addEventListener("change", () => dispatch({ type: "toggle-all" }));
+
+  byId("run").addEventListener("click", () => {
+    if (!canRun(state)) return;
+    const requestConfirmation = byId("request-confirmation").checked;
+    dispatch({ type: "run-started", requestConfirmation });
+    const seq = state.runSeq;
+    app
+      .callServerTool({
+        name: "localization_probe_app_action",
+        arguments: { probeSessionId: state.probeSessionId, selectedBrandIds: state.runSelection, requestConfirmation },
+      })
+      .then((r) => dispatch({ type: "run-finished", seq, isError: !!(r && r.isError), structured: r && r.structuredContent }))
+      .catch((error) => dispatch({ type: "run-failed", seq, error: error && error.message ? error.message : String(error) }));
+  });
 
   function applyTheme(context) {
     const theme = context && context.theme;
     if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   }
 
-  byId("select-all").addEventListener("change", () => {
-    state.selected = toggleAll(state.selected, allIds);
-    setCheck("checkbox", "pass");
-    render();
-  });
-
   const app = new AppClass({ name: "localization-mcp-compatibility-probe", version: "0.1.0" }, {});
-
-  app.ontoolresult = (params) => {
-    const sc = params && params.structuredContent;
-    setCheck("toolResult", sc && sc.kind === "localization-mcp/app-probe" ? "pass" : "fail");
-    render();
-  };
+  // Handlers are registered BEFORE connect(), so a tool result sent right after initialization cannot be missed.
+  app.ontoolresult = (params) => dispatch({ type: "native-result", params });
   app.onhostcontextchanged = (params) => applyTheme(params);
-
-  byId("run").addEventListener("click", async () => {
-    const requestConfirmation = byId("request-confirmation").checked;
-    state.running = true;
-    if (requestConfirmation) setCheck("confirmation", "waiting");
-    byId("result").textContent =
-      "Calling localization_probe_app_action…" +
-      (requestConfirmation ? " Watch for the host's confirmation dialog." : "");
-    render();
-    try {
-      const result = await app.callServerTool({
-        name: "localization_probe_app_action",
-        arguments: { selectedBrandIds: state.selected, requestConfirmation },
-      });
-      const sc = result && result.structuredContent;
-      if (result && result.isError) {
-        setCheck("serverCall", "fail");
-        byId("result").textContent = "Server returned an error:\n" + JSON.stringify(sc || result.content, null, 2);
-      } else if (sc && sc.kind === "localization-mcp/app-probe-action") {
-        setCheck("serverCall", "pass");
-        if (requestConfirmation) setCheck("confirmation", (sc.confirmation && sc.confirmation.outcome) || "unknown");
-        byId("result").textContent = JSON.stringify(sc, null, 2);
-      } else {
-        setCheck("serverCall", "fail");
-        byId("result").textContent = "Unexpected result shape:\n" + JSON.stringify(result, null, 2);
-      }
-    } catch (error) {
-      setCheck("serverCall", "fail");
-      byId("result").textContent = "Call failed: " + (error && error.message ? error.message : String(error));
-    } finally {
-      state.running = false;
-      render();
-    }
-  });
 
   render();
   app
     .connect()
     .then(() => {
-      setCheck("connect", "pass");
+      dispatch({ type: "connected" });
       applyTheme(app.getHostContext());
-      render();
+      setTimeout(() => dispatch({ type: "native-timeout" }), NATIVE_RESULT_WAIT_MS);
     })
-    .catch((error) => {
-      setCheck("connect", "fail");
-      byId("result").textContent = "Host connection failed: " + (error && error.message ? error.message : String(error));
-      render();
-    });
+    .catch((error) => dispatch({ type: "connect-failed", error: error && error.message ? error.message : String(error) }));
 })();
 `;

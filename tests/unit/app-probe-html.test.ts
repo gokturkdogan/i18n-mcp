@@ -19,7 +19,15 @@ describe("MCP Apps probe HTML (ADR-024)", () => {
     expect(html).toContain("DIAGNOSTIC ONLY — NO API REQUESTS WILL BE SENT.");
     expect(html).toContain("Run Compatibility Test");
     expect(html).toContain('id="select-all"');
-    expect(html).toContain("Keşfet");
+    expect(html).toMatch(/Page served by: Localization MCP 0\.1\.1 · PHASE 01\.1 · build [0-9a-f]{12}/);
+  });
+
+  it("embeds no brand or translation data: the view must obtain server state (FIX-001)", () => {
+    // Changed in PHASE 01.1: previously asserted that "Keşfet" was embedded. Embedded data could
+    // hide a broken initialization path, so the page now carries no state at all.
+    expect(html).not.toContain("Keşfet");
+    expect(html).not.toContain("beymen-club");
+    expect(html).not.toContain("diagnosticOnlySyntheticKeyNeverSubmit");
   });
 
   it("loads no external scripts, styles or frames", () => {

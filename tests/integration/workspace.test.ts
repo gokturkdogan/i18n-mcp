@@ -114,10 +114,58 @@ describe("workspace probe (OD-004, diagnostic level)", () => {
     expect(report.resolution).toMatchObject({ status: "ambiguous", code: "WORKSPACE_AMBIGUOUS" });
   });
 
-  it("detects an uninterpolated ${workspaceFolder} placeholder", async () => {
+  it("treats an uninterpolated ${workspaceFolder} placeholder as unavailable, never as a path (FIX-004)", async () => {
+    // Changed in PHASE 01.1: previously the placeholder made the whole resolution "invalid", which also
+    // blocked an otherwise valid explicit path. A placeholder identifies no repository, so it is now
+    // reported as an unavailable source with an actionable note; it is never resolved against any directory.
     const report = await probeWorkspace(undefined, ctx({ envValue: "${workspaceFolder}" }));
     expect(report.environment.uninterpolatedPlaceholder).toBe(true);
-    expect(report.resolution.status).toBe("invalid");
+    expect(report.candidates[0]).toMatchObject({ source: "environment", status: "unavailable" });
+    expect(report.candidates[0]?.canonicalPath).toBeUndefined();
+    expect(report.resolution).toMatchObject({ status: "not-specified", code: "WORKSPACE_NOT_SPECIFIED" });
+    expect(report.notes.join(" ")).toMatch(/uninterpolated/);
+    expect(report.authorization).toBe("none");
+  });
+
+  it("resolves from a valid (interpolated) environment path alone (FIX-004)", async () => {
+    const r = repo();
+    const report = await probeWorkspace(undefined, ctx({ envValue: r.root }));
+    expect(report.resolution).toMatchObject({ status: "resolved", repositoryRoot: r.root, sources: ["environment"] });
+  });
+
+  it("an uninterpolated placeholder does not block a valid explicit path (FIX-004)", async () => {
+    const r = repo();
+    const report = await probeWorkspace(r.root, ctx({ envValue: "${workspaceFolder}" }));
+    expect(report.resolution).toMatchObject({ status: "resolved", repositoryRoot: r.root, sources: ["argument"] });
+    expect(report.candidates.find((c) => c.source === "environment")?.status).toBe("unavailable");
+  });
+
+  it("other placeholder forms are also never resolved", async () => {
+    for (const envValue of ["${workspaceFolder}/sub", "${env:HOME}", "prefix-${userHome}"]) {
+      const report = await probeWorkspace(undefined, ctx({ envValue }));
+      expect(report.candidates[0]?.status, envValue).toBe("unavailable");
+      expect(report.resolution.status).toBe("not-specified");
+    }
+  });
+
+  it("a non-placeholder invalid environment value still fails closed", async () => {
+    const r = repo();
+    const report = await probeWorkspace(r.root, ctx({ envValue: "relative/path" }));
+    expect(report.resolution).toMatchObject({ status: "invalid" });
+  });
+
+  it("environment and roots identifying different repositories are rejected as ambiguous", async () => {
+    const a = repo("a");
+    const b = repo("b");
+    const report = await probeWorkspace(undefined, ctx({ envValue: a.root, roots: { status: "ok", uris: [pathToFileURL(b.root).href] } }));
+    expect(report.resolution).toMatchObject({ status: "ambiguous", code: "WORKSPACE_AMBIGUOUS" });
+  });
+
+  it("argument, environment and roots agreeing on one repository resolve with all sources", async () => {
+    const r = repo();
+    const report = await probeWorkspace(join(r.root, "src"), ctx({ envValue: r.root, roots: { status: "ok", uris: [pathToFileURL(r.root).href] } }));
+    expect(report.resolution).toMatchObject({ status: "resolved", repositoryRoot: r.root });
+    expect(report.resolution.sources?.sort()).toEqual(["argument", "environment", "roots"]);
   });
 
   it("resolves from a single MCP root and rejects multi-root ambiguity", async () => {

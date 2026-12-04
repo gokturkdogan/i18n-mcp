@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { currentBuildStatus } from "../build-info.js";
 import { CURRENT_PHASE, MUTATION_STATUS, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
+import { TOOL_INFO } from "./tool-info.js";
 import { guarded, textAndStructured, type ToolContext } from "./context.js";
 
 export const HEALTH_TOOL = "localization_health";
@@ -24,6 +26,19 @@ const HealthOutput = z.object({
     reason: z.string(),
   }),
   apiConnectivity: z.object({ status: z.literal("not-checked"), reason: z.string() }),
+  build: z.object({
+    version: z.string(),
+    phase: z.string(),
+    buildId: z.string(),
+    onDiskBuildId: z.string(),
+    staleProcess: z.boolean(),
+    mode: z.enum(["compiled", "source"]),
+    entryPoint: z.string(),
+    installDirName: z.string(),
+    startedAt: z.string(),
+    pid: z.int(),
+    registeredToolCount: z.int(),
+  }),
 });
 
 export function registerHealthTool(ctx: ToolContext): void {
@@ -39,6 +54,7 @@ export function registerHealthTool(ctx: ToolContext): void {
     () =>
       guarded(ctx, HEALTH_TOOL, () => {
         const cfg = ctx.loadedConfig;
+        const build = currentBuildStatus();
         const structured: z.infer<typeof HealthOutput> = {
           server: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
           transport: "stdio",
@@ -51,15 +67,20 @@ export function registerHealthTool(ctx: ToolContext): void {
           mutations: { ...MUTATION_STATUS },
           apiConnectivity: {
             status: "not-checked",
-            reason: "PHASE 01 contains no API client and makes no network requests. Live writes are blocked by BLK-001…BLK-006.",
+            reason: "The diagnostic foundation contains no API client and makes no network requests. Live writes are blocked by BLK-001…BLK-006.",
           },
+          build: { version: SERVER_VERSION, phase: CURRENT_PHASE, ...build, registeredToolCount: TOOL_INFO.length },
         };
         const text = [
           `${SERVER_TITLE} ${SERVER_VERSION} (${CURRENT_PHASE}) — ${structured.readiness}`,
+          `Build: ${build.buildId} (${build.mode}) · entry ${build.entryPoint} in ${build.installDirName} · pid ${build.pid} started ${build.startedAt} · ${TOOL_INFO.length} tools registered`,
+          ...(build.staleProcess
+            ? [`WARNING: STALE PROCESS — the build on disk (${build.onDiskBuildId}) differs from the code this process loaded (${build.buildId}). Restart the MCP server.`]
+            : []),
           `Transport: stdio · Node ${process.version} · ${process.platform}/${process.arch}`,
           `Configuration: ${structured.configuration.status}${cfg.ok ? "" : ` — ${cfg.error.message}`}`,
           "Mutations: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED",
-          "API connectivity: not checked (no requests are made in PHASE 01)",
+          "API connectivity: not checked (the diagnostic foundation makes no requests)",
         ].join("\n");
         return Promise.resolve(textAndStructured(text, structured));
       }),

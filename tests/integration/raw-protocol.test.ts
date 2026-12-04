@@ -1,0 +1,138 @@
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PROJECT_ROOT } from "../helpers/harness.js";
+import { createTempRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
+
+/**
+ * FIX-002 / FIX-003: inspect the ACTUAL JSON-RPC bytes the compiled server
+ * writes to stdout (not TypeScript objects before serialization).
+ */
+
+const ENTRY = resolve(PROJECT_ROOT, "dist/index.js");
+
+type Json = Record<string, unknown>;
+
+function startServer() {
+  const home = makeTempDir("lmcp-raw-home-");
+  const child = spawn(process.execPath, [ENTRY], {
+    env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: resolve(home, ".config"), APPDATA: resolve(home, "AppData") },
+    cwd: home,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const waiters = new Map<number, (m: Json) => void>();
+  const rawLines: string[] = [];
+  let buffer = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    buffer += chunk;
+    let i: number;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, i);
+      buffer = buffer.slice(i + 1);
+      rawLines.push(line);
+      const msg = JSON.parse(line) as Json;
+      if (typeof msg.id === "number") waiters.get(msg.id)?.(msg);
+    }
+  });
+  let nextId = 1;
+  const request = (method: string, params: Json = {}): Promise<Json> => {
+    const id = nextId++;
+    const p = new Promise<Json>((r) => waiters.set(id, r));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    return p;
+  };
+  return { child, request, rawLines };
+}
+
+let server: ReturnType<typeof startServer>;
+let repo: TempRepo;
+let tools: Json[];
+
+beforeAll(async () => {
+  repo = createTempRepo();
+  server = startServer();
+  await server.request("initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+    clientInfo: { name: "raw", version: "0" },
+  });
+  server.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  tools = ((await server.request("tools/list")).result as { tools: Json[] }).tools;
+});
+
+afterAll(() => {
+  server.child.stdin.end();
+  repo.cleanup();
+});
+
+describe("raw tools/list serialization (FIX-002)", () => {
+  it("emits spec-conformant MCP Apps metadata for app-only tools", () => {
+    const meta = (name: string) => tools.find((t) => t.name === name)?._meta as Json | undefined;
+    for (const name of ["localization_probe_app_action", "localization_probe_app_state"]) {
+      expect(meta(name)).toEqual({
+        ui: { resourceUri: "ui://localization-mcp/compatibility-probe", visibility: ["app"] },
+        // Deprecated flat key added by the official registerAppTool helper for older hosts.
+        "ui/resourceUri": "ui://localization-mcp/compatibility-probe",
+      });
+    }
+    expect((meta("localization_probe_app")?.ui as Json).visibility).toEqual(["model", "app"]);
+    for (const name of ["localization_health", "localization_get_capabilities", "localization_probe_workspace", "localization_probe_approval"]) {
+      expect(meta(name)?.ui).toBeUndefined();
+    }
+  });
+
+  it("declares an outputSchema for every tool (FIX-003)", () => {
+    expect(tools).toHaveLength(7);
+    for (const tool of tools) expect(tool.outputSchema, String(tool.name)).toMatchObject({ type: "object" });
+  });
+});
+
+describe("raw tools/call results carry structuredContent plus concise text (FIX-003)", () => {
+  async function call(name: string, args: Json = {}) {
+    const msg = await server.request("tools/call", { name, arguments: args });
+    expect(msg.error, JSON.stringify(msg.error)).toBeUndefined();
+    return msg.result as { content: Array<{ type: string; text: string }>; structuredContent?: Json; isError?: boolean };
+  }
+
+  it.each([
+    ["localization_health", {}],
+    ["localization_get_capabilities", {}],
+    ["localization_probe_approval", {}],
+    ["localization_probe_app", {}],
+  ])("%s", async (name, args) => {
+    const r = await call(name, args);
+    expect(r.isError ?? false).toBe(false);
+    expect(typeof r.structuredContent).toBe("object");
+    expect(r.content[0]?.type).toBe("text");
+    const text = r.content.map((c) => c.text).join("\n");
+    expect(text).toMatch(/\[structuredContent sent separately: [a-zA-Z, ]+\]$/);
+    // The text is a summary, not a JSON duplicate of the structured payload.
+    expect(() => JSON.parse(text) as unknown).toThrow();
+  });
+
+  it("workspace probe on a synthetic repository", async () => {
+    const r = await call("localization_probe_workspace", { workspacePath: repo.root, useRoots: false });
+    expect(r.structuredContent).toMatchObject({ resolution: { status: "resolved", repositoryRoot: repo.root }, authorization: "none" });
+  });
+
+  it("app state and action over raw protocol, with the session marker in the text", async () => {
+    const open = await call("localization_probe_app");
+    const id = open.structuredContent?.probeSessionId as string;
+    expect(open.content[0]?.text).toContain(`[localization-mcp probe-session ${id}]`);
+    const state = await call("localization_probe_app_state", { probeSessionId: id });
+    expect(state.structuredContent).toMatchObject({ probeSessionId: id, kind: "localization-mcp/app-probe" });
+    const action = await call("localization_probe_app_action", { probeSessionId: id, selectedBrandIds: ["beymen", "divarese"] });
+    expect(action.structuredContent).toMatchObject({ probeSessionId: id, counts: { records: 2, languageValues: 4 }, apiRequestSent: false });
+  });
+
+  it("errors are structured too", async () => {
+    const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent).toMatchObject({ code: "PROBE_SESSION_NOT_FOUND", retryable: false });
+  });
+
+  it("stdout contained only JSON-RPC 2.0 messages", () => {
+    for (const line of server.rawLines) expect((JSON.parse(line) as Json).jsonrpc).toBe("2.0");
+  });
+});

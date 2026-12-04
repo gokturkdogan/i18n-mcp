@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-03 |
-| Current phase | **PHASE 01 — MCP Foundation, Cursor Connectivity & Host Capability Validation: implementation checkpoint reached; manual Cursor verification pending; awaiting owner review** |
+| Last updated | 2026-12-04 |
+| Current phase | **PHASE 01.1 — Cursor Compatibility, Security & Foundation Fixes: implementation checkpoint reached; owner Cursor retest pending; awaiting owner review** |
 | Next phase | PHASE 02 — blocked until explicit owner approval |
 
 ## 1. Phase table
@@ -11,7 +11,8 @@
 | Phase | Status | Approved by / date |
 |---|---|---|
 | 00 Requirements & Architecture | **Conditionally approved** (corrections COR-001…COR-005 applied in PHASE 01) | Owner, PHASE 01 brief, 2026-12-03 |
-| 01 MCP Foundation & Cursor Connectivity | Implementation checkpoint; manual host gates pending | — |
+| 01 MCP Foundation & Cursor Connectivity | Automated gates passed; owner Cursor tests performed (EVIDENCE-001…006) revealing issues addressed in 01.1 | Owner, PHASE 01.1 brief, 2026-12-04 (automated gates accepted) |
+| 01.1 Cursor Compatibility, Security & Foundation Fixes | Implementation checkpoint; owner retest pending | — |
 | 02 Git Scope Isolation Engine | Not started | — |
 | 03 Repository Intelligence & Existing Key Index | Not started | — |
 | 04 Framework-Aware Static Text Extraction | Not started | — |
@@ -111,3 +112,47 @@ Procedure: `MANUAL_SMOKE_TEST.md`. Results go to `CURSOR_COMPATIBILITY.md` §5.
 2. Approve ADR-019…ADR-025 (SDK, module format, TypeScript pin, configuration, workspace direction, probe construction, evidence vocabulary).
 3. Answer OD-002 (team Cursor versions/OS) and note OD-026…OD-028.
 4. Review the files added in PHASE 01 and commit them if satisfied (no commit was made).
+
+## 4. PHASE 01.1 record
+
+### 4.1 Inputs
+Owner-reported Cursor evidence EVIDENCE-001…006 (Cursor 3.31.11, macOS arm64, PHASE 01 build), recorded in `CURSOR_COMPATIBILITY.md` §4. Baseline re-verified before changes: owner commit `c5f7931`, clean tree, `pnpm check` exit 0, 80/80 tests.
+
+### 4.2 Results per FIX
+
+| FIX | Status | Evidence |
+|---|---|---|
+| FIX-001 initial result delivery | FIXED — MANUAL VERIFICATION PENDING (native structured delivery itself: probable HOST LIMITATION) | Static S-5; PHASE 01 view logic analysis; ADR-028; `app-lifecycle.test.ts`, `probe-view.test.ts` |
+| FIX-002 app-only visibility | CONFIRMED HOST LIMITATION (root cause in host unresolved; our metadata spec-correct) | EVIDENCE-005; static S-7; `raw-protocol.test.ts` |
+| FIX-003 structured output | FIXED AND AUTOMATED VERIFIED at protocol level; agent text-only delivery is host behavior | ADR-029; `raw-protocol.test.ts` |
+| FIX-004 workspace discovery | FIXED — MANUAL VERIFICATION PENDING | ADR-030; `workspace.test.ts` (26) |
+| FIX-005 preserve elicitation accept | NO CHANGE REQUIRED (accept path unchanged; regression-tested) | `elicitation.test.ts` |
+| FIX-006 negative/timeout paths | FIXED AND AUTOMATED VERIFIED; Cursor decline/cancel pending | ADR-031; `elicitation.test.ts` (14) |
+| FIX-007 app-initiated confirmation | PARTIALLY RESOLVED (works with a spec host in automation; Cursor untested; static risk S-8; fallback designed) | `app-lifecycle.test.ts`; ARCHITECTURE §6.6; OD-031 |
+| FIX-008 diagnostic state consistency | FIXED — MANUAL VERIFICATION PENDING | `probe-view.test.ts` (21) |
+| FIX-009 regression tests / capability reporting | FIXED AND AUTOMATED VERIFIED | 132 tests; capability evidence unchanged in vocabulary, extended with state-fetch evidence |
+| FIX-010 documentation | Done | This file, `CURSOR_COMPATIBILITY.md`, `MANUAL_SMOKE_TEST.md`, DECISION_LOG, OPEN_DECISIONS, SECURITY_POLICY, ARCHITECTURE, MCP_TOOL_CONTRACTS, TEST_STRATEGY |
+
+### 4.3 Quality gates (actual runs, 2026-12-04)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors |
+| `pnpm test` | 0 | 13 files, **132 passed**, 0 failed, 0 skipped |
+| `pnpm build` | 0 | — |
+| `pnpm check` | 0 | all of the above in sequence |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+| Compiled probe page | — | parses with `node --check`; embeds no brand/translation data |
+
+Per file: app-lifecycle 5, elicitation 14, raw-protocol 10, server 10, side-effects 6, stdio 4, workspace 26, app-probe-html 6, config 16, logger 4, probe-logic 7, probe-sessions 3, probe-view 21.
+
+### 4.4 Manual host gates (PHASE 01.1 build)
+
+All pending: reconnection, workspace resolution, native result or fallback, checkbox interaction, App→server call, result display, app-initiated elicitation, decline, cancel/dismiss, app-only visibility observation, structured output host behavior. Procedure: `MANUAL_SMOKE_TEST.md`.
+
+### 4.4a Runtime build mismatch investigation (2026-12-04)
+Root cause: stale Cursor-launched processes started 09:11:33, before the 01.1 rebuild (CURSOR_COMPATIBILITY §5a). Fix: runtime build identification (ADR-032), version 0.1.1. Gates: `pnpm typecheck`, `lint`, `test`, `build`, `check` all exit 0; **138 passed** in 14 files (132 previous + 6 new: `build-info.test.ts` 5, health identity 1; existing tests updated only for version 0.1.1 and added assertions). Fresh compiled server: buildId `c479a04908de`, 7 tools, no stale warning. Owner retest of the 01.1 build in Cursor: still pending (requires a full Cursor restart first).
+
+### 4.5 Owner decisions requested
+OD-030 (accept visibility limitation) before PHASE 02; OD-029 and OD-031 before PHASE 07; approval of ADR-028…ADR-031.

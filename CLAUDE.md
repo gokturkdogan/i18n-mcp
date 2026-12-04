@@ -30,7 +30,11 @@ Permanent rules for anyone (human or AI) developing this repository. The authori
 - MCP SDK: `@modelcontextprotocol/server` v2 + `@modelcontextprotocol/ext-apps` (ADR-019). Do not add the v1 `@modelcontextprotocol/sdk`.
 - Capability evidence: the server may report `advertised`/`observed`, never `verified`; Cursor verification is recorded by a human in `docs/CURSOR_COMPATIBILITY.md`.
 - Probe results (elicitation, app actions) are never authorization and must never be wired to a mutation.
+- Tool visibility (`_meta.ui.visibility`) is never a security boundary: Cursor 3.31.11 exposed an app-only tool to the agent. Every future mutation tool enforces state, plan integrity, scope and human confirmation server-side, whoever calls it.
+- Session IDs are correlation handles only: server-generated, explicitly passed, no "latest session" fallback, fail closed when unknown or expired.
+- Views never embed state that should come from the server; report which delivery mechanism actually worked.
 - Never edit `~/.cursor/mcp.json` or any Cursor configuration automatically.
+- A rebuild does not update running server processes. Before any Cursor test, the owner fully restarts Cursor and confirms `localization_health` reports the expected `build.buildId` and no `staleProcess` warning (ADR-032).
 - stdout is reserved for the MCP protocol. No `console.log` in server code; log to stderr.
 - Child processes: `execFile` with argument arrays only, `shell: false`, only allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` §3 and the side-effect test.
 - All filesystem access to target repositories goes through the path guard; writes only through the replacement engine.
