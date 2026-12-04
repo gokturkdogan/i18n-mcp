@@ -230,6 +230,20 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REC-005 | Never create new arbitrary keys to hide an incomplete operation. | [OWNER] | ARCHITECTURE §4.10 |
 | REQ-REC-006 | Recovery data is stored locally with restrictive permissions and without credentials. | [OWNER] | SECURITY_POLICY §4.7 |
 
+### 5.12a Payload export, tags and endpoint (REQ-PAY) — owner requirements, PHASE 03.1 brief
+
+| ID | Requirement | Label | Detail |
+|---|---|---|---|
+| REQ-PAY-001 | The user can enter one or several localization tags (whitespace/comma separated input, Enter or Add, removable chips); default `["atlas"]` can be removed; `tag` is always an array of strings and the complete selected array is applied to every record. | [OWNER] | API_CONTRACT §3.2 |
+| REQ-PAY-002 | The payload is exactly the JSON array `[{ key, storeId, tenantId, lastModifiedId, tag[], values[{value, languageCode}] }]`, one record per logical entry × selected brand, with `tr` (original) and `en` values. | [OWNER] | API_CONTRACT §2 |
+| REQ-PAY-003 | One reusable, deterministic, side-effect-free payload builder; later phases (PHASE 06) reuse it. | [OWNER] | API_CONTRACT §4 |
+| REQ-PAY-004 | Manual Export Mode is first-class: exact JSON preview and copy of the array itself, with counts and tags, without API connectivity, endpoint, authentication or source replacement. Exporting authorizes nothing. | [OWNER] | API_CONTRACT §4.1 |
+| REQ-PAY-005 | The API URL is editable (below the JSON preview), defaults to the exact owner-provided test URL, can be reset, and may be empty/unused in Manual Export Mode. | [OWNER] | API_CONTRACT §6 |
+| REQ-PAY-006 | Endpoint syntax validity, local allowlisting and approval for live execution are separate; the agent, repository content and tool input cannot extend the allowlist. | [OWNER] | API_CONTRACT §6 |
+| REQ-PAY-007 | Any change to an execution-relevant value (scope, profile, entries, keys/values, brands, tags, payload identity, endpoint, workflow mode, patch) invalidates a future approval — including an endpoint change with an identical body. | [OWNER] | ARCHITECTURE §5.3 |
+| REQ-PAY-008 | Two explicit workflows: Manual Export and Direct API Submission; the developer is never forced to submit through the MCP; no force-replace or bypass based on unverified claims of manual submission. | [OWNER] | ARCHITECTURE §6.8 |
+| REQ-PAY-009 | After a future completed operation, the exact generated/submitted payload remains retrievable (retention and privacy policy: PHASE 09, OD-042). | [OWNER] / [FUTURE] | — |
+
 ### 5.13 Security (REQ-SEC)
 
 | ID | Requirement | Label | Detail |
@@ -287,4 +301,8 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-029 | The checker reports CONFLICT, INVALID_RULE, UNCERTAIN, NOT_FOUND_IN_REPOSITORY_INDEX, INDEX_STALE and INDEX_UNAVAILABLE as specified, with bounded provenance and `remoteApi: NOT_CHECKED`. | REQ-KEY-014 |
 | AC-030 | A key defined outside a narrowed scope's files remains a conflict. | REQ-KEY-015 |
 | AC-031 | A rule edit, new key, removed resource, manifest change or new relevant file makes the profile stale; it stays stale after a revert; a refresh creates a new profile ID. | REQ-KEY-016 |
+| AC-033 | Tags `atlas cop_locales` yield `"tag": ["atlas", "cop_locales"]` on every record; a joined string is rejected; duplicates are removed; control characters are rejected; no brand is preselected. | REQ-PAY-001, REQ-UI-002 |
+| AC-034 | For one key and Beymen + Network the builder produces exactly the owner's example; K × B records and K × B × 2 values for any selection; Beymen and Divarese stay distinct; output is deterministic and inputs are not mutated. | REQ-PAY-002, REQ-PAY-003, REQ-BRAND-002 |
+| AC-035 | The exported text parses to the payload array with no additional metadata and is produced without any network activity. | REQ-PAY-004 |
+| AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

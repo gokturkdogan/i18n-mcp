@@ -15,6 +15,7 @@
 | 01.1 | Cursor Compatibility, Security & Foundation Fixes (owner-authorized correction phase) | Evidence-based fixes for initial result delivery, structured output, workspace placeholders, elicitation outcomes; host limitations documented | Owner Cursor evidence (EVIDENCE-001…006) |
 | 02 | Git Scope Isolation Engine | Git runner, workspace resolver, path guard, scope engine, scope snapshot | — |
 | 03 | Repository Intelligence & Existing Key Index | Rule discovery, Localization Profile, key index | OD-013 |
+| 03.1 | Dynamic Tags, Payload Export & Configurable API Endpoint (owner-authorized) | Dynamic tag model, single brand registry, pure payload builder, manual JSON export foundation, endpoint model, plan identity, synthetic MCP Apps demo, workflow documentation | OD-006, OD-040…043 |
 | 04 | Framework-Aware Static Text Extraction | Adapter interface, first adapter, text-level eligibility | OD-012, OD-013, OD-014, OD-017 |
 | 05 | Translation & Unique Key Generation | Translation task, validation, uniqueness engine, reservations | OD-015, OD-023 |
 | 06 | Brand Registry & Localization API Integration | Registry, payload builder, mock API, gated live client | OD-005, OD-006, OD-009, OD-011; live: BLK-001…006 |
@@ -45,7 +46,12 @@
 
 ### PHASE 03 — Repository Intelligence & Existing Key Index
 - Exit: profile and index produced for fixture repos and at least one owner-provided real repository (read-only run, results reviewed by owner); completeness reported honestly; prompt-injection fixtures have no effect.
-- **Status (2026-12-04):** implementation checkpoint reached — 4 read-only tools (`REPOSITORY_INTELLIGENCE.md`); synthetic fixtures pass; owner Cursor smoke test and the optional owner-run real-repository discovery are pending.
+- **Status (2026-12-04):** **approved by the owner** (PHASE 03.1 brief) with owner-reported successful manual tests; the optional real-repository discovery has not been reported.
+
+### PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint
+- Scope: REQ-PAY-001…008 foundations only — tag model, `src/brands/registry.ts`, pure payload builder and export text, endpoint model (syntax / compiled-in allowlist / no execution), plan identity, synthetic MCP Apps demo, workflow documentation. Not: extraction (04), translation and key generation (05), API client, endpoint authorization and remote uniqueness (06), production review and approval (07), replacement (08), reconciliation/retention (09).
+- Exit: automated gates pass; owner Cursor smoke test of the demo (`MANUAL_SMOKE_TEST.md`).
+- **Status (2026-12-04):** implementation checkpoint reached; owner Cursor smoke test pending.
 
 ### PHASE 04 — Framework-Aware Static Text Extraction
 - First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §8).
@@ -55,6 +61,7 @@
 - Exit: validation and uniqueness matrix passes; a manual Cursor run shows the agent completing a translation task end-to-end on a fixture repo (read-only).
 
 ### PHASE 06 — Brand Registry & Localization API Integration
+- Must reuse the PHASE 03.1 registry, payload builder, endpoint model and plan identity (no second implementation); adds the API client, endpoint authorization (OD-041), remote uniqueness / create-only verification and execution plan integration.
 - Exit: all 31 brand subsets tested; mock API outcomes tested; allowlist/redirect/HTTP/redaction tests pass; live client refuses construction while prerequisites are unmet. **No live request is made in this phase unless the owner separately approves a controlled test plan after BLK-001…006 are resolved.**
 
 ### PHASE 07 — Interactive Review & Human Approval

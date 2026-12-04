@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 (PHASE 03) |
+| Last updated | 2026-12-04 (PHASE 03.1) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -28,7 +28,7 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-003 | Acceptable trusted approval channel(s) | (a) MCP Apps review + host elicitation confirmation; (b) local browser review alternative (threat model ARCHITECTURE §6.4); (c) no mutation | **Direction set by owner (COR-004):** (a) preferred; visibility is not authorization; text-only review is not a substitute (COR-005). Open until Cursor evidence exists; (b) to be proposed only if (a) fails in Cursor. | PHASE 07 |
 | OD-004 | How the target repository path is supplied | argument / `LOCALIZATION_MCP_WORKSPACE` / MCP roots / `allowedRoots` | **Direction decided → ADR-023/030; reused by the PHASE 02 scope scan.** Owner observation: argument and `LOCALIZATION_MCP_WORKSPACE` agreed on the Atlas repository; `roots/list` returned an error. Native roots remain unverified; scans do not depend on them. | — |
 | OD-005 | `lastModifiedId` value and meaning | 0 / 1 / per-developer ID / API-provided | Keep configurable, provisional `1`; confirm with API team. | Live enablement |
-| OD-006 | `tag` value and meaning (`"atlas"`) | Fixed / per repository / per team | Configurable, provisional `["atlas"]`; owner to confirm meaning. | PHASE 06 |
+| OD-006 | `tag` value and meaning (`"atlas"`) | Fixed / per repository / per team | **Partially resolved (owner, PHASE 03.1):** tags are user-selected per session (one or several), default `["atlas"]`. Still open: meaning of tags and API-side rules (OD-040). | PHASE 06 |
 | OD-007 | Remote key existence / safe creation mechanism | Create-only endpoint; conditional create; lookup + accepted race risk | Ask API team for create-only or conditional create. | Live enablement (BLK-001) |
 | OD-008 | Verification method after writes | Lookup endpoint; item-level response | Lookup by `(key, tenantId, storeId)` returning values. | Live enablement (BLK-002) |
 | OD-009 | Authentication and secret storage | None / API key / bearer token; env var / OS keychain | Env var referenced by name; keychain only if required by policy. | PHASE 06 |
@@ -58,7 +58,11 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-033 | Tracked files matching ignore rules | — | **Resolved by owner:** retain exclusion (`TRACKED_BUT_IGNORED`) as an intentional localization policy — not a claim that Git ignores tracked files. | — |
 | OD-034 | Moved-and-edited files without `git mv` | — | **Resolved and approved by owner (PHASE 03 brief):** ambiguous moves never become whole-file additions; bounded similarity analysis, uncertain → `AMBIGUOUS_RENAME` (GIT_SCOPE_POLICY §6). | — |
 | OD-035 | Sparse-checkout repositories | — | **Resolved by owner:** unsupported, fail closed (`SPARSE_CHECKOUT_UNSUPPORTED`; eligible skip-worktree entries → `HIDDEN_INDEX_FLAGS`). | — |
-| OD-036 | Official Cursor rule semantics | Verify against official docs / accept host-observed semantics (ADR-041) | Official docs were unreachable (redirect to a non-Cursor domain). Owner to confirm, ideally from official docs: glob base of nested `.cursor/rules`, whether basename-only globs match at any depth, CLAUDE.md enablement, and rule precedence. Until then these yield `POTENTIAL`. | PHASE 05 |
-| OD-037 | Treatment of unbounded dynamic key usages and heuristic (unconfirmed) helper calls in future key generation | Treat as blocking uncertainty (current) / owner-approved exceptions per repository | Keep conservative (`UNCERTAIN` = not available) until real repository evidence (OD-013) shows how often it applies; the remote existence check (BLK-001) may reduce reliance. | PHASE 05 |
-| OD-038 | Resolution of TypeScript path aliases and package re-exports for imported key constants | Read `tsconfig.json` `paths` as data / keep unresolved | Decide after real repository evidence; unresolved imports are unbounded patterns today. | PHASE 05 |
-| OD-039 | Evidence-based adapter or per-repository profile for custom/API-driven localization helpers | MCP-local owner configuration naming helper modules / code adapter / none | Only when real repository evidence (OD-013) shows a custom mechanism; never hardcode company paths. | PHASE 04/05 |
+| OD-036 | Official Cursor rule semantics | — | **Accepted by owner (PHASE 03.1 brief):** conservative applicability (unverified aspects stay `POTENTIAL`) per ADR-041; official verification still welcome. | — |
+| OD-037 | Unbounded dynamic key usages and heuristic helper calls | — | **Decided by owner (PHASE 03.1 brief):** unresolved dynamic keys remain `UNCERTAIN` (never available). | — |
+| OD-038 | TypeScript path alias / re-export resolution | — | **Owner direction (PHASE 03.1 brief):** implement only when actual repository requirements show the need. | When evidence exists |
+| OD-039 | Custom/API-driven localization helper support | — | **Owner direction (PHASE 03.1 brief):** only from actual repository evidence; never hardcoded. | When evidence exists |
+| OD-040 | API-side tag rules (allowed characters, length, count, whether an empty tag array is valid) and the meaning of tags | Confirm with the API team / keep provisional product validation | Keep the provisional validation (ADR-045) and the "at least one tag" product rule until the API contract states otherwise. | PHASE 06 |
+| OD-041 | How destinations other than the owner default become authorized for live execution | Compiled-in list changed per owner change request / signed or owner-protected local list / none | Keep compiled-in only (current); decide with BLK-004/005 in PHASE 06. Never tool input, repository content or agent-editable configuration. | PHASE 06 |
+| OD-042 | Retention and privacy of executed payloads (REQ-PAY-009) | In-memory per session / local file with retention / none | Decide with the recovery manifest design (OD-016); payloads contain no secrets but contain unreleased texts. | PHASE 09 |
+| OD-043 | Clipboard support in Cursor's MCP Apps sandbox | Clipboard API / selection copy / host-mediated action / manual selection only | Owner observes in the PHASE 03.1 smoke test which mechanism works; the view never claims success it did not observe. | PHASE 07 |

@@ -1,8 +1,6 @@
-# Manual Cursor Smoke Test — PHASE 03 (Repository Intelligence)
+# Manual Cursor Smoke Test — PHASE 03.1 (Payload Export Demo)
 
-Purpose: verify the read-only repository intelligence tools in Cursor on a **synthetic** repository ("Lumen Shop", fictional). No company repository, no API request, no file change except the one manual edit in Test E. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. Every expected result below was produced by the compiled server on this exact fixture (Claude Code, 2026-12-04); Cursor GUI behavior itself is not yet verified.
-
-The PHASE 02 smoke test (scope tools) was owner-confirmed and is not repeated beyond what Test B needs.
+Purpose: verify the synthetic payload export demo in Cursor: brands, dynamic tags, the exact `bulkupsert` JSON, copy, and the editable (never contacted) API endpoint. Synthetic data only; no repository is read or changed; no API request or network check is made. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected texts below were produced by the compiled server with the official MCP SDK client (Claude Code, 2026-12-04); Cursor GUI behavior is not yet verified.
 
 ## 0. Rebuild and restart
 
@@ -13,9 +11,50 @@ pnpm check                                   # expect exit 0
 node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
 ```
 
-Note the build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor. `~/.cursor/mcp.json` is unchanged.
+Note the build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor (any folder). `~/.cursor/mcp.json` is unchanged.
 
-## 1. Create the fixture
+## 1. Prompts and in-app steps
+
+**Test A — Runtime identity**
+> Call `localization_health` from `localization-mcp` and quote the returned text verbatim.
+
+Expected: `Localization MCP 0.3.1 (PHASE 03.1)`, `Build: <ID from step 0> (compiled)` — `bd3f0eb4e6cb` for the delivered build —, `17 tools registered`, no `STALE PROCESS` line, all mutations `DISABLED`.
+
+**Test B — Open the demo**
+> Call `localization_open_payload_demo` from `localization-mcp` with no arguments.
+
+Expected in the app: the notice `DIAGNOSTIC ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS.`; page/server build lines; two synthetic entries (`diagnosticDiscoverKey` Keşfet/Discover, `diagnosticFreeShippingKey` Ücretsiz Kargo/Free Shipping), both checked; five brand checkboxes **all unchecked**; tag chip `atlas`; empty JSON area with "Not ready: NO_BRANDS: select at least one brand"; endpoint field showing `http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert`; `Endpoint: valid syntax · locally allowlisted: yes (default) · approved for live execution: no · plain HTTP: transport safety policy unresolved (BLK-005, OD-010)`; **Submit to API (disabled)** greyed out.
+
+**Test C — Brands and tags (in the app)**
+1. Check **Beymen** and **Network**. Expected: Select All shows the partial (indeterminate) state; counts `Select All: partial · keys 2 × brands 2 = records 4 · language values 8 · tags 1`; JSON with 4 records (tenantId/storeId 1/1 and 2/3 for each key).
+2. Type `cop_locales` in the tag field and press **Enter**. Expected: chips `atlas` `cop_locales`; `tags 2`; every record shows `"tag": ["atlas", "cop_locales"]` (two array elements, never `"atlas,cop_locales"`).
+3. Type `x, y` and click **Add** → chips gain `x` and `y`. Remove `x`, `y` and `atlas` with their **×** → only `cop_locales` remains on every record. Remove it too → "Not ready: INVALID_TAGS: EMPTY" (at least one tag required, provisional rule). Re-add `atlas cop_locales`.
+4. Check **Divarese** → `records 6`; Divarese records show tenantId 2 / storeId 1, distinct from Beymen 1/1. Click **Select All** → `records 10 · language values 20`; click again → no brand, not ready.
+
+**Test D — Copy (records which clipboard mechanism Cursor allows, OD-043)**
+Select Beymen and Network again, click **Copy JSON Payload**. Expected status: `Copy: copied (clipboard API)` or `Copy: copied (selection copy)` — or `Copy: not permitted by host — select the JSON below and copy manually` (then the JSON text is selected; press ⌘C). Paste into an empty editor tab: it must be exactly the JSON array (starts with `[`, no wrapper, no URL).
+
+**Test E — Endpoint (in the app; nothing is ever contacted)**
+1. Replace the URL with `https://example.invalid/api`. Expected: `valid syntax · locally allowlisted: no · approved for live execution: no`; the JSON is unchanged.
+2. Select **Direct API submission (future)**, then edit the URL again (e.g. add `2`). Expected plan line: `… effect on a plan-bound approval: INVALIDATED · payload sha256 …` with the same payload sha256 as before (body unchanged). In manual export mode the endpoint is not bound (`UNCHANGED`).
+3. Enter `ftp://x/y` → `invalid: unsupported scheme "ftp" (only http and https)`; enter `http://user:pw@h/x` → `embedded credentials are not allowed`; clear the field → `empty (allowed in manual export)`.
+4. Click **Reset to Default Endpoint** → the default URL returns. **Submit to API** stays disabled throughout.
+
+**Test F — Text-mode export (hosts without MCP Apps)**
+> Call `localization_open_payload_demo` with `selectedBrandIds` `["beymen", "network"]` and `tags` `["atlas", "cop_locales"]`, and quote the JSON from the text verbatim.
+
+Expected: `Synthetic JSON payload (2 keys × 2 brands = 4 records, 8 language values; schema-valid only, not verified remotely):` followed by a 4-record array; the first record is `{"key": "diagnosticDiscoverKey", "storeId": 1, "tenantId": 1, "lastModifiedId": 1, "tag": ["atlas", "cop_locales"], "values": [{"value": "Keşfet", "languageCode": "tr"}, {"value": "Discover", "languageCode": "en"}]}` (pretty-printed), the second the same with storeId 3 / tenantId 2.
+
+## 2. Evidence checklist
+
+- Cursor version; Test A text (build ID match); whether the app rendered and which state source it reported.
+- Test C counts and one JSON record with two tags; Test D copy status text; Test E statuses.
+
+---
+
+# Optional regression — PHASE 03 repository intelligence (owner-confirmed)
+
+## P3-1. Create the fixture (PHASE 03 regression, optional)
 
 ```bash
 rm -rf ~/lmcp-intel-smoke && mkdir -p ~/lmcp-intel-smoke && cd ~/lmcp-intel-smoke
@@ -88,12 +127,12 @@ printf 'log\n' > debug.log
 
 Open `~/lmcp-intel-smoke` in Cursor as the only folder of the window.
 
-## 2. Agent prompts (copy-paste, one at a time)
+## P3-2. PHASE 03 prompts (optional regression)
 
 **Test A — Runtime identity**
 > Call `localization_health` from `localization-mcp` and quote the returned text verbatim.
 
-Expected: `Localization MCP 0.3.0 (PHASE 03)`, `Build: <ID from step 0> (compiled)` — `a573a9f96a2a` for the delivered PHASE 03 build — `15 tools registered`, no `STALE PROCESS` line, mutations all `DISABLED`.
+Expected (current build): `Localization MCP 0.3.1 (PHASE 03.1)`, `Build: <ID from step 0> (compiled)`, `17 tools registered`, no `STALE PROCESS` line, mutations all `DISABLED`.
 
 **Test B — Discovery**
 > Call `localization_scan_git_scope` from `localization-mcp` with `workspacePath` = the absolute path of the folder open in this window. Then call `localization_discover_repository` with the returned scopeId. Quote the discovery text verbatim and tell me the profileId.
@@ -129,7 +168,7 @@ Expected: `STALE` (`ASSOCIATED_SCOPE_STALE`, because the tracked rule file chang
 
 Optionally confirm nothing was staged or committed by the MCP: `git -C ~/lmcp-intel-smoke status --short` shows only your own changes.
 
-## 3. Optional owner-controlled discovery in Atlas (read-only; separate decision)
+## P3-3. Optional owner-controlled discovery in Atlas (read-only; separate decision)
 
 Only after the synthetic fixture succeeded, in a Cursor window whose only folder is the Atlas repository, the owner may run:
 
@@ -137,7 +176,7 @@ Only after the synthetic fixture succeeded, in a Cursor window whose only folder
 
 This is read-only and contacts no API. Share only what you are comfortable sharing; Claude Code does not access the repository.
 
-## 3a. Evidence checklist
+## P3-4. PHASE 03 evidence checklist
 
 - Cursor version; Test A text (build ID match).
 - Test B–E texts (or the agent's quotes); whether the agent saw structured data or only text.

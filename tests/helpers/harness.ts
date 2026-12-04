@@ -57,6 +57,9 @@ export async function connectHarness(options: HarnessOptions = {}) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   await client.connect(clientTransport);
+  // Like a real host: list tools first, so the SDK client validates every structuredContent against the
+  // advertised outputSchema (strict JSON Schema, no additional properties) on each later call.
+  await client.listTools();
   return {
     client,
     server,

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-04 |
-| Current phase | **PHASE 03 — Repository Intelligence, Rules Discovery & Existing Localization Key Index: implementation checkpoint (automated gates passed); owner Cursor smoke test pending; awaiting owner review** |
+| Current phase | **PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint: implementation checkpoint (automated gates passed); owner Cursor smoke test pending; awaiting owner review** |
 | Next phase | PHASE 04 — blocked until explicit owner approval |
 
 ## 1. Phase table
@@ -14,7 +14,8 @@
 | 01 MCP Foundation & Cursor Connectivity | Automated gates passed; owner Cursor tests performed (EVIDENCE-001…006) revealing issues addressed in 01.1 | Owner, PHASE 01.1 brief, 2026-12-04 (automated gates accepted) |
 | 01.1 Cursor Compatibility, Security & Foundation Fixes | Owner-verified in Cursor (build identity, native MCP Apps, correlation, interaction) | Owner, PHASE 02 brief, 2026-12-04 |
 | 02 Git Scope Isolation Engine | **Approved** incl. final hardening; owner-reported successful Cursor smoke tests | Owner, PHASE 03 brief, 2026-12-04 |
-| 03 Repository Intelligence & Existing Key Index | Implementation checkpoint; owner smoke test pending | — |
+| 03 Repository Intelligence & Existing Key Index | **Approved**; owner-reported successful manual tests | Owner, PHASE 03.1 brief, 2026-12-04 |
+| 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | Implementation checkpoint; owner smoke test pending | — |
 | 04 Framework-Aware Static Text Extraction | Not started | — |
 | 05 Translation & Unique Key Generation | Not started | — |
 | 06 Brand Registry & Localization API Integration | Not started | — |
@@ -220,3 +221,30 @@ Compiled server (raw stdio JSON-RPC on the `MANUAL_SMOKE_TEST.md` fixture): vers
 
 ### 6.5 Pending
 Owner Cursor smoke test (`MANUAL_SMOKE_TEST.md` Tests A–E); optional owner-run read-only discovery in a real repository (OD-013, BLK-008); owner review of ADR-039…043 and OD-036…OD-039.
+
+### 6.6 Owner acceptance (recorded 2026-12-04, PHASE 03.1 brief)
+PHASE 03 approved; the owner reported successful completion of the PHASE 03 manual tests (no detailed logs supplied; none invented; no Atlas discovery findings were supplied). ADR-039…043 approved within their limitations; OD-036 (conservative rule applicability) accepted; OD-037 (unresolved dynamic keys stay uncertain) decided; OD-038/OD-039 depend on actual repository evidence. BLK-001…BLK-008 remain open.
+
+## 7. PHASE 03.1 record
+
+### 7.1 Baseline
+Owner commit `01a0995` ("phase 3.1" — the approved PHASE 03 state), clean tree; version 0.3.0, build `a573a9f96a2a`, 15 tools, 312 tests.
+
+### 7.2 Implemented
+`src/brands/registry.ts` (single brand registry), `src/payload/` (tag model, pure payload builder and export text, endpoint model with compiled-in allowlist, plan identity), synthetic MCP Apps demo (`src/ui/payload-demo-*.ts`, `src/tools/payload-demo.ts`: `localization_open_payload_demo`, app-only `localization_payload_demo_update`), error code `STALE_REVISION`, version 0.3.1 / `PHASE 03.1`. The compatibility probe's server action uses the new builder. Fixed: PHASE 03 `frameworks` profile section returned a field missing from its output schema (found by strict SDK validation). No dependency change. Owner requirements: REQ-PAY-001…009; provisional decisions: ADR-044…048; open: OD-040…043.
+
+### 7.3 Quality gates (actual runs, 2026-12-04, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors |
+| `pnpm test` | 0 | 25 files, **371 passed** (312 previous + 59 new), 0 failed, 0 skipped |
+| `pnpm build` | 0 | — |
+| `pnpm check` | 0 | all of the above |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server, official MCP SDK client over stdio: version 0.3.1, `PHASE 03.1`, build **`bd3f0eb4e6cb`**, 17 tools (demo update app-only), no stale warning, mutations disabled; text-mode export produced the exact 4-record JSON with two tags; an endpoint-only change kept the payload SHA-256 and returned `INVALIDATED`; a repeated revision returned `STALE_REVISION`; the resource carried the diagnostic notice. Raw JSON-RPC test of the same flow passes in the suite.
+
+### 7.4 Pending
+Owner Cursor smoke test (`MANUAL_SMOKE_TEST.md` Tests A–F, incl. which clipboard mechanism works — OD-043); owner review of ADR-044…048 and OD-040…043.

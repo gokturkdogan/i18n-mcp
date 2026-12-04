@@ -130,6 +130,7 @@ const GetProfileOutput = z.object({
       configFiles: z.array(z.object({ path: z.string(), indicates: z.string() })),
       installedVersionsVerified: z.literal(false),
       extractionSupport: z.string(),
+      mechanisms: z.array(z.object({ id: z.string(), support: z.string(), applications: z.array(z.string()) })),
     })
     .optional(),
   localization: z

@@ -72,11 +72,20 @@ One row per candidate (eligible and manual-review; excluded texts in a collapsib
 
 Edits are validated server-side on blur/submit through `review_update_plan`; invalid values show the server's reason code and block approval.
 
+### 3.3a Tags and workflow (REQ-PAY-001, REQ-PAY-008)
+
+- Tag input below the brands: type one or several tags separated by spaces or commas, press Enter or **Add**; tags appear as removable chips; default chip `atlas` (removable). Rejected fragments are listed with the reason; nothing is rewritten. With no tag the payload is "not ready" (provisional rule).
+- Workflow choice: **Manual export** (endpoint unused) or **Direct API submission** (future; disabled until PHASE 06/07 prerequisites are met).
+
 ### 3.4 Request body preview (REQ-UI-005)
 
 - Exact JSON body that will be sent, pretty-printed for display; the copy action copies the exact canonical JSON the server will send (provided by the server, not re-serialized by the view).
 - Shows endpoint ID, environment and method. Header **names** only; no secret values ever reach the view.
 - Empty state when no brand is selected: "Select at least one brand to generate the request body."
+- **Copy JSON Payload** copies exactly the server-provided export text (the array itself). The view reports "copied" only when the clipboard API or a selection copy actually succeeded; otherwise it selects the read-only JSON text area for manual copying (host clipboard permissions are unverified; OD-043).
+- Counts: logical keys, selected brands, records, language values, tags; labels distinguish schema validity, repository collision status and remote API status.
+- **API endpoint** (below the JSON): editable URL field with the exact default, **Reset to Default Endpoint**, and a status line (empty / valid syntax / invalid with reasons · locally allowlisted · approved for live execution: no · HTTP warning). Changing the endpoint never changes the JSON body; in Direct mode it changes the plan fingerprint and invalidates a bound approval.
+- Synthetic demonstration of these sections: `localization_open_payload_demo` (PHASE 03.1), with the notice "DIAGNOSTIC ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS." and a permanently disabled submit button.
 
 ### 3.5 Code replacement preview (REQ-UI-005)
 

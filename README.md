@@ -11,7 +11,7 @@ A local MCP server, used from Cursor IDE, that will automate the localization st
 
 ## Status
 
-**PHASE 03 — Repository Intelligence & Existing Key Index (v0.3.0).** The server runs over stdio and exposes **15 read-only tools**: diagnostics (health, capabilities, workspace, confirmation and MCP Apps probes), Git scope tools (scan, get, validate, narrow) and repository intelligence tools (discover, get profile, check existing keys, validate profile) that discover repository rules, frameworks, localization mechanisms and a repository-wide index of existing keys. There is no extraction, translation, key generation, API or source-modification functionality. Cursor smoke test of the PHASE 03 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+**PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint (v0.3.1).** The server runs over stdio and exposes **17 read-only tools**: diagnostics (health, capabilities, workspace, confirmation and MCP Apps probes), Git scope tools (scan, get, validate, narrow), repository intelligence tools (discover, get profile, check existing keys, validate profile) and a synthetic payload export demo (brands, dynamic tags, exact `bulkupsert` JSON with copy, editable endpoint that is never contacted). There is no extraction, translation, key generation, API client or source-modification functionality. Cursor smoke test of the PHASE 03.1 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
 
 Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
 

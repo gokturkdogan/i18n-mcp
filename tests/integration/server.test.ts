@@ -5,7 +5,7 @@ import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
 import { connectHarness, structured } from "../helpers/harness.js";
 
 // PHASE 01.1 added localization_probe_app_state (FIX-001); PHASE 02 added the four read-only Git scope tools;
-// PHASE 03 added the four read-only repository intelligence tools.
+// PHASE 03 added the four read-only repository intelligence tools; PHASE 03.1 the synthetic payload export demo (2).
 const EXPECTED_TOOLS = [
   "localization_check_existing_keys",
   "localization_discover_repository",
@@ -14,6 +14,8 @@ const EXPECTED_TOOLS = [
   "localization_get_repository_profile",
   "localization_health",
   "localization_narrow_git_scope",
+  "localization_open_payload_demo",
+  "localization_payload_demo_update",
   "localization_probe_app",
   "localization_probe_app_action",
   "localization_probe_app_state",
@@ -39,7 +41,7 @@ describe("MCP server foundation (in-process test client)", () => {
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the expected tools (15), all annotated read-only and non-destructive", async () => {
+  it("discovers exactly the expected tools (17), all annotated read-only and non-destructive", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();

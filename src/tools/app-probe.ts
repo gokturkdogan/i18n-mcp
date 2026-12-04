@@ -8,7 +8,8 @@ import { STARTUP_BUILD } from "../build-info.js";
 import { LocalizationMcpError } from "../errors.js";
 import { CURRENT_PHASE, SERVER_VERSION } from "../version.js";
 import { APP_PROBE_URI, buildAppProbeHtml } from "../ui/app-probe-html.js";
-import { buildSyntheticPayload } from "../ui/probe-logic.js";
+import { buildBulkUpsertPayload } from "../payload/builder.js";
+import { tagLimits } from "../payload/tags.js";
 import { performElicitationProbe } from "./approval-probe.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 
@@ -186,7 +187,10 @@ export function registerAppProbe(ctx: ToolContext): void {
         ctx.observations.appActionCalls += 1;
         ctx.observations.lastAppActionAt = new Date().toISOString();
         const selectedBrands = DIAGNOSTIC_BRANDS.filter((b) => args.selectedBrandIds.includes(b.id)).map((b) => ({ ...b }));
-        const payload = buildSyntheticPayload(DIAGNOSTIC_BRANDS, args.selectedBrandIds, SYNTHETIC_TRANSLATION);
+        // Server side uses the single payload builder (PHASE 03.1); an empty selection yields an empty synthetic body.
+        const built = args.selectedBrandIds.length === 0 ? null : buildBulkUpsertPayload({ entries: [SYNTHETIC_TRANSLATION], brandIds: args.selectedBrandIds, tags: tagLimits().defaultTags });
+        if (built && !built.ok) throw new LocalizationMcpError("INTERNAL_ERROR", "Synthetic payload could not be built.", { details: { issues: built.issues.map((i) => i.code) } });
+        const payload = built ? built.payload : [];
         const confirmation = args.requestConfirmation
           ? await performElicitationProbe(
               ctx,

@@ -1,8 +1,8 @@
 /** Server identity. A unit test asserts that SERVER_VERSION matches package.json. */
 export const SERVER_NAME = "localization-mcp";
 export const SERVER_TITLE = "Localization MCP";
-export const SERVER_VERSION = "0.3.0";
-export const CURRENT_PHASE = "PHASE 03";
+export const SERVER_VERSION = "0.3.1";
+export const CURRENT_PHASE = "PHASE 03.1";
 
 /**
  * The server (through PHASE 03) contains no mutation execution path at all. These values are
@@ -14,6 +14,6 @@ export const MUTATION_STATUS = Object.freeze({
   sourceReplacement: "disabled",
   gitMutation: "disabled",
   reason:
-    "No API client, source writer or Git mutation code exists; PHASE 02/03 add only read-only Git scope analysis and repository discovery. " +
+    "No API client, source writer or Git mutation code exists; PHASE 02/03 add only read-only Git scope analysis and repository discovery; PHASE 03.1 adds a pure payload builder and a synthetic export demo (no HTTP client). " +
     "Live API writes additionally remain blocked by BLK-001…BLK-006.",
 } as const);

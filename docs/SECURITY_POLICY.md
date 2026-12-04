@@ -96,6 +96,13 @@
 - Rule documents cannot change tool behavior or relax invariants; instruction-like lines are reported as `securityFindings` and excluded from excerpts; excerpts are sanitized, bounded and labelled as repository-derived data in every response.
 - No additional Git subcommand; every call inherits PHASE 02 hardening. A profile never modifies or expands a Git scope.
 
+### 4.4b Payload export and endpoint (PHASE 03.1)
+- There is still no HTTP client, socket, DNS or other network code in `src/` (static tests; ESLint forbids `node:http/https/net/tls/dns`). Endpoint validation is pure parsing; no connectivity check, HEAD request or DNS lookup is ever performed.
+- The owner-provided default TEST endpoint is the only Beymen host string in `src/`, as one exact constant in `src/payload/endpoint.ts`; a static test enforces exactly one occurrence there and none elsewhere (the PHASE 01 test was refined accordingly; ADR-046).
+- The destination allowlist is compiled in (only the default in PHASE 03.1). Tool input, repository content, configuration files and the agent cannot extend it; syntax validity and allowlisting never approve execution. Future execution must re-check the destination, block redirects and never forward credentials.
+- Tags, keys and values are validated without rewriting; control/invisible characters in tags and keys are rejected. The demo uses synthetic entries only and never reads repositories.
+- Export authorizes nothing: copying JSON or editing the endpoint changes no repository, Git or API state; any execution-relevant change invalidates a plan-bound approval.
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

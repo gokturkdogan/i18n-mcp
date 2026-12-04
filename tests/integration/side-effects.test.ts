@@ -19,9 +19,18 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
   it("contains no network client code and no Beymen host", () => {
     for (const { file, text } of SOURCES) {
       expect(text, file).not.toMatch(/\bfetch\s*\(/);
-      expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram)["']/);
+      expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns)["']/);
       expect(text, file).not.toMatch(/XMLHttpRequest|WebSocket|EventSource/);
-      expect(text, file).not.toMatch(/beymen\.com/i);
+      // PHASE 03.1 (owner requirement): the owner-provided default TEST endpoint is displayed as an editable
+      // default. It may appear exactly once, as this exact constant, in src/payload/endpoint.ts only — a file
+      // that itself contains no network code (checked above). Every other source file stays free of Beymen hosts.
+      const occurrences = text.match(/beymen\.com/gi) ?? [];
+      if (file === join("src", "payload", "endpoint.ts")) {
+        expect(occurrences).toHaveLength(1);
+        expect(text).toContain('export const DEFAULT_LOCALIZATION_ENDPOINT = "http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert";');
+      } else {
+        expect(occurrences, file).toHaveLength(0);
+      }
     }
   });
 

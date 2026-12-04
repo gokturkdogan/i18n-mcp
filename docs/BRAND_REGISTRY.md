@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | Brand mappings **[OWNER]** — authoritative. Representation details **[PROVISIONAL]**. |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-04 (implemented in PHASE 03.1: `src/brands/registry.ts`) |
 
 ## 1. Rules
 
@@ -30,7 +30,7 @@
 - **`storeId` alone is never an identifier.** `beymen` and `divarese` both have `storeId = 1`, under tenants `1` and `2` respectively. Any lookup, deduplication, verification or reporting keyed by `storeId` alone is a defect.
 - Invariants enforced by tests (PHASE 06): five entries; `brandId`s unique; `(tenantId, storeId)` pairs unique; exact values as in §2.
 
-Illustrative type shape (specification only — no code is created in PHASE 00):
+Implemented in PHASE 03.1 as the single frozen constant `BRANDS` in `src/brands/registry.ts` (the diagnostic views reuse the same object); a unit test compares it with §2. The payload builder looks brands up by `brandId` only; tool inputs cannot supply `tenantId`/`storeId`. Original illustrative shape:
 
 ```ts
 type BrandId = "beymen" | "beymen-club" | "beymen-beauty" | "network" | "divarese";

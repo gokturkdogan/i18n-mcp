@@ -163,6 +163,24 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
+  it("PHASE 03.1: synthetic payload export demo through the compiled server (exact JSON array, endpoint never contacted)", async () => {
+    const opened = await call("localization_open_payload_demo", { selectedBrandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
+    const sc = opened.structuredContent as { demoSessionId: string; preview: { json: string; counts: { records: number } } };
+    expect(sc.preview.counts.records).toBe(4);
+    expect((JSON.parse(sc.preview.json) as unknown[])[1]).toEqual({ key: "diagnosticDiscoverKey", storeId: 3, tenantId: 2, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
+    expect(opened.content[0]?.text).toContain(sc.preview.json);
+    const updated = await call("localization_payload_demo_update", {
+      demoSessionId: sc.demoSessionId,
+      revision: 1,
+      selectedBrandIds: ["divarese"],
+      selectedEntryKeys: ["diagnosticFreeShippingKey"],
+      tags: ["atlas"],
+      endpoint: "http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert",
+      workflowMode: "DIRECT_API_SUBMISSION",
+    });
+    expect(updated.structuredContent).toMatchObject({ preview: { ready: true, counts: { records: 1 } }, endpoint: { locallyAllowlisted: true, approvedForLiveExecution: false, networkActivity: "none" }, directSubmission: { enabled: false }, apiRequestSent: false });
+  });
+
   it("errors are structured too", async () => {
     const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
     expect(r.isError).toBe(true);

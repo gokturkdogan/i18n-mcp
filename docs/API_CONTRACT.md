@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Document status | PHASE 00 draft |
-| Last updated | 2026-12-03 |
-| Live API access during PHASE 00 | **None.** No request has been made to any localization endpoint. |
+| Document status | PHASE 00 draft; payload, tag and endpoint sections updated in PHASE 03.1 |
+| Last updated | 2026-12-04 |
+| Live API access | **None** (through PHASE 03.1). No request, connectivity check or DNS lookup has been made to any localization endpoint. |
 
 This document separates what the owner has **confirmed** from what is **unknown**. Unknown behavior must never be filled in by assumption in code, tests or documentation.
 
@@ -65,12 +65,27 @@ One key replicated across all five brands. The key `productDetailDiscover` is **
 | Setting | Provisional default | Evidence | Status |
 |---|---|---|---|
 | `lastModifiedId` | `1` | Latest owner-supplied multi-store example uses `1`. | [PROVISIONAL] — **discrepancy:** the first supplied example used `0`. Semantics (user ID? audit actor? optimistic-concurrency version?) are **[UNKNOWN]** (U-API-14, OD-005, BLK-006). Must not be interpreted by the MCP. |
-| `tag` | `["atlas"]` | Both supplied examples. | [PROVISIONAL] — meaning of `atlas` and whether it varies per repository/team is **[UNKNOWN]** (OD-006). |
+| `tag` | `["atlas"]` (default selection only) | Both supplied examples; owner requirement (PHASE 03.1) that users choose one or several tags. | **Dynamic per session** (§3.2). Meaning of `atlas` remains **[UNKNOWN]** (OD-006). |
 | `endpointId` | `beymen-test` → URL in §1 | Owner-supplied. | Configured, allowlisted; live writes still disabled (§5.3). |
 
-Both values are configuration, validated as: `lastModifiedId` integer ≥ 0; `tag` non-empty array of non-empty strings, each ≤ 64 chars (provisional bound). They are shown in the review UI and bound into the plan hash.
+`lastModifiedId` is the builder constant `PROVISIONAL_LAST_MODIFIED_ID = 1` (src/payload/builder.ts); the `0` in the first example remains an unresolved contract question (BLK-006). Tags and `lastModifiedId` are shown in the review UI and bound into the plan fingerprint.
 
-## 4. Payload generation [OWNER semantics, PROVISIONAL ordering]
+### 3.2 Tag model [OWNER requirement; validation PROVISIONAL] (src/payload/tags.ts)
+
+- Input text is split on whitespace and commas; fragments are trimmed (explicit whitespace class), empty fragments ignored, exact duplicates removed (case-sensitive, reported). Casing, underscores, hyphens and every other character are preserved; values are never rewritten.
+- Rejected (reported, not repaired): control and invisible-format characters (incl. U+FEFF, bidi controls), a tag containing whitespace or a comma (prevents `["atlas,cop_locales"]`), more than 100 characters, more than 20 tags, input text over 2 000 characters.
+- At least one tag is required for a ready-to-export payload — a **provisional product rule, not a verified API requirement** (OD-040). No API naming rule is assumed.
+- The selection is per demo/review session; nothing is shared between sessions or repositories.
+
+## 4. Payload generation [OWNER semantics, PROVISIONAL ordering] — implemented in PHASE 03.1 (src/payload/builder.ts)
+
+The single builder `buildBulkUpsertPayload({ entries, brandIds, tags, lastModifiedId? })` is pure and deterministic: entries in input order (future: candidate order), brands in registry order regardless of selection order; exact field names and order; fresh arrays per record; no input mutation. Rejected with reasons (never repaired or truncated): no entries/brands, unknown brand, invalid tags, empty or whitespace-surrounded keys, control/invisible characters or unpaired surrogates in keys, duplicate logical keys, missing/blank `tr` or `en`, control characters other than tab/line breaks or unpaired surrogates in values, duplicate `(key, tenantId, storeId)`; duplicate brand IDs and tags are removed and reported. Limits [PROVISIONAL]: 1 000 entries, key ≤ 512, value ≤ 4 000 characters, serialized payload ≤ 4 MiB. Output: the payload, its export text and SHA-256, counts (`logicalKeys`, `brands`, `records = K × B`, `languageValues = records × 2`, `tags`, `bytes`) and `validity { schema: VALID, repositoryCollision: NOT_CHECKED_BY_BUILDER, remoteApi: NOT_CHECKED }`. Keys are never normalized; repository/remote uniqueness is not established by the builder.
+
+### 4.1 Manual Export Mode [OWNER]
+
+The export text is the JSON array itself: `JSON.stringify(payload, null, 2)` (UTF-8, no wrapper, no metadata, no trailing newline); its SHA-256 is the payload identity. Export needs no endpoint, connectivity, authentication or approval and authorizes nothing. A schema-valid export is not repository- or API-verified; the UI labels the three separately. Retention of executed payloads: PHASE 09 (OD-042).
+
+### 4.2 Ordering and batching
 
 - Records = approved logical keys × selected brands (REQ-API-005).
 - Total language values = records × 2.
@@ -130,7 +145,14 @@ Live submission stays disabled in code until **all** of the following are true a
 - Request timeout is configured (provisional 30 s); response body size is bounded.
 - Records already verified are never resent; a recovery plan may submit only records proven absent.
 
-## 6. Configuration and allowlist [PROVISIONAL]
+## 6. Endpoint model (PHASE 03.1, src/payload/endpoint.ts) and future configuration
+
+- Default: the exact owner URL of §1 (`DEFAULT_LOCALIZATION_ENDPOINT`; the only occurrence of the host in `src/`, enforced by a static test).
+- The editable value is assessed in four separate steps: **input** (may be empty in manual export) → **syntax** (absolute `http`/`https` with `//`, host present; rejected: other schemes, embedded credentials incl. a bare `@`, fragments, whitespace, control/invisible characters, backslashes, > 2 048 characters; canonical WHATWG form reported, `canonicalDiffersFromInput` flagged; warnings for plain HTTP and query strings) → **local allowlist** (compiled-in; in PHASE 03.1 only the default; no tool input, repository content, configuration file or agent can extend it; a mechanism for further owner-approved destinations is OD-041) → **approved for live execution** (always `false`: `api.mode` "disabled", BLK-001…007).
+- Validation is pure parsing: no DNS lookup, connection, HEAD request or connectivity check.
+- Future request contract: `POST`, headers `accept: */*` and `Content-Type: application/json`, body = the export text. The future client (PHASE 06) must block redirects, never forward credentials, re-validate the destination against the allowlist at execution time and bind it into the plan fingerprint.
+
+### 6.1 Earlier configuration sketch [PROVISIONAL, PHASE 00]
 
 ```jsonc
 // ~/.config/localization-mcp/config.json  (illustrative shape, no secrets)

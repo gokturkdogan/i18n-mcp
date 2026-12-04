@@ -188,27 +188,51 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Runner allowlist additions (read-only, exact argument lists):** `config -z --get-regexp ^filter\.`, `ls-files -z -v`, `version`.
 
 ### ADR-039 — Repository Intelligence Engine: Git-enumerated, read-only, profile-based (PHASE 03)
-- **Status:** Proposed — verified by automated tests; owner review pending.
+- **Status:** **Approved — owner, PHASE 03.1 brief (2026-12-04), within its documented limitations** (PHASE 03 approved; owner-reported successful PHASE 03 manual tests). Previously: Proposed — verified by automated tests; owner review pending.
 - **Decision:** Discovery requires a VALID server-owned Git scope (single repository identity source), enumerates files from Git only (`ls-files -z -v` + `status`; no new subcommand), classifies paths before reading, reads through the PHASE 02 path guard, and stores an immutable, bounded, in-memory profile (random `profileId`, canonical-evidence `fingerprint`). Profiles never alter scopes; the key index is repository-wide regardless of narrowing. Semantics: `REPOSITORY_INTELLIGENCE.md`.
 
 ### ADR-040 — Static analysis with the TypeScript parser (existing dependency moved to runtime)
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 03.1 brief (2026-12-04), within its documented limitations** (PHASE 03 approved; owner-reported successful PHASE 03 manual tests). Previously: Proposed — owner review pending.
 - **Decision:** `typescript` 6.0.3 (already pinned, ADR-021) moves from devDependencies to dependencies and is loaded lazily, only for discovery. Only `createSourceFile` and `parseJsonText` are used (syntax trees with positions for JS/JSX/TS/TSX and JSON with line numbers); no program, type checker, module resolution, transpilation or evaluation. No new package was added.
 - **Alternatives:** regular expressions (rejected: cannot establish bindings, scopes or completeness — REQ-EXT-001 principle); `@babel/parser`, `acorn`+`acorn-jsx`, `@typescript-eslint/typescript-estree`, `oxc-parser`/`@swc/core` (each a new dependency, some with native binaries; TypeScript already audited and pinned); `JSON.parse` alone (no line numbers or duplicate detection; still used for `package.json` data); a YAML library for frontmatter (rejected: only three scalar/list fields are needed; a restricted line reader avoids general YAML loading).
 - **Security:** parser input is untrusted text only; no file system or network access by the parser; bounded recursion depth; a parser exception in one file marks it `ANALYSIS_FAILED` (coverage PARTIAL).
 
 ### ADR-041 — Cursor rule semantics from the installed host (official documentation unreachable)
-- **Status:** Proposed — official verification pending (OD-036).
+- **Status:** **Approved — owner, PHASE 03.1 brief (2026-12-04), within its documented limitations** (PHASE 03 approved; owner-reported successful PHASE 03 manual tests). Previously: Proposed — official verification pending (OD-036).
 - **Evidence:** `cursor.com/docs` and `docs.cursor.com` redirected to a non-Cursor domain on 2026-12-04 (not followed). Read-only inspection of the installed Cursor 3.31.11 bundle (`cursor-agent-host`) showed the rule-type order alwaysApply → globs → description → manual, `.cursor/rules/**/*.mdc` and `AGENTS.md` loaded from a directory and its ancestors, `.cursorrules` loaded from the Git root as always-apply, `globs` split on top-level commas, and `CLAUDE.md` gated by a third-party setting. Nothing was modified.
 - **Decision:** implement exactly these; unverified aspects (nested glob base, CLAUDE.md enablement, model-driven selection) yield `POTENTIAL`, never `APPLIES`.
 
 ### ADR-042 — Conservative coverage and key-check semantics
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 03.1 brief (2026-12-04), within its documented limitations** (PHASE 03 approved; owner-reported successful PHASE 03 manual tests). Previously: Proposed — owner review pending.
 - **Decision:** Coverage `COMPLETE_FOR_SUPPORTED_PATTERNS` only without any processing or recognition limitation; dynamic patterns are evaluated per key (overlap ⇒ `UNCERTAIN`); uniqueness is always `NOT_ESTABLISHED`. Raw-key matches anywhere and namespace-qualified matches are `CONFLICT`; the same raw key in another or unresolved namespace, case/normalization variants, dotted-prefix leaves and heuristic calls are `UNCERTAIN`; rule violations of applicable explicit constraints are `INVALID_RULE`; unknown applicability or conflicting rules are `UNCERTAIN`; any coverage limitation turns a not-found key into `UNCERTAIN`. Inferred conventions use no numeric thresholds and are never enforced.
 
 ### ADR-043 — Profile freshness: cheap check before key checks, full validation on request, sticky staleness
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 03.1 brief (2026-12-04), within its documented limitations** (PHASE 03 approved; owner-reported successful PHASE 03 manual tests). Previously: Proposed — owner review pending.
 - **Decision:** Before every key check: HEAD, branch, raw Git status and size/mtime/inode of every input (documented limit: same-size, same-mtime, same-inode rewrites). Full validation re-collects and re-hashes all inputs and revalidates the associated scope. Stale is permanent per profile; refresh = new discovery with a new `profileId`. Default retention lowered to 4 profiles after measuring ~35–86 MB retained per profile at 16k–52k keys.
+
+### ADR-044 — Single pure payload builder and export format (PHASE 03.1)
+- **Status:** Proposed — verified by automated tests; owner review pending.
+- **Owner requirements:** REQ-PAY-002…004 (exact array, reusable builder, manual export).
+- **Provisional technical decisions:** entries in input order, brands in registry order; export text = `JSON.stringify(payload, null, 2)` without trailing newline, SHA-256 as payload identity; reject-not-repair validation; limits 1 000 entries / key 512 / value 4 000 characters / 4 MiB; values may contain tab and line breaks (JSON-escaped), other control characters and unpaired surrogates are rejected; keys reject surrounding whitespace and control/invisible characters; duplicate brands/tags are removed and reported. The compatibility probe's server action now uses this builder (no second generator); its in-page display helper is unchanged.
+
+### ADR-045 — Dynamic tag model (PHASE 03.1)
+- **Status:** Proposed — owner review pending.
+- **Owner requirement:** REQ-PAY-001 (several tags, default `atlas`, removable, array on every record).
+- **Provisional:** separators whitespace and comma; exact (case-sensitive) de-duplication; rejection of control/invisible characters, embedded separators, > 100 characters, > 20 tags; at least one tag for a ready export (product rule, not an API rule; OD-040). Implemented as import-free functions shared by the server and the page.
+
+### ADR-046 — Endpoint model: syntax ≠ compiled-in allowlist ≠ execution approval (PHASE 03.1)
+- **Status:** Proposed — owner review pending.
+- **Owner requirement:** REQ-PAY-005/006 (exact editable default, reset, empty allowed in manual export, separate authorization).
+- **Decision:** pure WHATWG parsing with explicit pre-checks (scheme `http`/`https` with `//`, no credentials incl. bare `@`, no fragment, whitespace, control/invisible characters or backslash, ≤ 2 048 characters); canonical form reported. The allowlist stays **compiled-in** as specified in PHASE 00 (`API_CONTRACT` §6) — a config-file extension was prototyped and removed because an agent with terminal access could edit configuration; further destinations need an owner-approved mechanism (OD-041). `approvedForLiveExecution` is always false. No network activity.
+- **Existing test refined:** `side-effects.test.ts` "contains no network client code and no Beymen host" previously forbade the host in every source file; it now allows exactly one occurrence — the exact default constant — in `src/payload/endpoint.ts` (which must itself contain no network code) and still forbids it everywhere else; it additionally forbids `node:dns` imports. Owner requirement for the default URL; disclosed in the PHASE 03.1 report.
+
+### ADR-047 — Execution-plan identity (PHASE 03.1)
+- **Status:** Proposed — owner review pending.
+- **Decision:** `computePlanFingerprint` = SHA-256 of canonical JSON over workflow mode, scopeId, profileId, entries (key, tr, en), brand IDs, tags, payload SHA-256, endpoint (DIRECT mode only; unused and therefore unbound in MANUAL_EXPORT) and source patch identity. Comparison yields NO_PRIOR_PLAN / UNCHANGED / INVALIDATED. Identity only — no approval exists before PHASE 07.
+
+### ADR-048 — Synthetic payload export demo as a second MCP App (PHASE 03.1)
+- **Status:** Proposed — verified by automated tests; Cursor GUI verification pending.
+- **Decision:** separate resource and two tools (model-visible opener with optional text-mode export; app-only update). The view holds no authoritative data: payloads, counts, endpoint assessment and plan fingerprint come from the server per demo session and strictly increasing revision; stale/foreign results are rejected in the view and stale revisions on the server (`STALE_REVISION`). Clipboard: Clipboard API, then selection copy; success is reported only if one of them succeeded, otherwise the read-only JSON text area is selected for manual copy (host permission unverified, OD-043). The compatibility probe is unchanged.
 
 ## Dependency justifications (INV-010)
 

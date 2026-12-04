@@ -116,11 +116,15 @@ MCP sampling is **not** used: its availability in Cursor is unverified and INV-0
 
 ### 4.7 Brand Registry (REQ-BRAND-*)
 
-A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configurable at runtime.
+A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configurable at runtime. Implemented in PHASE 03.1: `src/brands/registry.ts` (single definition; diagnostics reuse it).
+
+### 4.7a Payload builder, tag model and endpoint model — implemented in PHASE 03.1
+
+`src/payload/`: `tags.ts` (dynamic tag model), `builder.ts` (the single pure `bulkupsert` payload builder and export text), `endpoint.ts` (default endpoint, syntax → compiled-in allowlist → live approval, never network), `plan-identity.ts` (execution-plan fingerprint). Semantics: `API_CONTRACT.md` §3.2, §4, §6. PHASE 06 must reuse the builder; there is no other payload generator (the compatibility probe's server action also uses it).
 
 ### 4.8 Plan Builder, Approval Gate and API Client
 
-- **Plan Builder** produces the canonical plan (§5) from session state + review edits + brand selection, deterministically: identical inputs → identical plan bytes → identical plan hash.
+- **Plan Builder** produces the canonical plan (§5) from session state + review edits + brand selection, deterministically: identical inputs → identical plan bytes → identical plan hash. Its payload part is produced by the PHASE 03.1 builder; the plan fingerprint follows `plan-identity.ts`.
 - **Approval Gate** implements §6.
 - **API Client** has two implementations behind one interface: `MockLocalizationApi` (in-process, scriptable outcomes) and `HttpLocalizationApi` (live). Live is constructible only when every live-write prerequisite in `API_CONTRACT.md` §5.3 is satisfied by configuration **and** by code-level capability flags that exist only once the unknowns are resolved. Until then the live client refuses construction (fail-closed, REQ-API-006).
 
@@ -170,6 +174,12 @@ Plan {
   repository: { root, repoId, branch, headOid }
   scopeHash
   apiTarget: { mode: "mock" | "live", endpointId }   // endpointId refers to allowlisted config entry; no secrets
+  workflowMode: "MANUAL_EXPORT" | "DIRECT_API_SUBMISSION"  // PHASE 03.1
+  scopeId, profileId                                   // server-owned Git scope and repository profile (PHASE 02/03)
+  endpoint                                             // exact canonical destination (DIRECT only; PHASE 03.1)
+  tags: string[]                                       // selected tags (PHASE 03.1)
+  payloadSha256                                        // identity of the exact export text (PHASE 03.1)
+  sourcePatchId                                        // identity of the proposed patch
   brands: BrandId[]                                    // registry order
   candidates: [{ candidateId, relPath, range, tr, en, key, nodeKind }]   // sorted by relPath, start offset
   payload: BulkUpsertItem[]                            // exact bytes to send, see API_CONTRACT §4
@@ -179,6 +189,8 @@ Plan {
 ```
 
 Serialization uses a canonical JSON scheme (sorted keys, no insignificant whitespace, UTF-8; RFC 8785 JCS or an equivalent documented subset). `planHash = sha256(canonicalJson(plan))`. The UI and fallback display the first 12 hex characters as the human-visible **plan code**.
+
+PHASE 03.1 implements the identity part as `computePlanFingerprint` (`src/payload/plan-identity.ts`): SHA-256 over the canonical JSON of workflow mode, scope and profile identities, entries (keys, tr, en), brands, tags, payload SHA-256, endpoint (DIRECT mode only) and patch identity. A future approval is bound to it; any change — including only the endpoint — invalidates it (REQ-PAY-007). Full scope and profile revalidation remain mandatory at every execution boundary; quick freshness checks never authorize irreversible operations.
 
 ## 6. Human approval design (REQ-APR-*, INV-006)
 
@@ -249,6 +261,14 @@ Required trust properties: the agent can only reference a frozen plan, never sup
 ### 6.7 Future approval binding (restated from the PHASE 01.1 brief §12)
 
 A future approval binds: repository identity and canonical root; Git state and scope snapshot; exact candidate identities; selected brands; keys; original Turkish values; English translations; exact API destination; exact request payload; exact source patch; immutable plan identity and integrity hash; the confirmation request identity; single-use execution state. Any relevant change invalidates it; the server revalidates plan and scope before any mutation. A generic confirmation not tied to the exact pending plan is insufficient. The MCP does not prevent operations performed outside its own execution boundary (e.g. an agent with terminal access). None of this is implemented before PHASE 06/07 (RM-02).
+
+### 6.8 Workflows (REQ-PAY-008, owner, PHASE 03.1 brief §11)
+
+**Manual Export:** review keys/values → select brands → enter tags → generate and copy the JSON → the developer may submit it independently → externally created records are verified through the future reconciliation mechanism (PHASE 09) → a separately approved, verified Git-scoped replacement (PHASE 08). Generating or copying JSON never replaces source text.
+
+**Direct API Submission:** review keys/values → select brands and tags → select the allowlisted endpoint → review the exact payload and code diff → trusted human approval bound to the plan fingerprint (PHASE 07) → full revalidation of plan, scope and profile → submission by the future client (PHASE 06) → verification for every selected brand → scoped replacement (PHASE 08) → the exact submitted payload remains retrievable (PHASE 09).
+
+There is no force-replace option and no bypass based on an unverified claim that a payload was submitted manually.
 
 ## 7. Execution state machine (REQ-APR-004)
 

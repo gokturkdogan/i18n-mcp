@@ -49,7 +49,18 @@ Model-visible, annotated read-only/non-destructive, schema-validated input and o
 | `localization_check_existing_keys` | `{ profileId, scopeId? (same repository), keys: [{ key (1–512 chars, no control characters), sourcePath? (eligible file of the scope) }] (≤ intel.maxCheckKeys) }` | `freshness {status FRESH_BY_CHEAP_CHECK/STALE, reasons}`; per key `status` (`CONFLICT`/`INVALID_RULE`/`UNCERTAIN`/`NOT_FOUND_IN_REPOSITORY_INDEX`/`INDEX_STALE`/`INDEX_UNAVAILABLE`), `existingKey`, `namespace`, `ruleCompliance`, `dynamicUncertainty`, `indexCoverage`, `remoteApi: "NOT_CHECKED"`, `sessionReservations`; `duplicateInputs`; `counts` | cheap freshness check; a stale profile is invalidated permanently | `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`, `SCOPE_EXPANSION_REJECTED`, `SCOPE_STALE`, `SCOPE_NOT_FOUND`, `INVALID_INPUT` |
 | `localization_validate_repository_profile` | `{ profileId }` | `{ profileId, status VALID/STALE/EXPIRED/UNKNOWN_PROFILE/REPOSITORY_UNAVAILABLE/VALIDATION_FAILED, reasons[], fingerprint, checkedAt, note }` | full re-collection and re-hash; never refreshes the profile | `SCOPE_BUSY` |
 
-New error codes: `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`. Tool count: **15**.
+New error codes: `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`. Tool count after PHASE 03: 15.
+
+## 0c. Synthetic payload export demo (PHASE 03.1) — diagnostic, read-only
+
+Resource `ui://localization-mcp/payload-export-demo` (`text/html;profile=mcp-app`), built like the compatibility probe (inlined official `App` bundle, inlined unit-tested pure functions, no embedded data, no external resources, no network). Synthetic entries only (`diagnosticDiscoverKey` Keşfet/Discover, `diagnosticFreeShippingKey` Ücretsiz Kargo/Free Shipping).
+
+| Tool | Visibility | Input | Output (structured) | Notes |
+|---|---|---|---|---|
+| `localization_open_payload_demo` | model + app | `{ selectedBrandIds?: BrandId[], tags?: string[] }` (optional, text-mode export for hosts without MCP Apps) | session state (`demoSessionId`, brands, synthetic entries, defaults `{tags: ["atlas"], endpoint, workflowMode: MANUAL_EXPORT}`, limits, build) + `preview` (null unless brands were given) | Text contains the notice, the JSON (if requested) and a server-written session marker. No brand preselected in the view. |
+| `localization_payload_demo_update` | **app only** | `{ demoSessionId, revision (strictly increasing), selectedBrandIds, selectedEntryKeys (synthetic only), tags, endpoint (text, ≤4096), workflowMode }` | `preview { ready, json, sha256, payload, counts, issues, tagErrors, validity }`, `endpoint { syntax, isDefault, locallyAllowlisted, approvedForLiveExecution: false, liveExecutionBlockers, networkActivity: "none" }`, `plan { fingerprint, approvalImpact: NO_PRIOR_PLAN/UNCHANGED/INVALIDATED, boundValues }`, `directSubmission { enabled: false, reasons }`, `apiRequestSent: false`, `repositoryModified: false`, session | `STALE_REVISION` for non-increasing revisions; `PROBE_SESSION_NOT_FOUND` for unknown/expired/malformed sessions; `INVALID_INPUT` for non-synthetic entries. |
+
+New error code: `STALE_REVISION`. There is no generic HTTP/request tool and no submission tool. Tool count: **17** (`localization_health` counts actual registrations).
 
 The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
 

@@ -45,7 +45,7 @@ export function transformAppBundle(source: string): string {
 
 let cachedBundle: string | undefined;
 
-function loadInlinedAppBundle(): string {
+export function loadInlinedAppBundle(): string {
   if (cachedBundle === undefined) {
     const require = createRequire(import.meta.url);
     const bundlePath = require.resolve("@modelcontextprotocol/ext-apps/app-with-deps");
@@ -54,12 +54,12 @@ function loadInlinedAppBundle(): string {
   return cachedBundle;
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 
-const STYLES = `
+export const STYLES = `
 :root { color-scheme: light dark; --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --accent:#0969da; --warn-bg:#fff8c5; --warn-fg:#4d2d00; --ok:#1a7f37; --bad:#cf222e; --code-bg:#f6f8fa; }
 @media (prefers-color-scheme: dark) { :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --border:#3d444d; --accent:#4493f8; --warn-bg:#3b2e00; --warn-fg:#f2cc60; --ok:#3fb950; --bad:#f85149; --code-bg:#151b23; } }
 :root[data-theme="light"] { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --accent:#0969da; --warn-bg:#fff8c5; --warn-fg:#4d2d00; --ok:#1a7f37; --bad:#cf222e; --code-bg:#f6f8fa; }
