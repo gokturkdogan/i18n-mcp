@@ -1,6 +1,6 @@
 {
   "name": "localization-mcp",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Local stdio MCP server that automates Git-scoped localization for Beymen frontend repositories (read-only analysis phases; no mutation capability).",
   "license": "UNLICENSED",
@@ -24,6 +24,7 @@
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
+    "parse5": "8.1.1",
     "typescript": "6.0.3",
     "zod": "4.6.7"
   },

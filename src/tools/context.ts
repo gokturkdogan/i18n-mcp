@@ -5,6 +5,7 @@ import type { Observations } from "../diagnostics/observations.js";
 import type { ProbeSessionStore } from "../diagnostics/probe-sessions.js";
 import type { ScopeStore } from "../scope/scope-store.js";
 import type { ProfileStore } from "../intel/profile.js";
+import type { ExtractionStore } from "../extract/store.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
@@ -18,6 +19,8 @@ export interface ToolContext {
   scopeStore: ScopeStore;
   /** Server-owned repository intelligence profiles (PHASE 03). */
   profileStore: ProfileStore;
+  /** Server-owned static text extraction snapshots (PHASE 04). */
+  extractionStore: ExtractionStore;
   /** Names of the tools actually registered on this server (health reports their count). */
   registeredTools: string[];
   /** Mutable counter for the bounded scope-operation concurrency gate. */

@@ -1,6 +1,6 @@
 import type { ToolInfo } from "../diagnostics/capabilities.js";
 
-/** The complete tool surface (PHASE 03.1). Every tool is read-only. */
+/** The complete tool surface (PHASE 04). Every tool is read-only. */
 export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_health", visibility: ["model"] },
   { name: "localization_get_capabilities", visibility: ["model"] },
@@ -19,4 +19,8 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_validate_repository_profile", visibility: ["model"] },
   { name: "localization_open_payload_demo", visibility: ["model", "app"] },
   { name: "localization_payload_demo_update", visibility: ["app"] },
+  { name: "localization_extract_static_texts", visibility: ["model"] },
+  { name: "localization_get_extraction", visibility: ["model"] },
+  { name: "localization_validate_extraction", visibility: ["model"] },
+  { name: "localization_narrow_extraction", visibility: ["model"] },
 ];

@@ -51,9 +51,10 @@
 ### PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint
 - Scope: REQ-PAY-001…008 foundations only — tag model, `src/brands/registry.ts`, pure payload builder and export text, endpoint model (syntax / compiled-in allowlist / no execution), plan identity, synthetic MCP Apps demo, workflow documentation. Not: extraction (04), translation and key generation (05), API client, endpoint authorization and remote uniqueness (06), production review and approval (07), replacement (08), reconciliation/retention (09).
 - Exit: automated gates pass; owner Cursor smoke test of the demo (`MANUAL_SMOKE_TEST.md`).
-- **Status (2026-12-04):** implementation checkpoint reached; owner Cursor smoke test pending.
+- **Status (2026-12-06):** **approved by the owner** (PHASE 04 brief) with owner-reported successful manual tests.
 
 ### PHASE 04 — Framework-Aware Static Text Extraction
+- **Status (2026-12-06):** implementation checkpoint reached — generic extraction infrastructure and the standard HTML adapter (`EXTRACTION_POLICY.md`), 4 read-only tools; framework-specific adapters not implemented (BLK-008 open, OD-044); owner Cursor smoke test pending.
 - First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §8).
 - Exit: all text-eligibility and extraction cases pass for the first adapter; unsupported constructs produce `manual-review`; supported framework list updated in README.
 

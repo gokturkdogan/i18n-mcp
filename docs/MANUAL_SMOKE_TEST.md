@@ -1,4 +1,134 @@
-# Manual Cursor Smoke Test — PHASE 03.1 (Payload Export Demo)
+# Manual Cursor Smoke Test — PHASE 04 (Static Text Extraction)
+
+Purpose: verify extraction in Cursor on a **synthetic** repository. No company repository, no API request, no change except the one manual edit in step 9. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected results below were produced by the compiled server with the official MCP SDK client on this exact fixture (Claude Code, 2026-12-06); Cursor GUI behavior is not yet verified.
+
+## 0. Rebuild and restart
+
+```bash
+cd /Users/gokturk.dogan/Desktop/Projects/i18n-mcp
+pnpm install --frozen-lockfile
+pnpm check                                   # expect exit 0
+node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
+```
+
+Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor.
+
+## 1. Create the fixture
+
+```bash
+rm -rf ~/lmcp-extract-smoke && mkdir -p ~/lmcp-extract-smoke && cd ~/lmcp-extract-smoke
+git init -q -b main
+mkdir -p src
+cat > package.json <<'EOF'
+{ "name": "lumen-static", "private": true, "dependencies": { "i18next": "^23.11.0" } }
+EOF
+cat > src/i18n.js <<'EOF'
+import i18next from "i18next";
+i18next.init({ lng: "tr" });
+export const homeLabel = () => i18next.t("nav.home");
+EOF
+cat > index.html <<'EOF'
+<main class="home">
+  <h1>Hoş Geldiniz</h1>
+  <button class="cta">Sepete Ekle</button>
+  <p data-i18n="nav.home">Ana Sayfa</p>
+  <div class="promo-old">
+    <span>Sınırlı Stok</span>
+  </div>
+  <p>İade Koşulları</p>
+  <section class="footer">
+  </section>
+</main>
+EOF
+git add -A && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm baseline
+cat > index.html <<'EOF'
+<main class="home">
+  <h1>Hoş Geldiniz</h1>
+  <button class="cta">Hemen Satın Al</button>
+  <p data-i18n="nav.home">Ana Sayfa</p>
+  <p data-i18n="nav.cart">Sepetim</p>
+  <div class="promo-old">
+  </div>
+  <p
+    class="policy"
+  >
+    İade Koşulları
+  </p>
+  <section class="campaign">
+    <h1>Hoş Geldiniz</h1>
+    <input type="search" id="q" class="search-input" placeholder="Ürün Ara">
+  </section>
+  <section class="summer"><button>Keşfet</button></section>
+  <section class="winter"><button>Keşfet</button></section>
+  <section class="footer">
+      <span>Sınırlı Stok</span>
+  </section>
+  <p>Ücretsiz Kargo</p>
+</main>
+EOF
+```
+
+Open `~/lmcp-extract-smoke` in Cursor as the only folder of the window.
+
+## 2. Prompts (copy-paste, one at a time)
+
+1. **Runtime identity**
+   > Call `localization_health` from `localization-mcp` and quote the text verbatim.
+
+   Expected: `Localization MCP 0.4.0 (PHASE 04)`, `Build: <ID from step 0> (compiled)` — `18f51c3b02c8` for the delivered build —, `21 tools registered`, no `STALE PROCESS`, mutations `DISABLED`.
+2. **Scan**
+   > Call `localization_scan_git_scope` with `workspacePath` = the absolute path of the folder open in this window. Quote the text and tell me the scopeId.
+
+   Expected: `eligible files 1`; `+ index.html [modified] L3 modified, L5 added, L8–18 modified, L20 added, L22 added`.
+3. **Discover**
+   > Call `localization_discover_repository` with that scopeId and tell me the profileId and the localization mechanisms line.
+
+   Expected: `localization: i18next [KEY_RECOGNITION_SUPPORTED]`, `Localization mechanisms recognized in code: i18next`.
+4. **Extract**
+   > Call `localization_extract_static_texts` with the scopeId and profileId. Quote the text verbatim.
+
+   Expected: `Candidates: 6 (added 5, modified 1) · excluded in changed code: ALREADY_LOCALIZED 1, FORMATTING_ONLY 1, MOVED_UNCHANGED 1`, `Coverage: COMPLETE · consumption COMPLETE_FOR_SUPPORTED_FILES`, and exactly these candidates: `index.html:3:23 MODIFIED <button> text «Hemen Satın Al» (was «Sepete Ekle»)`, `index.html:14:9 ADDED <h1> text «Hoş Geldiniz»`, `index.html:15:67 ADDED <input> placeholder «Ürün Ara»`, `index.html:17:35 ADDED <button> text «Keşfet»`, `index.html:18:35 ADDED <button> text «Keşfet»`, `index.html:22:6 ADDED <p> text «Ücretsiz Kargo»`.
+5. **Locations and exclusions**
+   > Call `localization_get_extraction` with the extractionId and section `exclusions`, then section `candidates`; list each candidate's candidateId, range (startLine, startColumn, byteStart, byteEnd) and classification.
+
+   Expected exclusions: `«Sepetim» ALREADY_LOCALIZED (DATA_I18N_MARKER)`, `«İade Koşulları» FORMATTING_ONLY`, `«Sınırlı Stok» MOVED_UNCHANGED`.
+6. **Unchanged text excluded:** neither list contains the original `Hoş Geldiniz` (line 2), `Ana Sayfa`, `search-input`, `q` or `search`; the copy of `Hoş Geldiniz` inside the new campaign section (line 14) **is** a candidate.
+7. **Separate identities:** the two `Keşfet` candidates have different candidateIds and fingerprints.
+8. **Narrow**
+   > Call `localization_narrow_extraction` with the extractionId and keepCandidateIds = the two Keşfet candidateIds. Quote the text. Then try keepCandidateIds `["c-invented"]` on the narrowed extraction.
+
+   Expected: `2 candidate(s) kept, 4 removed`; the second call fails with `EXTRACTION_EXPANSION_REJECTED`.
+9. **Freshness** — in the terminal: `cd ~/lmcp-extract-smoke && printf '<!-- değişiklik -->\n' >> index.html`
+   > Call `localization_validate_extraction` with the ORIGINAL extractionId, twice.
+
+   Expected: `STALE` (`ASSOCIATED_SCOPE_STALE: STALE: FILE_CONTENT_CHANGED`); the second call adds `PREVIOUSLY_INVALIDATED`.
+
+## 3. Optional owner-controlled Atlas diagnostic (read-only; separate decision)
+
+Only after the synthetic test, in a Cursor window whose only folder is the Atlas repository, with some new UI text in the working tree:
+
+> Using only the `localization-mcp` tools (no other tools, no terminal, no file edits): call `localization_scan_git_scope` (workspacePath = this folder), `localization_discover_repository` with the scopeId, `localization_extract_static_texts` with both IDs, then `localization_get_repository_profile` (sections `frameworks`, `localization`, `coverage`) and `localization_get_extraction` (section `files`). Report ONLY:
+> 1. the actual frontend framework(s) per application root and the template/component file types of the changed UI files;
+> 2. the localization library or custom mechanism, and the helper/pipe/directive used in templates;
+> 3. one sanitized example of a changed static UI text and one sanitized example of an existing localized text, each at most 3 lines, with texts, keys and identifiers replaced by neutral placeholders but the exact syntax (tags, attributes, bindings, pipes, function calls) preserved;
+> 4. user-facing attributes or component properties used for labels/placeholders in those files (names only);
+> 5. the observed localization key naming convention (shape only, e.g. `featureName.elementName`), from the repository profile's inferred conventions;
+> 6. per changed UI file: extraction status (PROCESSED / PROCESSED_PARTIAL / UNSUPPORTED_ADAPTER) and coverage reason codes;
+> 7. whether html@1 processed the changed UI files, and if not which adapter would be required (e.g. Angular template, JSX/TSX, Vue SFC);
+> 8. the key-index coverage status and reason codes (to judge whether indexing is complete enough for PHASE 05).
+> Do not quote any other source, rule text, translation value or file content.
+
+This identifies the adapter needed for BLK-008/OD-044. It contacts no API. Share only what you are comfortable sharing; Claude Code does not access the repository.
+
+## 4. Evidence checklist
+
+- Cursor version; step 1 text (build ID); steps 4, 5, 8, 9 texts; whether the agent saw structured data or only text.
+
+Delete the fixture afterwards: `rm -rf ~/lmcp-extract-smoke`.
+
+---
+
+# Optional regression — PHASE 03.1 (Payload Export Demo, owner-confirmed)
 
 Purpose: verify the synthetic payload export demo in Cursor: brands, dynamic tags, the exact `bulkupsert` JSON, copy, and the editable (never contacted) API endpoint. Synthetic data only; no repository is read or changed; no API request or network check is made. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected texts below were produced by the compiled server with the official MCP SDK client (Claude Code, 2026-12-04); Cursor GUI behavior is not yet verified.
 
@@ -18,7 +148,7 @@ Note the build ID. Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dis
 **Test A — Runtime identity**
 > Call `localization_health` from `localization-mcp` and quote the returned text verbatim.
 
-Expected: `Localization MCP 0.3.1 (PHASE 03.1)`, `Build: <ID from step 0> (compiled)` — `bd3f0eb4e6cb` for the delivered build —, `17 tools registered`, no `STALE PROCESS` line, all mutations `DISABLED`.
+Expected (current build): `Localization MCP 0.4.0 (PHASE 04)`, `Build: <ID from step 0> (compiled)`, `21 tools registered`, no `STALE PROCESS` line, all mutations `DISABLED`.
 
 **Test B — Open the demo**
 > Call `localization_open_payload_demo` from `localization-mcp` with no arguments.

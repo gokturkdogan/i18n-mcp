@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-04 |
-| Current phase | **PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint: implementation checkpoint (automated gates passed); owner Cursor smoke test pending; awaiting owner review** |
-| Next phase | PHASE 04 — blocked until explicit owner approval |
+| Current phase | **PHASE 04 — Static Text Extraction: conditionally approved; final acceptance review completed (automated); owner Cursor smoke test pending; awaiting owner acceptance** |
+| Next phase | PHASE 05 — blocked until explicit owner approval |
 
 ## 1. Phase table
 
@@ -15,8 +15,8 @@
 | 01.1 Cursor Compatibility, Security & Foundation Fixes | Owner-verified in Cursor (build identity, native MCP Apps, correlation, interaction) | Owner, PHASE 02 brief, 2026-12-04 |
 | 02 Git Scope Isolation Engine | **Approved** incl. final hardening; owner-reported successful Cursor smoke tests | Owner, PHASE 03 brief, 2026-12-04 |
 | 03 Repository Intelligence & Existing Key Index | **Approved**; owner-reported successful manual tests | Owner, PHASE 03.1 brief, 2026-12-04 |
-| 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | Implementation checkpoint; owner smoke test pending | — |
-| 04 Framework-Aware Static Text Extraction | Not started | — |
+| 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | **Approved**; owner-reported successful manual tests | Owner, PHASE 04 brief, 2026-12-06 |
+| 04 Framework-Aware Static Text Extraction | Implementation checkpoint (generic infrastructure + HTML adapter); owner smoke test pending; BLK-008 open | — |
 | 05 Translation & Unique Key Generation | Not started | — |
 | 06 Brand Registry & Localization API Integration | Not started | — |
 | 07 Interactive Review & Human Approval | Not started | — |
@@ -248,3 +248,43 @@ Compiled server, official MCP SDK client over stdio: version 0.3.1, `PHASE 03.1`
 
 ### 7.4 Pending
 Owner Cursor smoke test (`MANUAL_SMOKE_TEST.md` Tests A–F, incl. which clipboard mechanism works — OD-043); owner review of ADR-044…048 and OD-040…043.
+
+### 7.5 Owner acceptance (recorded 2026-12-06, PHASE 04 brief)
+PHASE 03.1 approved; the owner reported successful completion of the PHASE 03.1 manual Cursor tests (no detailed logs; which clipboard mechanism worked was not reported, so OD-043 stays open). ADR-044…048 approved within their limitations; OD-040…043 unchanged. BLK-001…BLK-008 remain open.
+
+## 8. PHASE 04 record
+
+### 8.1 Baseline
+Owner commit `0832121` ("phase 3.1"), clean tree; version 0.3.1, build `bd3f0eb4e6cb`, 17 tools; `pnpm check` exit 0 with 371/371 tests before any change.
+
+### 8.2 Implemented
+`src/extract/` (language labels, standard HTML adapter on parse5, occurrence matching, extraction engine, snapshot store) and four read-only tools (`src/tools/extraction.ts`); config `extraction.*`; error codes `PROFILE_STALE`, `PROFILE_SCOPE_MISMATCH`, `EXTRACTION_NOT_FOUND`, `EXTRACTION_STALE`, `EXTRACTION_EXPANSION_REJECTED`; `readBlobAtCommit` (read-only `cat-file <commit>:<path>`); the PHASE 03 profile validation was extracted unchanged into `validateProfileFully`; version 0.4.0 / `PHASE 04`. New dependency `parse5` 8.1.1 (+ `entities` 9.0.0), ADR-049. Semantics: `EXTRACTION_POLICY.md`; contracts: `MCP_TOOL_CONTRACTS.md` §0d; decisions ADR-049…053; open OD-044…047. Only the standard HTML adapter exists; BLK-008 stays open (no company framework evidence supplied).
+
+### 8.3 Quality gates (actual runs, 2026-12-06, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors |
+| `pnpm test` | 0 | 29 files, **412 passed** (371 previous + 41 new), 0 failed, 0 skipped |
+| `pnpm build` | 0 | — |
+| `pnpm check` | 0 | all of the above |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server, official MCP SDK client over stdio, on the `MANUAL_SMOKE_TEST.md` fixture: version 0.4.0, `PHASE 04`, build **`e63c4c7f769b`**, 21 tools, mutations disabled; extraction produced exactly the 6 documented candidates and 3 exclusions with COMPLETE coverage; narrowing kept 2 of 6; a file edit made the extraction STALE. Fixture working files and Git metadata unchanged by the tools (automated snapshot assertions; the only change was the deliberate step-9 edit).
+
+### 8.4 Performance (synthetic, compiled server)
+20 changed HTML files × 300 lines: 400 candidates, extract 4.4 s, validate 3.1 s; 100 files: 2 000 candidates, extract 16.0 s, validate 10.5 s (dominated by mandatory full scope and profile revalidation).
+
+### 8.5 Pending
+Owner Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 04 steps 1–9); optional owner Atlas diagnostic for BLK-008/OD-044; owner review of ADR-049…053 and OD-044…047.
+
+### 8.6 Final acceptance review (2026-12-06)
+Owner decisions recorded: ADR-049…053 conditionally accepted subject to this review; OD-044 (adapter selection requires evidence), OD-045 (rich text/interpolation unsupported), OD-046 (custom properties uncertain), OD-047 (language hints diagnostic only). Confirmed defects corrected (ADR-054): structural identity now precedes identical text; movement safety covers MODIFIED and weakly replaced values; unsupported-syntax and unreadable changed sources count as move evidence; identifier-looking visible text kept with a hint; internal whitespace changes ambiguous and inline white-space styles honored; scope exclusions visible in coverage; snapshots carry binding consumption rules.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` / `lint` / `test` / `build` / `check` | 0 / 0 / 0 / 0 / 0 | **435 passed** in 30 files (412 previous + 23 new), 0 failed, 0 skipped |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client, strict output-schema validation): version 0.4.0, `PHASE 04`, build **`18f51c3b02c8`**, 21 tools, mutations disabled; the smoke fixture produced the documented 6 candidates and 3 exclusions with `consumption COMPLETE_FOR_SUPPORTED_FILES`; narrowing and staleness as documented; the fixture's working files, `.git/index` bytes and mtime, HEAD, config and refs were unchanged except the deliberate step-9 edit.

@@ -3,6 +3,7 @@ import { createGitRunner } from "../../src/git/git-runner.js";
 import { connectHarness, structured } from "../helpers/harness.js";
 import { fixtureRepo, isolatedGitHome, snapshotRepo } from "../helpers/temp-repo.js";
 import { blockedAttempts } from "../setup/network-guard.js";
+import { TOOL_INFO } from "../../src/tools/tool-info.js";
 
 /** MCP-level tests of the synthetic payload export demo (PHASE 03.1, MCP_TOOL_CONTRACTS §0c). */
 
@@ -170,7 +171,7 @@ describe("PHASE 03.1 payload export demo tools", () => {
     await update({ selectedBrandIds: ["beymen", "network"], tags: ["atlas", "x"], workflowMode: "DIRECT_API_SUBMISSION" });
     expect(snapshotRepo(repo.root)).toEqual(before);
     expect(structured(await h.client.callTool({ name: "localization_validate_git_scope", arguments: { scopeId: scan.scope.scopeId } }))).toMatchObject({ status: "VALID" });
-    expect(structured(await h.client.callTool({ name: "localization_health", arguments: {} }))).toMatchObject({ mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" }, build: { registeredToolCount: 17 } });
+    expect(structured(await h.client.callTool({ name: "localization_health", arguments: {} }))).toMatchObject({ mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" }, build: { registeredToolCount: TOOL_INFO.length } });
     expect(blockedAttempts).toEqual([]);
   });
 });

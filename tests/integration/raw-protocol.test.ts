@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
-import { createTempRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
+import { createTempRepo, fixtureRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
 import { lumenRepo } from "../helpers/intel-fixture.js";
 
 /**
@@ -179,6 +179,23 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       workflowMode: "DIRECT_API_SUBMISSION",
     });
     expect(updated.structuredContent).toMatchObject({ preview: { ready: true, counts: { records: 1 } }, endpoint: { locallyAllowlisted: true, approvedForLiveExecution: false, networkActivity: "none" }, directSubmission: { enabled: false }, apiRequestSent: false });
+  });
+
+  it("PHASE 04: scan, discovery and static text extraction through the compiled server", async () => {
+    const page = fixtureRepo({ "page.html": "<main>\n  <h2>Ürün Detayları</h2>\n</main>\n" });
+    try {
+      page.write("page.html", "<main>\n  <h2>Ürün Detayları</h2>\n  <button>Keşfet</button>\n</main>\n");
+      const scanned = await call("localization_scan_git_scope", { workspacePath: page.root, useRoots: false });
+      const scopeId = (scanned.structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extracted = await call("localization_extract_static_texts", { scopeId, profileId });
+      const sc = extracted.structuredContent as { extractionStatus: string; extraction: { extractionId: string }; candidatePreview: Array<{ display: string; classification: string; range: { startLine: number } }> };
+      expect(sc.extractionStatus).toBe("CREATED");
+      expect(sc.candidatePreview.map((c) => [c.display, c.classification, c.range.startLine])).toEqual([["Keşfet", "ADDED", 3]]);
+      expect((await call("localization_validate_extraction", { extractionId: sc.extraction.extractionId })).structuredContent).toMatchObject({ status: "VALID" });
+    } finally {
+      page.cleanup();
+    }
   });
 
   it("errors are structured too", async () => {

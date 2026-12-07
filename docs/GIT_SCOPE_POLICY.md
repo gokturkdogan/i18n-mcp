@@ -155,7 +155,7 @@ Per eligible file the snapshot keeps: current path, baseline path, baseline comm
 
 ## 8. Occurrence-level eligibility — PHASE 04 responsibility (REQ-GIT-005…007, REQ-GIT-011)
 
-PHASE 02 stops at file and line-range evidence. The rules below are what PHASE 04 must implement on top of that evidence; they are not implemented yet.
+PHASE 02 stops at file and line-range evidence. PHASE 04 implements the rules below for the standard HTML adapter (`EXTRACTION_POLICY.md` §7–§8); it adds the read-only `cat-file <headOid>:<path>` form (already allowlisted `cat-file`, no filters/textconv) to read baselines of deleted and narrowed-out files as move evidence, and no new Git subcommand.
 
 A changed file does **not** make all of its text eligible.
 

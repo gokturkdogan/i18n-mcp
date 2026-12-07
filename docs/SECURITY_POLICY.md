@@ -103,6 +103,11 @@
 - Tags, keys and values are validated without rewriting; control/invisible characters in tags and keys are rejected. The demo uses synthetic entries only and never reads repositories.
 - Export authorizes nothing: copying JSON or editing the endpoint changes no repository, Git or API state; any execution-relevant change invalidates a plan-bound approval.
 
+### 4.4c Static text extraction (PHASE 04)
+- Extraction requires fully revalidated server-owned scope and profile evidence; it never accepts caller-supplied paths, content, offsets or ranges and never expands the scope (candidates only inside exact authorized ranges of eligible files).
+- HTML is parsed with parse5 as data (no scripts, templates, expressions, DOM or dependencies are executed or loaded). Source text — including instruction-like text — is returned only as labelled repository-derived data and cannot change tool behavior.
+- Context files of the original scope are read only through the path guard and hardened `cat-file` (no filters, no textconv, no lazy fetch); they never become candidates. No new Git subcommand, no network, no source or Git mutation.
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

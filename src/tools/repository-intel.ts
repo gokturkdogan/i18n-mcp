@@ -298,6 +298,36 @@ function requireProfile(ctx: ToolContext, profileId: string): { profile: Reposit
   return found;
 }
 
+export type ProfileValidationStatus = "VALID" | "STALE" | "EXPIRED" | "UNKNOWN_PROFILE" | "REPOSITORY_UNAVAILABLE" | "VALIDATION_FAILED";
+
+/**
+ * FULL profile validation (identity, associated scope revalidation, complete re-collection and re-hash).
+ * Any non-VALID outcome invalidates the profile permanently. Used by the validate tool and by PHASE 04
+ * before authoritative extraction (quick freshness checks are never sufficient there).
+ * Callers hold a concurrency slot.
+ */
+export async function validateProfileFully(ctx: ToolContext, config: Config, p: RepositoryProfile): Promise<{ status: ProfileValidationStatus; reasons: FreshnessReason[] }> {
+  const result = await (async (): Promise<{ status: ProfileValidationStatus; reasons: FreshnessReason[] }> => {
+    const sticky = ctx.profileStore.invalidation(p.profileId);
+    if (sticky) return { status: "STALE", reasons: [{ code: "PREVIOUSLY_INVALIDATED", detail: `profile invalidated at ${sticky.at}; run a new discovery` }, ...sticky.reasons] };
+    const candidate = await validateCandidate("argument", p.repository.root, { git: ctx.git, installDir: ctx.installDir, homedir: ctx.homedir, allowedRoots: config.workspace.allowedRoots });
+    if (candidate.status !== "valid" || candidate.repositoryRoot !== p.repository.root) {
+      return { status: "REPOSITORY_UNAVAILABLE", reasons: [{ code: "REPOSITORY_IDENTITY_CHANGED", detail: candidate.reason ?? "repository root no longer resolves to the same canonical root" }] };
+    }
+    const scopeFound = ctx.scopeStore.lookup(p.scope.scopeId);
+    if (!scopeFound.ok) return { status: "STALE", reasons: [{ code: "ASSOCIATED_SCOPE_UNAVAILABLE", detail: `associated scope ${scopeFound.reason}; run a new scan and discovery` }] };
+    const sv = await revalidateScope(ctx, config, scopeFound.scope);
+    if (sv.status !== "VALID") return { status: "STALE", reasons: [{ code: "ASSOCIATED_SCOPE_STALE", detail: `${sv.status}: ${sv.reasons.map((r) => r.code).join(", ")}` }] };
+    const fresh = await collectProfile(ctx.git, scopeFound.scope, config.scope.excludedDirectories, limitsOf(config));
+    if (fresh.kind === "blocked") return { status: "VALIDATION_FAILED", reasons: [{ code: "DISCOVERY_FAILED", detail: `${fresh.code}: ${fresh.message}` }] };
+    const reasons = compareProfiles(p, fresh.evidence);
+    if (reasons.some((r) => r.code === "INTEGRITY_FAILURE")) return { status: "VALIDATION_FAILED", reasons };
+    return { status: reasons.length === 0 ? "VALID" : "STALE", reasons };
+  })();
+  if (result.status !== "VALID") ctx.profileStore.invalidate(p.profileId, result.reasons);
+  return result;
+}
+
 export function registerRepositoryIntelTools(ctx: ToolContext): void {
   const ro = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -494,7 +524,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
         }
         return withSlot(ctx, config, async () => {
           let reasons: FreshnessReason[];
-          const sticky = ctx.profileStore.invalidation(p.profileId);
+    const sticky = ctx.profileStore.invalidation(p.profileId);
           if (sticky) reasons = [{ code: "PREVIOUSLY_INVALIDATED", detail: `profile invalidated at ${sticky.at}; run a new discovery` }, ...sticky.reasons];
           else {
             reasons = await freshnessProblems(ctx.git, p, internals);
@@ -570,24 +600,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
           return textAndStructured(`Profile ${args.profileId}: ${status}.`, { profileId: args.profileId, status, reasons: [], fingerprint: null, checkedAt, note });
         }
         const p = found.profile;
-        const result = await withSlot(ctx, config, async (): Promise<{ status: z.infer<typeof ValidateOutput>["status"]; reasons: FreshnessReason[] }> => {
-          const sticky = ctx.profileStore.invalidation(p.profileId);
-          if (sticky) return { status: "STALE", reasons: [{ code: "PREVIOUSLY_INVALIDATED", detail: `profile invalidated at ${sticky.at}; run a new discovery` }, ...sticky.reasons] };
-          const candidate = await validateCandidate("argument", p.repository.root, { git: ctx.git, installDir: ctx.installDir, homedir: ctx.homedir, allowedRoots: config.workspace.allowedRoots });
-          if (candidate.status !== "valid" || candidate.repositoryRoot !== p.repository.root) {
-            return { status: "REPOSITORY_UNAVAILABLE", reasons: [{ code: "REPOSITORY_IDENTITY_CHANGED", detail: candidate.reason ?? "repository root no longer resolves to the same canonical root" }] };
-          }
-          const scopeFound = ctx.scopeStore.lookup(p.scope.scopeId);
-          if (!scopeFound.ok) return { status: "STALE", reasons: [{ code: "ASSOCIATED_SCOPE_UNAVAILABLE", detail: `associated scope ${scopeFound.reason}; run a new scan and discovery` }] };
-          const sv = await revalidateScope(ctx, config, scopeFound.scope);
-          if (sv.status !== "VALID") return { status: "STALE", reasons: [{ code: "ASSOCIATED_SCOPE_STALE", detail: `${sv.status}: ${sv.reasons.map((r) => r.code).join(", ")}` }] };
-          const fresh = await collectProfile(ctx.git, scopeFound.scope, config.scope.excludedDirectories, limitsOf(config));
-          if (fresh.kind === "blocked") return { status: "VALIDATION_FAILED", reasons: [{ code: "DISCOVERY_FAILED", detail: `${fresh.code}: ${fresh.message}` }] };
-          const reasons = compareProfiles(p, fresh.evidence);
-          if (reasons.some((r) => r.code === "INTEGRITY_FAILURE")) return { status: "VALIDATION_FAILED", reasons };
-          return { status: reasons.length === 0 ? "VALID" : "STALE", reasons };
-        });
-        if (result.status !== "VALID") ctx.profileStore.invalidate(p.profileId, result.reasons);
+        const result = await withSlot(ctx, config, () => validateProfileFully(ctx, config, p));
         const structured: z.infer<typeof ValidateOutput> = { profileId: p.profileId, status: result.status, reasons: result.reasons, fingerprint: p.fingerprint, checkedAt, note };
         const text = [`Profile ${p.profileId}: ${result.status}`, ...result.reasons.map((r) => `- ${r.code}: ${r.detail}${r.paths ? ` (${r.paths.slice(0, 10).join(", ")})` : ""}`), note].join("\n");
         return textAndStructured(text, structured);

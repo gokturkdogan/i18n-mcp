@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 (PHASE 03.1) |
+| Last updated | 2026-12-06 (PHASE 04) |
 
 Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a specific capability until resolved; they never block mock-mode development unless stated. A recommendation is **[PROVISIONAL]** until the owner approves it.
 
@@ -17,7 +17,7 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | BLK-005 | Live API writes | Plain-HTTP internal endpoint: owner confirmation of internal network policy required. | Owner / security | SECURITY_POLICY §4.6 |
 | BLK-006 | Live API writes | `lastModifiedId` semantics unconfirmed (examples used `0` and `1`). | API team | U-API-14, OD-005 |
 | BLK-007 | Any mutation (API or source) | A trusted human confirmation channel has not been sufficiently verified. **Partial evidence (owner, 2026-12-04):** agent-initiated elicitation displayed a real Cursor dialog and returned `accepted` (EVIDENCE-006). **Still unverified:** decline, cancel/dismiss, timeout in Cursor; app-initiated elicitation (static risk S-8); plan-bound confirmation (future). | RETEST-06/07 + owner decision OD-003/OD-031 | ADR-009 |
-| BLK-008 | PHASE 04 adapter work | Target frameworks and representative repositories not yet identified. PHASE 03 detection was verified on synthetic fixtures only; this does not establish company framework or localization support (an optional owner-run read-only discovery in Cursor may supply evidence). | Owner | OD-012, OD-013 |
+| BLK-008 | Framework-specific extraction adapters | Target frameworks and representative repositories not yet identified. PHASE 04 implemented only the generic HTML adapter on synthetic fixtures (ADR-052). PHASE 03 detection was verified on synthetic fixtures only; this does not establish company framework or localization support (an optional owner-run read-only discovery in Cursor may supply evidence). | Owner | OD-012, OD-013 |
 
 ## 2. Open decisions
 
@@ -65,4 +65,8 @@ Open decisions (OD) need an owner or external answer. Blockers (BLK) prevent a s
 | OD-040 | API-side tag rules (allowed characters, length, count, whether an empty tag array is valid) and the meaning of tags | Confirm with the API team / keep provisional product validation | Keep the provisional validation (ADR-045) and the "at least one tag" product rule until the API contract states otherwise. | PHASE 06 |
 | OD-041 | How destinations other than the owner default become authorized for live execution | Compiled-in list changed per owner change request / signed or owner-protected local list / none | Keep compiled-in only (current); decide with BLK-004/005 in PHASE 06. Never tool input, repository content or agent-editable configuration. | PHASE 06 |
 | OD-042 | Retention and privacy of executed payloads (REQ-PAY-009) | In-memory per session / local file with retention / none | Decide with the recovery manifest design (OD-016); payloads contain no secrets but contain unreleased texts. | PHASE 09 |
-| OD-043 | Clipboard support in Cursor's MCP Apps sandbox | Clipboard API / selection copy / host-mediated action / manual selection only | Owner observes in the PHASE 03.1 smoke test which mechanism works; the view never claims success it did not observe. | PHASE 07 |
+| OD-043 | Clipboard support in Cursor's MCP Apps sandbox | Clipboard API / selection copy / host-mediated action / manual selection only | The owner reported successful PHASE 03.1 manual tests but not which copy mechanism worked; still open until that observation is recorded. The view never claims success it did not observe. | PHASE 07 |
+| OD-044 | First framework-specific extraction adapter | — | **Owner direction (PHASE 04 final brief):** selection requires representative evidence (owner diagnostic in `MANUAL_SMOKE_TEST.md`); no adapter is implemented speculatively. | Before PHASE 05 automation on company code |
+| OD-045 | Rich text and interpolation | — | **Decided by owner (PHASE 04 final brief):** remain unsupported and explicitly excluded (`MIXED_INLINE_CONTENT`, `TEMPLATE_EXPRESSION_OR_INTERPOLATION`). | — |
+| OD-046 | Unknown custom-component properties | — | **Decided by owner (PHASE 04 final brief):** remain UNCERTAIN (never candidates) until evidence-based support is approved. | — |
+| OD-047 | Language hints | — | **Decided by owner (PHASE 04 final brief):** diagnostic labels only, never automatic exclusion rules. | — |

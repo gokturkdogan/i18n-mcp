@@ -284,6 +284,23 @@ export async function readBlob(git: GitRunner, root: string, oid: string, maxByt
 }
 
 /**
+ * Reads `<commit>:<path>` (no filters, no textconv; `cat-file` is allowlisted). Used by PHASE 04 for baseline
+ * evidence of files that are not eligible scope files (deleted or narrowed-out files). "MISSING" when the path
+ * does not exist in that commit; null when larger than maxBytes.
+ */
+export async function readBlobAtCommit(git: GitRunner, root: string, commitOid: string, path: string, maxBytes: number): Promise<Buffer | null | "MISSING"> {
+  if (!OID.test(commitOid)) throw new GitStateError("GIT_OUTPUT_INVALID", "invalid commit id");
+  if (path.length === 0 || path.includes("\0") || path.startsWith("/")) throw new GitStateError("GIT_OUTPUT_INVALID", "invalid path");
+  const spec = `${commitOid}:${path}`;
+  const size = await run(git, root, ["cat-file", "-s", spec]);
+  if (size.exitCode !== 0) return "MISSING";
+  if (Number(size.stdout.trim()) > maxBytes) return null;
+  const blob = await run(git, root, ["cat-file", "blob", spec]);
+  if (blob.exitCode !== 0) throw new GitStateError("GIT_COMMAND_FAILED", "git cat-file blob failed");
+  return blob.bytes;
+}
+
+/**
  * Enumerates every configured filter driver (any config scope) and returns
  * `-c` overrides that disable its clean/smudge/process commands. Attributes can
  * name a driver from sources `--attr-source` does not cover (.git/info/attributes,

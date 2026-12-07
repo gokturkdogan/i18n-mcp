@@ -75,6 +75,19 @@ export const ConfigSchema = z.strictObject({
       maxCheckKeys: z.int().min(1).max(1_000).default(200),
     })
     .prefault({}),
+  /** Static text extraction limits (PHASE 04, EXTRACTION_POLICY §10). File size and edit distance reuse scope.* limits. */
+  extraction: z
+    .strictObject({
+      maxTotalParsedBytes: z.int().min(1024 * 1024).max(1024 * 1024 * 1024).default(64 * 1024 * 1024),
+      maxNodesPerFile: z.int().min(100).max(2_000_000).default(100_000),
+      maxCandidates: z.int().min(1).max(100_000).default(5_000),
+      maxMatchingCells: z.int().min(1_000).max(50_000_000).default(1_000_000),
+      maxListedExclusions: z.int().min(10).max(100_000).default(5_000),
+      maxExtractions: z.int().min(1).max(32).default(8),
+      ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
+      maxResponseItems: z.int().min(10).max(2_000).default(200),
+    })
+    .prefault({}),
   api: z
     .strictObject({
       /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */

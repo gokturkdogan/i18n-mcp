@@ -165,4 +165,4 @@ TypeScript path aliases (`@/…`) and package re-exports are not resolved (unbou
 
 ## 15. Future responsibilities
 
-PHASE 04 consumes the scope (`scopeId`) for extraction and the profile for mechanism/helper evidence; PHASE 05 uses rule provenance, semantic excerpts (as repository-derived data) and the checker for proposals, adds same-session reservations and must treat `UNCERTAIN` as not available; PHASE 06 adds remote existence checks where an API mechanism exists (BLK-001).
+PHASE 04 (implemented) consumes the scope (`scopeId`) and the fully revalidated profile for localization-mechanism, framework and rule evidence (`EXTRACTION_POLICY.md` §2–§4); the full validation is shared (`validateProfileFully`); PHASE 05 uses rule provenance, semantic excerpts (as repository-derived data) and the checker for proposals, adds same-session reservations and must treat `UNCERTAIN` as not available; PHASE 06 adds remote existence checks where an API mechanism exists (BLK-001).

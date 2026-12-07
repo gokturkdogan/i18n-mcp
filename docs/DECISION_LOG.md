@@ -211,28 +211,55 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Decision:** Before every key check: HEAD, branch, raw Git status and size/mtime/inode of every input (documented limit: same-size, same-mtime, same-inode rewrites). Full validation re-collects and re-hashes all inputs and revalidates the associated scope. Stale is permanent per profile; refresh = new discovery with a new `profileId`. Default retention lowered to 4 profiles after measuring ~35–86 MB retained per profile at 16k–52k keys.
 
 ### ADR-044 — Single pure payload builder and export format (PHASE 03.1)
-- **Status:** Proposed — verified by automated tests; owner review pending.
+- **Status:** **Approved — owner, PHASE 04 brief (2026-12-06), within its documented limitations** (PHASE 03.1 approved; owner-reported successful PHASE 03.1 manual tests). Previously: Proposed — verified by automated tests; owner review pending.
 - **Owner requirements:** REQ-PAY-002…004 (exact array, reusable builder, manual export).
 - **Provisional technical decisions:** entries in input order, brands in registry order; export text = `JSON.stringify(payload, null, 2)` without trailing newline, SHA-256 as payload identity; reject-not-repair validation; limits 1 000 entries / key 512 / value 4 000 characters / 4 MiB; values may contain tab and line breaks (JSON-escaped), other control characters and unpaired surrogates are rejected; keys reject surrounding whitespace and control/invisible characters; duplicate brands/tags are removed and reported. The compatibility probe's server action now uses this builder (no second generator); its in-page display helper is unchanged.
 
 ### ADR-045 — Dynamic tag model (PHASE 03.1)
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 04 brief (2026-12-06), within its documented limitations** (PHASE 03.1 approved; owner-reported successful PHASE 03.1 manual tests). Previously: Proposed — owner review pending.
 - **Owner requirement:** REQ-PAY-001 (several tags, default `atlas`, removable, array on every record).
 - **Provisional:** separators whitespace and comma; exact (case-sensitive) de-duplication; rejection of control/invisible characters, embedded separators, > 100 characters, > 20 tags; at least one tag for a ready export (product rule, not an API rule; OD-040). Implemented as import-free functions shared by the server and the page.
 
 ### ADR-046 — Endpoint model: syntax ≠ compiled-in allowlist ≠ execution approval (PHASE 03.1)
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 04 brief (2026-12-06), within its documented limitations** (PHASE 03.1 approved; owner-reported successful PHASE 03.1 manual tests). Previously: Proposed — owner review pending.
 - **Owner requirement:** REQ-PAY-005/006 (exact editable default, reset, empty allowed in manual export, separate authorization).
 - **Decision:** pure WHATWG parsing with explicit pre-checks (scheme `http`/`https` with `//`, no credentials incl. bare `@`, no fragment, whitespace, control/invisible characters or backslash, ≤ 2 048 characters); canonical form reported. The allowlist stays **compiled-in** as specified in PHASE 00 (`API_CONTRACT` §6) — a config-file extension was prototyped and removed because an agent with terminal access could edit configuration; further destinations need an owner-approved mechanism (OD-041). `approvedForLiveExecution` is always false. No network activity.
 - **Existing test refined:** `side-effects.test.ts` "contains no network client code and no Beymen host" previously forbade the host in every source file; it now allows exactly one occurrence — the exact default constant — in `src/payload/endpoint.ts` (which must itself contain no network code) and still forbids it everywhere else; it additionally forbids `node:dns` imports. Owner requirement for the default URL; disclosed in the PHASE 03.1 report.
 
 ### ADR-047 — Execution-plan identity (PHASE 03.1)
-- **Status:** Proposed — owner review pending.
+- **Status:** **Approved — owner, PHASE 04 brief (2026-12-06), within its documented limitations** (PHASE 03.1 approved; owner-reported successful PHASE 03.1 manual tests). Previously: Proposed — owner review pending.
 - **Decision:** `computePlanFingerprint` = SHA-256 of canonical JSON over workflow mode, scopeId, profileId, entries (key, tr, en), brand IDs, tags, payload SHA-256, endpoint (DIRECT mode only; unused and therefore unbound in MANUAL_EXPORT) and source patch identity. Comparison yields NO_PRIOR_PLAN / UNCHANGED / INVALIDATED. Identity only — no approval exists before PHASE 07.
 
 ### ADR-048 — Synthetic payload export demo as a second MCP App (PHASE 03.1)
-- **Status:** Proposed — verified by automated tests; Cursor GUI verification pending.
+- **Status:** **Approved — owner, PHASE 04 brief (2026-12-06), within its documented limitations** (PHASE 03.1 approved; owner-reported successful PHASE 03.1 manual tests). Previously: Proposed — verified by automated tests; Cursor GUI verification pending.
 - **Decision:** separate resource and two tools (model-visible opener with optional text-mode export; app-only update). The view holds no authoritative data: payloads, counts, endpoint assessment and plan fingerprint come from the server per demo session and strictly increasing revision; stale/foreign results are rejected in the view and stale revisions on the server (`STALE_REVISION`). Clipboard: Clipboard API, then selection copy; success is reported only if one of them succeeded, otherwise the read-only JSON text area is selected for manual copy (host permission unverified, OD-043). The compatibility probe is unchanged.
+
+### ADR-049 — parse5 for the standard HTML adapter (PHASE 04)
+- **Status:** **Conditionally accepted — owner, PHASE 04 final acceptance brief (2026-12-06), subject to the focused review** (review performed; corrections in ADR-054). Previously: Proposed — owner review pending.
+- **Decision:** `parse5` 8.1.1 (exact pin; MIT; ESM; Node ≥ 20.19; one dependency `entities` 9.0.0). WHATWG-conformant tokenizer and tree builder with source locations: exact UTF-16 offsets into the original text (verified: CRLF counted, entities kept in the raw slice, decoded values provided), attribute locations, parse-error callbacks, no DOM, no script execution, no network.
+- **Alternatives:** hand-written tokenizer (rejected: named character references and tokenizer states are error-prone; correctness of exact offsets is critical); `htmlparser2` (not spec-conformant; four packages); `node-html-parser`/`cheerio`/`jsdom` (no exact source locations, larger, DOM/serialization oriented — the brief forbids DOM round trips).
+- **Security:** input is untrusted text only; the parser does not fetch, execute or evaluate; recursion is bounded by the engine (`maxNodesPerFile`, depth 400). `pnpm audit`: no known vulnerabilities.
+
+### ADR-050 — Occurrence matching from Git line evidence, hunk alignment and a scope-wide deletion pool (PHASE 04)
+- **Status:** **Conditionally accepted — owner, PHASE 04 final acceptance brief (2026-12-06), subject to the focused review** (review performed; corrections in ADR-054). Previously: Proposed — verified by automated tests; owner review pending.
+- **Decision:** `EXTRACTION_POLICY.md` §7: unchanged lines map 1:1 to the baseline (UNCHANGED); inside a hunk, LCS by value (FORMATTING_ONLY) then by slot (MODIFIED); leftovers are additions resolved against a deletion pool over all HTML files of the original scope (MOVED_UNCHANGED / AMBIGUOUS) and against identical unchanged siblings (AMBIGUOUS). Bounded by `maxMatchingCells`. Conservative: uncertainty never becomes a candidate.
+
+### ADR-051 — Extraction snapshots and candidate identity (PHASE 04)
+- **Status:** **Conditionally accepted — owner, PHASE 04 final acceptance brief (2026-12-06), subject to the focused review** (review performed; corrections in ADR-054). Previously: Proposed — owner review pending.
+- **Decision:** random `extractionId`/`candidateId` (correlation only), deterministic candidate fingerprints and an ID-free snapshot fingerprint (scope fingerprint + profile inputs digest instead of random scope/profile IDs, so identical evidence ⇒ identical fingerprint); deep-frozen bounded in-memory store; sticky family invalidation; narrowing preserves IDs.
+
+### ADR-052 — HTML-only adapter in PHASE 04; framework syntax explicitly unsupported (BLK-008)
+- **Status:** **Conditionally accepted — owner, PHASE 04 final acceptance brief (2026-12-06), subject to the focused review** (review performed; corrections in ADR-054). Previously: Proposed — owner review pending.
+- **Decision:** no company framework evidence was supplied, so only the standard HTML adapter is implemented. JSX/TSX, Vue, Svelte and Angular template semantics are not supported: such changed files are `UNSUPPORTED_ADAPTER`, framework syntax inside HTML is `UNSUPPORTED` and coverage is `PARTIAL`. The TypeScript parser is not used for extraction until evidence justifies a JSX/TS adapter (OD-044).
+
+### ADR-053 — Full validation is mandatory before extraction; shared `validateProfileFully` (PHASE 04)
+- **Status:** **Conditionally accepted — owner, PHASE 04 final acceptance brief (2026-12-06), subject to the focused review** (review performed; corrections in ADR-054). Previously: Proposed — owner review pending.
+- **Decision:** the PHASE 03 validate tool's logic was extracted unchanged into `validateProfileFully` and is used by extraction, extraction validation and narrowing together with scope revalidation and input re-hashing. Quick freshness checks never suffice for authoritative extraction.
+
+### ADR-054 — PHASE 04 final review corrections (structural identity, movement safety, rendered text, coverage)
+- **Status:** Verified by automated tests (435 tests); owner acceptance pending.
+- **Confirmed defects and corrections:** (1) identical text took precedence over structural identity inside a changed block (brief Case A lost the new occurrence) → unique-id anchors (file-wide, same tag) and attribute-bearing structural signatures are paired before text; (2) movement was checked only for additions, so existing text moved into a slot holding different text became a trusted MODIFIED candidate → move resolution covers MODIFIED (→ AMBIGUOUS) and weakly replaced values are move sources; (3) text removed from changed files without an adapter (JSX/TS) or from unreadable changed source files was not considered as move evidence → `POSSIBLE_MOVE_FROM_UNSUPPORTED_SOURCE` / `MOVE_EVIDENCE_INCOMPLETE`; (4) visible text that looked like an identifier was excluded as technical → candidate with `LOOKS_LIKE_IDENTIFIER` review hint (URLs and e-mail addresses stay technical); (5) internal whitespace changes were labelled formatting-only → `AMBIGUOUS (WHITESPACE_CHANGE_SEMANTICS_UNKNOWN)`, and inline `white-space` styles make whitespace significant; (6) scope exclusions of changed source/UI files were not visible in extraction coverage → `SCOPE_EXCLUDED_CHANGED_FILES` (PARTIAL); (7) consumption rules were documentation only → every snapshot carries `consumption { mode, candidatesOnly, rules }`.
+- **Changed existing test:** `extract-html.test.ts` expected `product_card` visible text to be TECHNICAL; it now expects a candidate with the `LOOKS_LIKE_IDENTIFIER` hint (owner requirement §4).
 
 ## Dependency justifications (INV-010)
 
@@ -241,6 +268,7 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 | `@modelcontextprotocol/server` | 2.4.0 | runtime | Official MCP TypeScript SDK (server, stdio transport) |
 | `@modelcontextprotocol/ext-apps` | 2.0.4 | runtime | Official MCP Apps helpers and `App` view class |
 | `zod` | 4.6.7 | runtime | Schema validation (SDK peer, config, tool inputs) |
+| `parse5` | 8.1.1 | runtime (PHASE 04) | Spec-conformant HTML parsing with exact source locations for the HTML extraction adapter (ADR-049); brings `entities` 9.0.0 transitively |
 | `@modelcontextprotocol/client` | 2.4.0 | dev | Official SDK client for integration tests |
 | `typescript` | 6.0.3 | runtime (since PHASE 03) | Compiler (ADR-021); its parser API is used at runtime for read-only static analysis of repository files (ADR-040) |
 | `@types/node` | 24.19.4 | dev | Node type definitions |

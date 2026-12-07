@@ -60,7 +60,20 @@ Resource `ui://localization-mcp/payload-export-demo` (`text/html;profile=mcp-app
 | `localization_open_payload_demo` | model + app | `{ selectedBrandIds?: BrandId[], tags?: string[] }` (optional, text-mode export for hosts without MCP Apps) | session state (`demoSessionId`, brands, synthetic entries, defaults `{tags: ["atlas"], endpoint, workflowMode: MANUAL_EXPORT}`, limits, build) + `preview` (null unless brands were given) | Text contains the notice, the JSON (if requested) and a server-written session marker. No brand preselected in the view. |
 | `localization_payload_demo_update` | **app only** | `{ demoSessionId, revision (strictly increasing), selectedBrandIds, selectedEntryKeys (synthetic only), tags, endpoint (text, ≤4096), workflowMode }` | `preview { ready, json, sha256, payload, counts, issues, tagErrors, validity }`, `endpoint { syntax, isDefault, locallyAllowlisted, approvedForLiveExecution: false, liveExecutionBlockers, networkActivity: "none" }`, `plan { fingerprint, approvalImpact: NO_PRIOR_PLAN/UNCHANGED/INVALIDATED, boundValues }`, `directSubmission { enabled: false, reasons }`, `apiRequestSent: false`, `repositoryModified: false`, session | `STALE_REVISION` for non-increasing revisions; `PROBE_SESSION_NOT_FOUND` for unknown/expired/malformed sessions; `INVALID_INPUT` for non-synthetic entries. |
 
-New error code: `STALE_REVISION`. There is no generic HTTP/request tool and no submission tool. Tool count: **17** (`localization_health` counts actual registrations).
+New error code: `STALE_REVISION`. There is no generic HTTP/request tool and no submission tool. Tool count after PHASE 03.1: 17.
+
+## 0d. Static text extraction tools (PHASE 04) — read-only
+
+Model-visible, read-only/non-destructive, validated input/output, `structuredContent` plus a text summary listing the candidates (the Cursor agent was observed to receive text); every response carries a repository-content notice and `authorization: "none"` where applicable. Semantics: `EXTRACTION_POLICY.md`.
+
+| Tool | Input | Output (structured) | Failures |
+|---|---|---|---|
+| `localization_extract_static_texts` | `{ scopeId, profileId }` | `extractionStatus` CREATED/BLOCKED; summary (`extractionId`, `rootExtractionId`, `parentExtractionId`, `fingerprint`, times, repository, baseline, scope, profile `{profileId, fingerprint, inputsDigest}`, adapters, counts, coverage `{status COMPLETE/PARTIAL, requiresReview, reasons}`, `candidatesInSnapshot`, warnings); `candidatePreview` (≤ 50, flagged when truncated); `blocking`; `consumptionNote` | `SCOPE_NOT_FOUND`, `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`, `PROFILE_SCOPE_MISMATCH`, `SCOPE_STALE`, `PROFILE_STALE`, `SCOPE_BUSY`; BLOCKED codes `STALE_SOURCE`, `LIMIT_EXCEEDED`, `INCONSISTENT_STATE`, `GIT_FAILURE` |
+| `localization_get_extraction` | `{ extractionId, section = candidates \| summary \| exclusions \| files, offset, limit (≤ extraction.maxResponseItems), path? }` | summary + the section (+ `page`) | `EXTRACTION_NOT_FOUND` |
+| `localization_validate_extraction` | `{ extractionId }` | `{ extractionId, status VALID/STALE/EXPIRED/UNKNOWN_EXTRACTION/VALIDATION_FAILED, reasons, fingerprint, checkedAt, note }` | `SCOPE_BUSY` |
+| `localization_narrow_extraction` | `{ extractionId, keepCandidateIds \| removeCandidateIds }` | `{ extraction (child summary), removedCandidateIds, authorization }` | `EXTRACTION_EXPANSION_REJECTED`, `EXTRACTION_STALE`, `EXTRACTION_NOT_FOUND`, `INVALID_INPUT` |
+
+Candidate fields: `EXTRACTION_POLICY.md` §9. Summaries include `consumption { mode COMPLETE_FOR_SUPPORTED_FILES / PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT, candidatesOnly: true, rules }` (§11), inherited by narrowed extractions. New error codes: `PROFILE_STALE`, `PROFILE_SCOPE_MISMATCH`, `EXTRACTION_NOT_FOUND`, `EXTRACTION_STALE`, `EXTRACTION_EXPANSION_REJECTED`. Tool count: **21**.
 
 The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
 

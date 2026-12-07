@@ -87,6 +87,8 @@ Principles retained from PHASE 00: discovery is read-only and bounded; locations
 
 ### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
 
+**Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots. Authoritative semantics: `EXTRACTION_POLICY.md`. The PHASE 00 adapter interface below remains the direction for future framework adapters (BLK-008, OD-044); the implemented adapter covers parsing, occurrence discovery and context classification, while matching, eligibility and snapshots are shared engine stages.
+
 ```
 interface FrameworkAdapter {
   id: string                                   // e.g. "react-tsx"

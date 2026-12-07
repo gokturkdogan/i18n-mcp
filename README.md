@@ -11,11 +11,11 @@ A local MCP server, used from Cursor IDE, that will automate the localization st
 
 ## Status
 
-**PHASE 03.1 — Dynamic Tags, Payload Export & Configurable API Endpoint (v0.3.1).** The server runs over stdio and exposes **17 read-only tools**: diagnostics (health, capabilities, workspace, confirmation and MCP Apps probes), Git scope tools (scan, get, validate, narrow), repository intelligence tools (discover, get profile, check existing keys, validate profile) and a synthetic payload export demo (brands, dynamic tags, exact `bulkupsert` JSON with copy, editable endpoint that is never contacted). There is no extraction, translation, key generation, API client or source-modification functionality. Cursor smoke test of the PHASE 03.1 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+**PHASE 04 — Static Text Extraction (v0.4.0).** The server runs over stdio and exposes **21 read-only tools**: diagnostics, Git scope tools, repository intelligence tools, the synthetic payload export demo and static text extraction tools (extract, get, validate, narrow) that find newly added or modified user-facing text occurrences in the exact changed ranges. There is no translation, key generation, API client or source-modification functionality. Cursor smoke test of the PHASE 04 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
 
 Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
 
-Supported frameworks for extraction: **none yet**. A framework is listed here only after its extraction adapter is implemented and tested (PHASE 04). PHASE 03 *detects* frameworks and recognizes existing keys of i18next/react-i18next, next-intl and (partially) ngx-translate on synthetic fixtures only — see [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md).
+Supported formats for extraction: **standard HTML only** (`.html`, `.htm`), verified on synthetic fixtures. No framework-specific adapter exists yet (JSX/TSX, Angular, Vue, Svelte templates are reported as unsupported; BLK-008). See [docs/EXTRACTION_POLICY.md](docs/EXTRACTION_POLICY.md). PHASE 03 *detects* frameworks and recognizes existing keys of i18next/react-i18next, next-intl and (partially) ngx-translate on synthetic fixtures only — see [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md).
 
 ## Quick start
 
@@ -42,6 +42,7 @@ Requirements: Node.js ≥ 22.12, pnpm 10, Git. No cloud service, database, conta
 | [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) | Invariants (INV), requirements (REQ), acceptance criteria (AC), provenance labels |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data model, approval design, state machine, host capability findings |
 | [docs/GIT_SCOPE_POLICY.md](docs/GIT_SCOPE_POLICY.md) | Scope semantics, Git commands, file- and occurrence-level eligibility, revalidation |
+| [docs/EXTRACTION_POLICY.md](docs/EXTRACTION_POLICY.md) | Static text extraction: adapters, contexts, coordinates, occurrence matching, eligibility, snapshots, coverage |
 | [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md) | Rules discovery, framework/mechanism detection, existing key index, coverage, key conflict checker, profile freshness |
 | [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | Confirmed `bulkupsert` contract, unknowns, live-write prerequisites, mock API |
 | [docs/BRAND_REGISTRY.md](docs/BRAND_REGISTRY.md) | The five brands, composite identity, payload expansion |
