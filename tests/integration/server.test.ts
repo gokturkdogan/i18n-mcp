@@ -6,7 +6,7 @@ import { connectHarness, structured } from "../helpers/harness.js";
 
 // PHASE 01.1 added localization_probe_app_state (FIX-001); PHASE 02 added the four read-only Git scope tools;
 // PHASE 03 added the four read-only repository intelligence tools; PHASE 03.1 the synthetic payload export demo (2);
-// PHASE 04 the four read-only extraction tools.
+// PHASE 04 the four read-only extraction tools; PHASE 08 the three read-only source diff tools.
 const EXPECTED_TOOLS = [
   "localization_check_existing_keys",
   "localization_confirm_review",
@@ -17,6 +17,7 @@ const EXPECTED_TOOLS = [
   "localization_get_git_scope",
   "localization_get_payload_plan",
   "localization_get_repository_profile",
+  "localization_get_source_diff",
   "localization_get_translation_draft",
   "localization_health",
   "localization_narrow_extraction",
@@ -25,6 +26,7 @@ const EXPECTED_TOOLS = [
   "localization_open_review",
   "localization_payload_demo_update",
   "localization_prepare_payload_plan",
+  "localization_prepare_source_diff",
   "localization_prepare_translation_draft",
   "localization_probe_app",
   "localization_probe_app_action",
@@ -38,6 +40,7 @@ const EXPECTED_TOOLS = [
   "localization_validate_git_scope",
   "localization_validate_payload_plan",
   "localization_validate_repository_profile",
+  "localization_validate_source_diff",
   "localization_validate_translation_draft",
 ];
 
@@ -56,7 +59,7 @@ describe("MCP server foundation (in-process test client)", () => {
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the expected tools (31), all annotated read-only and non-destructive", async () => {
+  it("discovers exactly the expected tools (34), all annotated read-only and non-destructive", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();

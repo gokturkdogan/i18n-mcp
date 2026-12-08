@@ -42,6 +42,20 @@ export interface ReviewServerState {
   separation: Record<string, string>;
   directSubmissionReasons: string[];
   sourceReplacementReason: string;
+  /** PHASE 08 source diff preview (server-built, inert text) or null. */
+  replacement: null | {
+    replacementPlanId: string;
+    fingerprint: string;
+    eligibility: string;
+    counts: { selected: number; files: number; replacements: number; bindingAdditions: number; blocked: number };
+    files: Array<{ path: string; replacements: number; additions: number; binding: string | null; diff: string; diffTruncated: boolean }>;
+    blocked: Array<{ candidateId: string; path: string; line: number; reason: string; detail: string; requiredEdit: string | null }>;
+    coverageRestrictions: string[];
+    execution: { status: string; blockers: string[] };
+  };
+  replacementIssues: string[];
+  /** Permanent staleness reasons (the review only reports once stale). */
+  stale: string[] | null;
 }
 
 export interface ReviewViewState {
@@ -69,6 +83,8 @@ export interface ReviewViewState {
   copy: string;
   confirm: { status: string; detail: string };
   message: string;
+  /** Consecutive server rejections/failures: refresh once, then stop (no request loop). */
+  errorStreak: number;
 }
 
 export function reviewSessionMarkerPattern(): RegExp {
@@ -105,6 +121,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
   const ds = (v.directSubmission ?? {}) as Record<string, unknown>;
   const sr = (v.sourceReplacement ?? {}) as Record<string, unknown>;
   const build = (v.build ?? {}) as Record<string, unknown>;
+  const rep = (v.replacement ?? null) as Record<string, unknown> | null;
   return {
     ok: true,
     state: {
@@ -130,6 +147,9 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       separation: sep,
       directSubmissionReasons: Array.isArray(ds.reasons) ? ds.reasons.map(String) : [],
       sourceReplacementReason: typeof sr.reason === "string" ? sr.reason : "",
+      replacement: rep !== null && typeof rep === "object" && typeof rep.fingerprint === "string" && typeof rep.replacementPlanId === "string" && Array.isArray(rep.files) && Array.isArray(rep.blocked) ? (rep as unknown as ReviewServerState["replacement"]) : null,
+      replacementIssues: Array.isArray(v.replacementIssues) ? v.replacementIssues.map(String) : [],
+      stale: v.stale !== null && typeof v.stale === "object" && Array.isArray((v.stale as Record<string, unknown>).reasons) ? ((v.stale as Record<string, unknown>).reasons as unknown[]).map(String) : null,
     },
   };
 }
@@ -157,6 +177,7 @@ export function initialReviewState(): ReviewViewState {
     copy: "idle",
     confirm: { status: "idle", detail: "" },
     message: "Connecting to host…",
+    errorStreak: 0,
   };
 }
 
@@ -171,7 +192,8 @@ function adoptServer(s: ReviewViewState, st: ReviewServerState, source: "native"
     sessionId: st.reviewSessionId,
     stateSource: source ?? s.stateSource,
     checks: { ...s.checks, readiness: "ready", fallback: source === "fallback" ? "pass" : s.checks.fallback },
-    message: st.plan ? "Ready. The JSON below is the server's current payload." : "Ready. " + (st.planIssues[0] ?? ""),
+    errorStreak: 0,
+    message: st.stale ? "STALE: the review's evidence changed. Open a new review from fresh evidence." : st.plan ? "Ready. The JSON below is the server's current payload." : "Ready. " + (st.planIssues[0] ?? ""),
   };
 }
 
@@ -200,7 +222,7 @@ export type ReviewEvent =
 
 /** Arguments of the next localization_update_review request (null when nothing has to be sent). */
 export function nextReviewArguments(s: ReviewViewState): Record<string, unknown> | null {
-  if (!s.sessionId || !s.server || s.inFlight || (!s.dirty && !s.refresh) || s.checks.readiness !== "ready") return null;
+  if (!s.sessionId || !s.server || s.server.stale || s.inFlight || (!s.dirty && !s.refresh) || s.checks.readiness !== "ready") return null;
   const args: Record<string, unknown> = { reviewSessionId: s.sessionId, requestRevision: s.sentRevision + 1 };
   if (!s.dirty) return args;
   if (s.queuedEdits.length) {
@@ -223,6 +245,14 @@ export function exportableJson(s: ReviewViewState): string | null {
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   if (!same(s.brands, st.selection.brandIds) || !same(s.tags, st.selection.tags) || s.mode !== st.selection.workflowMode || s.endpoint !== st.selection.endpoint) return null;
   return st.plan.json;
+}
+
+/** The source diff preview may be shown only for the settled server state (withdrawn while any change is pending). */
+export function visibleReplacement(s: ReviewViewState): ReviewServerState["replacement"] {
+  const st = s.server;
+  if (!st || !st.replacement || st.stale || s.dirty || s.inFlight || s.refresh) return null;
+  if (s.keep || s.queuedEdits.length || Object.keys(s.edits).length) return null;
+  return st.replacement;
 }
 
 /** Selected candidate IDs as displayed (pending local narrowing included). */
@@ -309,7 +339,8 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
       const base = { ...s, inFlight: null, queuedEdits: s.queuedEdits.filter((x) => !sent.includes(x.candidateId)) };
       if (e.isError) {
         const msg = (e.structured as Record<string, unknown> | null)?.message;
-        return { ...base, dirty: false, keep: null, message: "Rejected by the server: " + (typeof msg === "string" ? msg : "error") + " — the previous server state stays displayed.", refresh: true };
+        const streak = s.errorStreak + 1;
+        return { ...base, dirty: false, keep: null, errorStreak: streak, message: "Rejected by the server: " + (typeof msg === "string" ? msg : "error") + " — the previous server state stays displayed." + (streak > 1 ? " Automatic refresh stopped; reopen the review." : ""), refresh: streak <= 1 };
       }
       const v = validateReviewState(e.structured, s.sessionId);
       if (!v.ok || v.state.appliedRequestRevision !== e.revision || (s.server && v.state.serverRevision < s.server.serverRevision)) return { ...base, rejectedResults: s.rejectedResults + 1 };
@@ -319,7 +350,7 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
     }
     case "request-failed":
       if (!s.inFlight || e.revision !== s.inFlight.revision) return s;
-      return { ...s, inFlight: null, refresh: true, message: "Request failed: " + e.error };
+      return { ...s, inFlight: null, errorStreak: s.errorStreak + 1, refresh: s.errorStreak + 1 <= 1, message: "Request failed: " + e.error + (s.errorStreak + 1 > 1 ? " Automatic refresh stopped; reopen the review." : "") };
     case "copy-result":
       return { ...s, copy: e.method ? "copied (" + e.method + ")" : "not copied — select the JSON text manually" };
     case "confirm-sent":
@@ -340,4 +371,4 @@ export function reviewCountsLine(st: ReviewServerState | null): string {
   return `${c.logicalKeys} logical key(s) × ${c.brands} brand(s) = ${c.records} records · ${c.languageValues} language values`;
 }
 
-export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, displayedSelection, reduceReview, reviewCountsLine];
+export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, visibleReplacement, displayedSelection, reduceReview, reviewCountsLine];

@@ -142,7 +142,7 @@ Every snapshot (and every narrowed child, unchanged) carries `consumption { mode
 3. Each candidate needs its own new key; identical values are never merged.
 4. With `PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT`, the developer must explicitly acknowledge the listed limitations in the review (PHASE 07); a PARTIAL extraction is never a complete localization of the change set and never an unrestricted production plan.
 5. Narrowing only removes candidates; it never turns PARTIAL or incomplete evidence into COMPLETE.
-6. Replacement (PHASE 08) re-verifies `sourceSha256`, `raw` at `range`, the authorizing range and extraction validity.
+6. Replacement (PHASE 08, `REPLACEMENT_POLICY.md`) re-verifies `sourceSha256`, `raw` at `range`, the authorizing range and extraction validity, consumes only `replacementContext` kinds `vue-text`, `vue-attribute-value` and `vue-bound-string-literal`, and never broadens extraction: `html-*` candidates are exported but not replaced (OD-054).
 
 A plain-HTML extraction may proceed independently of unsupported framework capabilities only within these boundaries: its candidates are confined to processed HTML files and exact ranges; everything else is reported and excluded.
 

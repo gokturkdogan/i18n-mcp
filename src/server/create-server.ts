@@ -16,6 +16,8 @@ import { createPlanStore } from "../payload/plan-store.js";
 import { registerPayloadPlanTools } from "../tools/payload-plan.js";
 import { createReviewSessionStore } from "../review/session-store.js";
 import { registerReviewTools } from "../tools/review.js";
+import { createReplacementStore } from "../replace/store.js";
+import { registerSourceDiffTools } from "../tools/source-diff.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
 import { registerAppProbe } from "../tools/app-probe.js";
@@ -55,7 +57,11 @@ export const SERVER_INSTRUCTIONS = [
  * Protocol wiring lives here; configuration, diagnostics and workspace logic
  * live in their own modules.
  */
-export function createLocalizationServer(deps: ServerDependencies): { server: McpServer; observations: Observations } {
+/**
+ * `context` is returned for in-process test introspection (PHASE 08 synthetic writer harness). It is not reachable
+ * through MCP: the production entry point uses only `server`.
+ */
+export function createLocalizationServer(deps: ServerDependencies): { server: McpServer; observations: Observations; context: ToolContext } {
   const server = new McpServer(
     { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
     { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
@@ -81,6 +87,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
     extractionStore: createExtractionStore({ maxExtractions: effectiveConfig.extraction.maxExtractions, ttlMs: effectiveConfig.extraction.ttlMs }),
     reviewSessions: createReviewSessionStore({ maxSessions: effectiveConfig.review.maxSessions, ttlMs: effectiveConfig.review.ttlMs }),
     planStore: createPlanStore({ maxPlans: effectiveConfig.payloadPlans.maxPlans, ttlMs: effectiveConfig.payloadPlans.ttlMs }),
+    replacementStore: createReplacementStore({ maxPlans: effectiveConfig.replacement.maxPlans, ttlMs: effectiveConfig.replacement.ttlMs }),
     draftStore: createDraftStore({ maxDrafts: effectiveConfig.translation.maxDrafts, ttlMs: effectiveConfig.translation.ttlMs, maxReservations: effectiveConfig.translation.maxReservations }),
     registeredTools,
     scopeOps: { active: 0 },
@@ -102,7 +109,8 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
   registerExtractionTools(ctx);
   registerDraftTools(ctx);
   registerPayloadPlanTools(ctx);
+  registerSourceDiffTools(ctx);
   registerReviewTools(ctx);
 
-  return { server, observations };
+  return { server, observations, context: ctx };
 }

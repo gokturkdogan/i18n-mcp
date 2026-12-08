@@ -9,6 +9,8 @@
  */
 
 export interface ExecutionBinding {
+  /** Distinct purposes (PHASE 08): an API submission authorization can never be consumed as a source write and vice versa. */
+  purpose: "API_SUBMISSION" | "SOURCE_REPLACEMENT";
   sessionId: string;
   planFingerprint: string;
   bindingDigest: string;
@@ -24,7 +26,7 @@ export interface ReadyGate {
 export function createExecutionAuthorizationStore(options: { ttlMs: number; now?: () => number }) {
   const now = options.now ?? Date.now;
   const grants = new Map<string, { binding: ExecutionBinding; expiresAt: number; consumed: boolean }>();
-  const id = (b: Pick<ExecutionBinding, "sessionId" | "bindingDigest">): string => `${b.sessionId}\u0000${b.bindingDigest}`;
+  const id = (b: Pick<ExecutionBinding, "purpose" | "sessionId" | "bindingDigest">): string => `${b.purpose}\u0000${b.sessionId}\u0000${b.bindingDigest}`;
   return {
     grant(binding: ExecutionBinding, gate: ReadyGate): void {
       if (gate.status !== "READY") throw new Error("execution authorization requires a READY gate");
@@ -36,7 +38,7 @@ export function createExecutionAuthorizationStore(options: { ttlMs: number; now?
       const g = grants.get(id(binding));
       if (!g || g.consumed || g.expiresAt <= now()) return false;
       const b = g.binding;
-      if (b.planFingerprint !== binding.planFingerprint || b.sourcePatchId !== binding.sourcePatchId || b.apiContractEvidenceDigest !== binding.apiContractEvidenceDigest) return false;
+      if (b.purpose !== binding.purpose || b.planFingerprint !== binding.planFingerprint || b.sourcePatchId !== binding.sourcePatchId || b.apiContractEvidenceDigest !== binding.apiContractEvidenceDigest) return false;
       g.consumed = true;
       return true;
     },

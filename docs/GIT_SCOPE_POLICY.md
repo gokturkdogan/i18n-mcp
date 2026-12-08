@@ -197,6 +197,8 @@ Implementation of this algorithm belongs to PHASE 04 and is validated against fi
 
 The developer may exclude changed files and individual candidates in review. Exclusion only narrows the locked scope. Necessary i18n imports/hooks may be added only inside already eligible files and only as part of the approved patch.
 
+**PHASE 08 implementation of this exception** (`REPLACEMENT_POLICY.md` §5): it covers exactly one `const { t } = useI18n()` and, without established auto-import, one `import { useI18n } from 'vue-i18n'` inside the EXISTING `<script setup>` of an eligible file, as separately listed edits (`insideChangedRange: false` when outside the changed ranges). Every occurrence edit stays inside one authorized range; converting a static attribute into a binding needs the whole attribute inside one range, otherwise the candidate is blocked (never widened). Nothing else outside changed ranges is ever edited.
+
 ## 9. Scope snapshot (REQ-GIT-008, ADR-035)
 
 Server-owned, deep-frozen, bounded in memory (default 16 scopes, 30-minute TTL, oldest evicted first). Never persisted; no repository source is logged.

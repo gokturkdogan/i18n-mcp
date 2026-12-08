@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-08 (PHASE 07 review and review confirmation) |
+| Last updated | 2026-12-09 (PHASE 08 replacement planning and synthetic writer) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -139,6 +139,9 @@ A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configura
 - **API Client** has two implementations behind one interface: `MockLocalizationApi` (in-process, scriptable outcomes) and `HttpLocalizationApi` (live). Live is constructible only when every live-write prerequisite in `API_CONTRACT.md` §5.3 is satisfied by configuration **and** by code-level capability flags that exist only once the unknowns are resolved. Until then the live client refuses construction (fail-closed, REQ-API-006).
 
 ### 4.9 Replacement Engine (REQ-REP-*)
+
+**Implemented in PHASE 08 (preview + synthetic writer; production replacement DISABLED):** `src/replace/` — `vue-binding.ts` (TypeScript-parser binding resolution), `planner.ts` (exact edits from original slices, structural self-verification, unified diff), `store.ts` (immutable fingerprinted replacement plans), `prerequisites.ts` (R1…R7 gate, BLOCKED-only), `writer.ts` (guarded in-place writer with NO production caller); `src/tools/source-diff.ts` (prepare / get / validate). Authoritative policy: `REPLACEMENT_POLICY.md`. Differences from the target steps below: no repository lock and no recovery manifest yet (PHASE 09); the writer stops at the first failure and reports per-file outcomes; the steps below remain the long-term design.
+
 
 1. Acquire repository lock; re-run scope revalidation (`GIT_SCOPE_POLICY.md` §11).
 2. For each file: read bytes; verify SHA-256 equals the snapshot hash bound to the approved plan; decode with detected encoding (UTF-8 with/without BOM; other encodings → file unsupported).

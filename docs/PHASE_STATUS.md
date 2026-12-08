@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-08 |
-| Current phase | **PHASE 07 — Interactive Localization Review & Trusted Human Approval: implementation checkpoint reached (automated gates, compiled-server verification with the official SDK client, official AppBridge/App harness); owner review and Cursor smoke test pending; review confirmation is review-only; live API execution and source replacement stay disabled; actual Atlas verification deferred by the owner** |
-| Next phase | PHASE 08 — blocked until explicit owner approval (not started) |
+| Last updated | 2026-12-09 |
+| Current phase | **PHASE 08 — Scoped Code Replacement Engine: implementation checkpoint reached (automated gates, compiled-server verification of source diff previews with the official SDK client; internal writer verified only on synthetic fixtures); production source replacement DISABLED; owner review and Cursor smoke test pending; actual Atlas verification deferred by the owner** |
+| Next phase | PHASE 09 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -20,8 +20,8 @@
 | 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | **Technically approved**; actual Atlas verification explicitly deferred by the owner (BLK-008d open) | Owner, PHASE 05 brief, 2026-12-08 |
 | 05 Translation & Unique Key Generation | **Technically approved**; ADR-061…065 accepted within reported limitations | Owner, PHASE 06 brief, 2026-12-08 |
 | 06 Brand Registry & Localization API Integration | **Technically approved**; ADR-066/067 accepted (live transport disabled), ADR-068 accepted within its limitations, OD-041 foundation accepted | Owner, PHASE 07 brief, 2026-12-08 |
-| 07 Interactive Review & Human Approval | Implementation checkpoint (real review, review-only host confirmation; Cursor GUI not verified); owner review pending | — |
-| 08 Scoped Code Replacement | Not started | — |
+| 07 Interactive Review & Human Approval | **Technically approved** within documented limitations; ADR-069…071 accepted within their reported limitations | Owner, PHASE 08 brief, 2026-12-09 |
+| 08 Scoped Code Replacement | Implementation checkpoint (exact source diffs, review section H, synthetic writer; production replacement disabled); owner review pending | — |
 | 09 Verification, Recovery & Execution Integrity | Not started | — |
 | 10 Security & End-to-End Testing | Not started | — |
 | 11 Local Installation, Cursor Integration & Internal Distribution | Not started | — |
@@ -393,3 +393,29 @@ Compiled server (official MCP SDK client over stdio, test elicitation handler) o
 
 ### 12.4 Pending (owner)
 Owner review of PHASE 07 and ADR-069…071; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 07: native vs fallback state delivery, clipboard, app- vs agent-originated dialog, decline/cancel) — BLK-007 and OD-031 stay open until then; API evidence checklist (BLK-001…006, OD-040, OD-051); actual Atlas verification (deferred, BLK-008d). PHASE 08 is not started and requires explicit approval.
+
+## 13. PHASE 08 record (Scoped Code Replacement Engine)
+
+### 13.1 Baseline and owner decisions
+Approved baseline (PHASE 08 brief §2): 0.7.0 / PHASE 07, build `ace51da26c70` (verified from the working tree before changes), 31 tools, 550/550 tests in 42 files. PHASE 00…07 technically approved within their documented limitations; ADR-069…071 recorded as accepted within their reported limitations; BLK-001…007 open; BLK-008d open and deferred; OD-051 open.
+
+### 13.2 Implemented
+- §5 PHASE 07 completion: abort/disconnect and late-answer tests; confirmed defects fixed (ADR-075): reused plans are now fully revalidated on every update (a recorded confirmation no longer outlives changed source evidence), evidence failures turn the review permanently STALE as returned state, and the view stops automatic refreshes after two consecutive errors (it previously re-requested every 400 ms indefinitely).
+- `src/replace/` (`vue-binding.ts`, `planner.ts`, `store.ts`, `prerequisites.ts`, `writer.ts`) and `src/tools/source-diff.ts`: `localization_prepare_source_diff`, `localization_get_source_diff`, `localization_validate_source_diff` (34 tools); config `replacement.*`; error code `REPLACEMENT_PLAN_NOT_FOUND`; authorization `purpose`; review section H and source diff binding in confirmations; `createLocalizationServer` returns its context for in-process tests. Version 0.8.0 / PHASE 08. No dependency added.
+- Writer strategy: in place per the owner-approved ADR-012 (the brief's "atomic replacement where supported and compatible" was not treated as superseding it; temp + rename is OD-052).
+- Documentation: new `REPLACEMENT_POLICY.md`; PROJECT_REQUIREMENTS (REQ-UI-013, REQ-REP-009…012, AC-072…087), ARCHITECTURE §4.9, GIT_SCOPE_POLICY §8.4, EXTRACTION_POLICY §11, SECURITY_POLICY §4.4h, UI_SPECIFICATION §2a, MCP_TOOL_CONTRACTS §0h, DECISION_LOG (ADR-069…071 accepted; ADR-072…075 proposed), OPEN_DECISIONS (OD-052…054, BLK-007), TEST_STRATEGY, MANUAL_SMOKE_TEST PHASE 08, CURSOR_COMPATIBILITY, roadmap, README, CLAUDE.md.
+
+### 13.3 Quality gates (actual runs, 2026-12-09, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors or warnings |
+| `pnpm build` | 0 | ok |
+| `pnpm check` (typecheck → lint → build → test) | 0 | **586 passed** in 46 files (550 previous + 36 new), 0 failed, 0 skipped (the `test` step is the `pnpm test` run) |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client over stdio, test elicitation handler) on the synthetic drafting fixture (PHASE 05 §1 script): `Localization MCP 0.8.0 (PHASE 08)`, build **`00d94946265f`**, **34 tools**. Payload plan Beymen + Network → `localization_prepare_source_diff`: ELIGIBLE, 3 of 3 occurrences in 2 files, 0 additions, 0 blocked; exact diffs (CampaignBanner button, ProductDetail paragraph and button; existing `t(...)`, `:aria-label`, `<i18n-t>` and dynamic-key lines unchanged as context); `localization_validate_source_diff` VALID; gate R1/R2 SATISFIED, R3…R7 NOT_SATISFIED; review section H present (ELIGIBLE, DISABLED); host confirmation ACCEPTED and bound to the source diff fingerprint. Fixture working files and `.git` unchanged. The internal writer was exercised only by the synthetic test harness (§13.2), never through the compiled server. **Not Cursor GUI evidence; not Atlas evidence.**
+
+### 13.4 Pending (owner)
+Owner review of PHASE 08, ADR-072…075 and OD-052…054; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 08); BLK-001…007, OD-040, OD-051 unchanged; actual Atlas verification (deferred, BLK-008d). PHASE 09 is not started and requires explicit approval.

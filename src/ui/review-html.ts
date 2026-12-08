@@ -16,6 +16,7 @@ export const REVIEW_URI = "ui://localization-mcp/review";
 export const REVIEW_NOTICE = "REVIEW ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS.";
 
 const EXTRA_STYLES = `
+pre.diff { max-height: 420px; white-space: pre; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 8px; background: var(--code-bg); }
 .chip button { padding: 0 6px; background: transparent; color: var(--fg); border: none; }
@@ -49,6 +50,7 @@ export function buildReviewHtml(): string {
 <p class="mono small" id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
 <p class="mono small" id="state-build">Server state build: not loaded</p>
 <p id="status" class="mono small" aria-live="polite"></p>
+<p class="notice" id="stale" role="alert" hidden></p>
 
 <h2>A. Repository and scope</h2>
 <p class="mono" id="repo">—</p>
@@ -87,7 +89,14 @@ export function buildReviewHtml(): string {
 <p><button type="button" id="confirm" disabled>Confirm review (host dialog)</button></p>
 <p class="small" id="confirm-status" aria-live="polite"></p>
 <p class="muted small" id="fallback-hint"></p>
-<p><button type="button" id="replace" disabled>Replace source text (not available)</button> <span class="muted small" id="replace-reason"></span></p>
+
+<h2>H. Source replacement preview (exact localization-only diff)</h2>
+<p class="muted small">Server-built preview of the exact source change. Existing localized expressions and unchanged text are never edited. Production source replacement is DISABLED.</p>
+<p class="mono small" id="replacement-summary">—</p>
+<div id="replacement-files"></div>
+<ul class="plain small" id="replacement-blocked"></ul>
+<ul class="plain small mono" id="replacement-blockers"></ul>
+<p><button type="button" id="replace" disabled>Replace source text (disabled)</button> <span class="muted small" id="replace-reason"></span></p>
 <h3>Status dimensions</h3>
 <ul class="plain small mono" id="separation"></ul>
 

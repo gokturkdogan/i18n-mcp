@@ -155,6 +155,28 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     byId("direct-reasons").textContent = st.directSubmissionReasons.join(" ");
     byId("replace").disabled = true;
     byId("replace-reason").textContent = st.sourceReplacementReason;
+    const staleEl = byId("stale");
+    staleEl.hidden = !st.stale;
+    staleEl.textContent = st.stale ? "STALE REVIEW — evidence changed: " + st.stale.join("; ") + ". Nothing can be confirmed; open a new review." : "";
+    const rep = visibleReplacement(s);
+    const files = byId("replacement-files");
+    files.textContent = "";
+    const blockedList = byId("replacement-blocked");
+    blockedList.textContent = "";
+    const blockers = byId("replacement-blockers");
+    blockers.textContent = "";
+    if (!rep) {
+      byId("replacement-summary").textContent = st.replacement && !st.stale ? "Validating the current selection… (source diff withdrawn until the server answers)" : st.plan ? "No source diff: " + (st.replacementIssues.join("; ") || "not available") : "No source diff without a current payload.";
+    } else {
+      byId("replacement-summary").textContent = rep.eligibility + " · " + rep.counts.replacements + " of " + rep.counts.selected + " occurrence(s) in " + rep.counts.files + " file(s) · " + rep.counts.bindingAdditions + " binding/import addition(s) · " + rep.counts.blocked + " blocked · replacement plan " + rep.replacementPlanId + " · fingerprint " + rep.fingerprint.slice(0, 16);
+      for (const f of rep.files) {
+        files.append(el("p", f.path + " — " + f.replacements + " replacement(s)" + (f.additions ? ", " + f.additions + " binding/import addition(s) (GIT_SCOPE_POLICY §8.4)" : "") + (f.binding ? " · binding " + f.binding : ""), "mono small"));
+        files.append(el("pre", f.diff + (f.diffTruncated ? "\n… (diff truncated; use localization_get_source_diff)" : ""), "mono small diff"));
+      }
+      for (const b of rep.blocked) blockedList.append(el("li", "BLOCKED " + b.path + ":" + b.line + " " + b.reason + " — " + b.detail + (b.requiredEdit ? " (required edit: " + b.requiredEdit + ")" : "")));
+      for (const r of rep.coverageRestrictions) blockedList.append(el("li", r));
+      for (const x of rep.execution.blockers) blockers.append(el("li", x));
+    }
     const code = byId("review-code");
     code.textContent = json && st.plan ? "Review code " + st.plan.reviewCode + " · plan " + st.plan.planId + " · fingerprint " + st.plan.fingerprint : "No current plan to confirm.";
     byId("confirm").disabled = !json || s.confirm.status === "pending";

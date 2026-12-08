@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Required sections and behaviors **[OWNER]**; layout and interaction details **[PROVISIONAL]** |
-| Last updated | 2026-12-08 (PHASE 07: §2a implemented review) |
+| Last updated | 2026-12-09 (PHASE 08: §2a section H source replacement preview, stale state) |
 | Delivery | MCP Apps view (`ui://localization-mcp/review`) where the Cursor host renders it; text fallback otherwise (§6) |
 
 ## 1. Principles
@@ -48,7 +48,10 @@ The PHASE 07 view `ui://localization-mcp/review` implements the sections below *
 | D. Tags | Default chip `atlas`; input + **Add**/Enter; spaces/commas split; removable chips; rejected fragments listed with reasons (nothing rewritten). |
 | E. Payload | Counts (keys × brands = records, language values), the exact server-built JSON (`plan.json`, not truncated, never generated in the view) and **Copy JSON Payload**. Copy and the JSON are withdrawn while any local change, edit or request is pending, so the visible body is always the settled server body. Copy reports success only when the clipboard API or a selection copy actually succeeded; otherwise the read-only text is selected for manual copying. |
 | F. Endpoint | Below the JSON: URL input (default endpoint), method `POST`, **Reset to Default**, and status lines distinguishing entered value, syntax, allowlisting, "approved for live execution: no" and blockers. Optional in Manual Export (not part of the plan identity); in Direct API Submission it changes the plan fingerprint, never the body. |
+| H. Source replacement preview (PHASE 08) | Server-built replacement plan for the current payload: eligibility, counts, plan ID and fingerprint, per affected file the exact localization-only unified diff in a `<pre>` (text only; existing localized expressions appear as unchanged context), binding/import additions marked as GIT_SCOPE_POLICY §8.4 additions, blocked occurrences with reasons and required edits, coverage restrictions and the execution blockers R1…R7. Withdrawn while any change or request is pending; rebuilt by the server after every change. The **Replace source text (disabled)** button is permanently disabled; a review confirmation never enables it. |
 | G. Workflow and confirmation | Manual Export (primary) vs Direct API Submission (selectable for review, **visibly blocked** with reasons — no transport, BLK-001…007). Review code (derived from the binding digest), **Confirm review in host dialog**, outcome line, agent fallback hint, a permanently disabled source-replacement button, and the seven separated dimensions (structural validity, local key validation, translation semantic review, coverage acknowledgement, remote verification, review confirmation, execution authorization — always `NOT_GRANTED`). |
+
+**Stale reviews (PHASE 08).** When full revalidation fails (source, profile, scope or draft changed), the server marks the review permanently STALE, removes plan, source diff and confirmation and returns `stale.reasons` as state; the page shows a STALE banner and sends no further updates. After two consecutive server errors the page stops automatic refreshes and asks to reopen the review.
 
 **Request discipline.** Every update carries a strictly increasing `requestRevision`; the server rejects stale or replayed revisions, and the view discards results whose session, applied revision or server revision do not match the newest request (counted as "rejected results"). After a server rejection the view keeps the last valid state and refreshes it.
 

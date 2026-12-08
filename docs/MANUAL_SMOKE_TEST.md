@@ -1,3 +1,27 @@
+# Manual Cursor Smoke Test — PHASE 08 (Source diff preview; replacement disabled)
+
+Purpose: verify in Cursor that a current payload plan yields the exact localization-only source diff, that the review shows it (section H), that stale evidence is detected, and that nothing is written. Synthetic project only; no request is sent anywhere; the MCP writes no file (the internal writer is not reachable from Cursor). Duration ≈ 10 minutes. Expected results come from the compiled server (build `00d94946265f`) with the official MCP SDK client (Claude Code, 2026-12-09); **the Cursor GUI is not yet verified.**
+
+1. **Runtime** — run PHASE 05 §0 (expect `pnpm check` exit 0 with **586 tests**), fully restart Cursor. `localization_health`: `Localization MCP 0.8.0 (PHASE 08)`, build `00d94946265f`, `34 tools registered`, no `staleProcess` warning.
+2. **Draft and payload** — PHASE 05 §1 fixture (`~/lmcp-draft-smoke`) and PHASE 05 prompts 1–3 and 8 until LOCALLY_VALIDATED, then:
+   > Call `localization_prepare_payload_plan` with the draftId, its current revision, brandIds `["beymen", "network"]` and tags `["atlas"]`.
+3. **Source diff**
+   > Call `localization_prepare_source_diff` with that planId and its fingerprint as expectedFingerprint. Quote the text and show every file diff exactly.
+
+   Expected: `ELIGIBLE`, `3 of 3 selected occurrence(s) in 2 file(s) · 0 binding/import addition(s) · 0 blocked`; CampaignBanner: `-    <button class="cta">Keşfet</button>` / `+    <button class="cta">{{ t('<key>') }}</button>` with the dynamic `` t(`campaign.banner.${variant}`) `` line unchanged as context; ProductDetail: the «Ücretsiz Kargo» paragraph and the «Keşfet» button replaced, `{{ t('productDetail.info.title') }}`, the `:aria-label` and `<i18n-t>` lines unchanged; `Execution: DISABLED — 5 unmet prerequisite(s): R3, R4, R5, R6, R7`.
+4. **Validation**
+   > Call `localization_validate_source_diff` with the replacementPlanId and fingerprint.
+
+   Expected: `VALID`; execution DISABLED.
+5. **Missing binding (optional)** — terminal: create `~/lmcp-draft-smoke/app/components/promo/PromoNoBinding.vue` with `<template>\n  <p>Ücretsiz İade</p>\n</template>\n\n<script setup lang="ts">\nimport { computed } from 'vue'\n</script>\n` (e.g. with `printf`), redo step 2 (new scan → extraction → draft) and step 3. Expected: that file shows `+const { t } = useI18n()` after the import line as a separate binding addition; a file without `<script setup>` is listed as `BINDING_NO_SCRIPT_SETUP_BLOCK` instead.
+6. **Review section H** — `localization_open_review` for the current draft, tick Beymen. Expected: section H shows the same diff (text only), plan ID and fingerprint, `Replace source text (disabled)` disabled. Add tag `cop_locales`: section H is withdrawn briefly and comes back with a new fingerprint.
+7. **Stale evidence** — terminal: `cd ~/lmcp-draft-smoke && sed -i '' 's/<p>Ücretsiz Kargo<\/p>/<p>Ücretsiz Kargo!<\/p>/' app/components/product/ProductDetail.vue`. Validate the source diff of step 3 again → `STALE (permanent)`; in the review, change a tag → STALE banner, no payload, no diff, no confirmation.
+8. **Nothing written by the MCP** — `cd ~/lmcp-draft-smoke && git status --short` shows only your own fixture changes (and your step 7 edit); no file contains `{{ t('campaign.cta`.
+
+Evidence to record: Cursor version, build line, the texts of steps 3, 4 and 7, whether section H rendered, and whether the agent saw structured data. Delete the fixture afterwards.
+
+---
+
 # Manual Cursor Smoke Test — PHASE 07 (Interactive review & review confirmation)
 
 Purpose: verify in Cursor the real MCP Apps review on the synthetic drafting fixture, the exact JSON and copy behavior, the endpoint field, and the review confirmation in Cursor's own dialog. Synthetic project only; nothing is sent anywhere (no network transport exists) and nothing is written to the repository. Duration ≈ 15 minutes. Expected results come from the compiled server (build `ace51da26c70`) driven by the official MCP SDK client with a test elicitation handler and from the official AppBridge/App harness (Claude Code, 2026-12-08); **the Cursor GUI, Cursor's dialogs and the clipboard are not yet verified.** Record results in `CURSOR_COMPATIBILITY.md` §6/§7.

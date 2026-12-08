@@ -26,6 +26,8 @@ export interface ReviewConfirmation {
   expiresAt: string;
   status: "CONFIRMED" | "INVALIDATED" | "EXPIRED";
   invalidatedReason: string | null;
+  /** Replacement plan (source diff) fingerprint bound by this confirmation (PHASE 08), null when no diff existed. */
+  replacementFingerprint: string | null;
 }
 
 export interface ReviewSession {
@@ -49,6 +51,8 @@ export interface ReviewSession {
   confirmation: ReviewConfirmation | null;
   confirmationHistory: ReviewConfirmation[];
   pendingConfirmation: boolean;
+  /** Set permanently when the review's evidence became stale (PHASE 08 hardening): the review then only reports. */
+  stale: string[] | null;
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -74,9 +78,9 @@ export function createReviewSessionStore(options: { maxSessions: number; ttlMs: 
     while (expired.size > 256) expired.delete(expired.values().next().value as string);
   };
   return {
-    create(init: Omit<ReviewSession, "sessionId" | "createdAt" | "expiresAt" | "lastRequestRevision" | "serverRevision" | "confirmation" | "confirmationHistory" | "pendingConfirmation" | "planId" | "planIssues">): ReviewSession {
+    create(init: Omit<ReviewSession, "sessionId" | "createdAt" | "expiresAt" | "lastRequestRevision" | "serverRevision" | "confirmation" | "confirmationHistory" | "pendingConfirmation" | "planId" | "planIssues" | "stale">): ReviewSession {
       const t = now();
-      const s: ReviewSession = { ...init, sessionId: randomUUID(), createdAt: t, expiresAt: t + options.ttlMs, lastRequestRevision: 0, serverRevision: 1, confirmation: null, confirmationHistory: [], pendingConfirmation: false, planId: null, planIssues: [] };
+      const s: ReviewSession = { ...init, sessionId: randomUUID(), createdAt: t, expiresAt: t + options.ttlMs, lastRequestRevision: 0, serverRevision: 1, confirmation: null, confirmationHistory: [], pendingConfirmation: false, planId: null, planIssues: [], stale: null };
       sessions.set(s.sessionId, s);
       prune();
       return s;

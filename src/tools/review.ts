@@ -24,6 +24,8 @@ import { fullDraftValidation, postCheck, revalidateEvidence } from "./drafts.js"
 import { validateExtractionFully } from "./extraction.js";
 import { withSlot } from "./git-scope.js";
 import { createPlanForDraft, validatePlanFully } from "./payload-plan.js";
+import { computeReplacementFingerprint, type ReplacementPlan } from "../replace/store.js";
+import { buildReplacementEvidence, replacementGate, validateReplacementFully } from "./source-diff.js";
 
 /**
  * Interactive localization review (PHASE 07, UI_SPECIFICATION §2a, MCP_TOOL_CONTRACTS §0g).
@@ -92,6 +94,17 @@ const ConfirmationOut = z.object({
   confirmedAt: z.string(),
   expiresAt: z.string(),
   invalidatedReason: z.string().nullable(),
+  replacementFingerprint: z.string().nullable(),
+});
+const ReplacementOut = z.object({
+  replacementPlanId: z.string(),
+  fingerprint: z.string(),
+  eligibility: z.enum(["ELIGIBLE", "PARTIALLY_ELIGIBLE", "NOT_ELIGIBLE"]),
+  counts: z.object({ selected: z.int(), files: z.int(), replacements: z.int(), bindingAdditions: z.int(), blocked: z.int() }),
+  files: z.array(z.object({ path: z.string(), replacements: z.int(), additions: z.int(), binding: z.string().nullable(), diff: z.string(), diffTruncated: z.boolean() })),
+  blocked: z.array(z.object({ candidateId: z.string(), path: z.string(), line: z.int(), reason: z.string(), detail: z.string(), requiredEdit: z.string().nullable() })),
+  coverageRestrictions: z.array(z.string()),
+  execution: z.object({ status: z.literal("DISABLED"), blockers: z.array(z.string()) }),
 });
 const StateOut = z.object({
   kind: z.literal("localization-mcp/review"),
@@ -115,6 +128,9 @@ const StateOut = z.object({
   tagLimits: z.object({ maxTags: z.int(), maxTagLength: z.int() }),
   plan: PlanOut.nullable(),
   planIssues: z.array(z.string()),
+  replacement: ReplacementOut.nullable(),
+  replacementIssues: z.array(z.string()),
+  stale: z.object({ reasons: z.array(z.string()) }).nullable(),
   confirmation: ConfirmationOut.nullable(),
   confirmationHistory: z.array(ConfirmationOut),
   separation: z.object({
@@ -139,6 +155,8 @@ interface Meta {
   eligibleFiles: number;
   boundaryInfo: Map<string, { path: string; line: number; tr: string }>;
   planKey: string | null;
+  replacementPlanId: string | null;
+  replacementIssues: string[];
 }
 const metas = new WeakMap<ReviewSession, Meta>();
 
@@ -155,8 +173,47 @@ function currentPlan(ctx: ToolContext, s: ReviewSession): PayloadPlan | null {
   return f.plan;
 }
 
+function currentReplacement(ctx: ToolContext, m: Meta): ReplacementPlan | null {
+  if (!m.replacementPlanId) return null;
+  const f = ctx.replacementStore.lookup(m.replacementPlanId);
+  if (!f.ok || ctx.replacementStore.invalidation(m.replacementPlanId)) return null;
+  return f.plan;
+}
+
+function dropReplacement(ctx: ToolContext, m: Meta, detail: string): void {
+  if (m.replacementPlanId) ctx.replacementStore.invalidate(m.replacementPlanId, [{ code: "REVIEW_PLAN_CHANGED", detail }]);
+  m.replacementPlanId = null;
+  m.replacementIssues = [];
+}
+
+/** Derives (or keeps, when identical) the review's source diff for its current, freshly validated payload plan. Caller holds a slot. */
+async function refreshReplacement(ctx: ToolContext, config: Config, m: Meta, plan: PayloadPlan): Promise<void> {
+  const built = await buildReplacementEvidence(ctx, config, plan);
+  if (!built.ok) {
+    dropReplacement(ctx, m, "the source diff could not be derived");
+    m.replacementIssues = built.reasons.map((r) => `${r.code}: ${r.detail}`);
+    return;
+  }
+  const cur = currentReplacement(ctx, m);
+  if (cur && cur.fingerprint === computeReplacementFingerprint(built.evidence)) return;
+  dropReplacement(ctx, m, "superseded by a newly derived source diff");
+  m.replacementPlanId = ctx.replacementStore.create(built.evidence).replacementPlanId;
+}
+
+/** Marks the review permanently stale: no plan, no source diff, no confirmation; later updates only report. */
+function markStale(ctx: ToolContext, s: ReviewSession, m: Meta, reasons: string[]): void {
+  s.stale = reasons.length ? reasons.slice(0, 20) : ["evidence changed"];
+  if (s.planId) ctx.planStore.invalidate(s.planId, [{ code: "REVIEW_EVIDENCE_STALE", detail: s.stale.join("; ") }]);
+  s.planId = null;
+  m.planKey = null;
+  dropReplacement(ctx, m, "the review evidence became stale");
+  s.planIssues = ["The review is STALE: its evidence changed. Open a new review from fresh evidence."];
+  ctx.reviewSessions.invalidateConfirmation(s, `evidence changed: ${s.stale.join("; ").slice(0, 300)}`);
+  s.serverRevision += 1;
+}
+
 function confirmationOut(c: ReviewConfirmation): z.infer<typeof ConfirmationOut> {
-  return { status: c.status, planFingerprint: c.planFingerprint, bindingDigest: c.bindingDigest, reviewCode: c.reviewCode, scope: c.scope, channel: c.channel, acknowledgements: { ...c.acknowledgements }, confirmedAt: c.confirmedAt, expiresAt: c.expiresAt, invalidatedReason: c.invalidatedReason };
+  return { status: c.status, planFingerprint: c.planFingerprint, bindingDigest: c.bindingDigest, reviewCode: c.reviewCode, scope: c.scope, channel: c.channel, acknowledgements: { ...c.acknowledgements }, confirmedAt: c.confirmedAt, expiresAt: c.expiresAt, invalidatedReason: c.invalidatedReason, replacementFingerprint: c.replacementFingerprint };
 }
 
 function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
@@ -168,7 +225,9 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
   const conf = ctx.reviewSessions.confirmationOf(s);
   const max = config.review.maxEntries;
   const selectedIds = new Set(draft.candidates.map((c) => c.candidateId));
-  const digest = plan ? bindingDigest(plan, { sessionId: s.sessionId, serverRevision: s.serverRevision }) : null;
+  const rp = plan ? currentReplacement(ctx, m) : null;
+  const digest = plan ? bindingDigest(plan, { sessionId: s.sessionId, serverRevision: s.serverRevision, replacementFingerprint: rp?.fingerprint ?? null }) : null;
+  let diffBudget = config.replacement.maxDiffChars;
   const warnings = [
     ...(draft.restrictions.partialExtraction ? ["PARTIAL extraction: some changed text could not be processed automatically and is not in this review (explicit acknowledgement required)."] : []),
     ...(draft.keyIndex.coverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`Repository key index coverage ${draft.keyIndex.coverage}: local key availability cannot be fully established.`] : []),
@@ -219,6 +278,24 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
         }
       : null,
     planIssues: [...s.planIssues],
+    replacement: rp
+      ? {
+          replacementPlanId: rp.replacementPlanId,
+          fingerprint: rp.fingerprint,
+          eligibility: rp.eligibility,
+          counts: { ...rp.counts },
+          files: rp.files.map((f) => {
+            const diff = f.diff.slice(0, Math.max(0, diffBudget));
+            diffBudget -= diff.length;
+            return { path: f.path, replacements: f.replacements, additions: f.additions, binding: f.binding ? `${f.binding.name} (${f.binding.source})` : null, diff, diffTruncated: diff.length < f.diff.length };
+          }),
+          blocked: rp.blocked.map((b) => ({ candidateId: b.candidateId, path: b.path, line: b.line, reason: b.reason, detail: b.detail, requiredEdit: b.requiredEdit })),
+          coverageRestrictions: [...rp.coverageRestrictions],
+          execution: { status: "DISABLED" as const, blockers: replacementGate(rp, plan, true).blockers },
+        }
+      : null,
+    replacementIssues: plan ? [...m.replacementIssues] : [],
+    stale: s.stale ? { reasons: [...s.stale] } : null,
     confirmation: conf ? confirmationOut(conf) : null,
     confirmationHistory: s.confirmationHistory.map(confirmationOut),
     separation: {
@@ -231,7 +308,7 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
       executionAuthorization: "NOT_GRANTED",
     },
     directSubmission: { enabled: false, reasons: ["No live HTTP transport exists (ADR-067, OD-051).", "API contract blockers BLK-001…BLK-006 are unresolved.", "BLK-007: trusted confirmation in Cursor is not verified; a review confirmation never authorizes execution."] },
-    sourceReplacement: { enabled: false, reason: "Source replacement is PHASE 08; no patch exists." },
+    sourceReplacement: { enabled: false, reason: "Production source replacement is DISABLED: the source diff is a preview only. It requires verified remote creation for every key and brand (BLK-001…BLK-006) and a trusted execution authorization (BLK-007); a review confirmation never authorizes it." },
     apiRequestSent: false,
     repositoryModified: false,
   };
@@ -342,6 +419,8 @@ export function registerReviewTools(ctx: ToolContext): void {
             eligibleFiles: scope.ok ? scope.scope.files.length : 0,
             boundaryInfo: new Map(draft.candidates.map((c) => [c.candidateId, { path: c.path, line: c.source.range.startLine, tr: c.tr }])),
             planKey: null,
+            replacementPlanId: null,
+            replacementIssues: [],
           });
           const st = snapshot(ctx, config, s);
           const text = [
@@ -383,8 +462,18 @@ export function registerReviewTools(ctx: ToolContext): void {
         if (args.requestRevision <= s.lastRequestRevision) throw new LocalizationMcpError("STALE_REVISION", `Request revision ${args.requestRevision} is not newer than ${s.lastRequestRevision}; stale or replayed requests are never applied.`, { details: { lastRequestRevision: s.lastRequestRevision } });
         s.lastRequestRevision = args.requestRevision;
         const m = metas.get(s) as Meta;
+        const reportOnly = (head: string) => {
+          const st = snapshot(ctx, config, s);
+          return textAndStructured(textOf(st, head), st);
+        };
+        if (s.stale) return reportOnly(`Review is STALE (request ${args.requestRevision} not applied): open a new review from fresh evidence.`);
         const d0 = ctx.draftStore.lookup(s.draftId);
-        if (!d0.ok || ctx.draftStore.invalidation(s.draftId)) throw new LocalizationMcpError("REVIEW_STALE", "The review's translation draft is stale or gone; open a new review from fresh evidence.");
+        if (!d0.ok) throw new LocalizationMcpError("REVIEW_STALE", "The review's translation draft is no longer available; open a new review from fresh evidence.");
+        const dinv = ctx.draftStore.invalidation(s.draftId);
+        if (dinv) {
+          markStale(ctx, s, m, dinv.reasons.map((r) => `${r.code}: ${r.detail}`));
+          return reportOnly(`Review is STALE: its translation draft was invalidated (request ${args.requestRevision} not applied).`);
+        }
         let draft = d0.draft;
         const ids = new Set(draft.candidates.map((c) => c.candidateId));
         if (args.edits) {
@@ -401,6 +490,7 @@ export function registerReviewTools(ctx: ToolContext): void {
         if (args.tags && args.tags.length === 0) throw new LocalizationMcpError("INVALID_INPUT", "At least one tag is required (provisional policy).");
         const before = { draftId: draft.draftId, revision: draft.revision, sel: JSON.stringify(s.selection) };
         return withSlot(ctx, config, async () => {
+          try {
           let revalidated = false;
           // 1. Narrowing (or restoring within the boundary): a new draft from a narrowed extraction of the ROOT extraction.
           if (args.keepCandidateIds && !sameSet(args.keepCandidateIds, [...ids])) {
@@ -451,7 +541,14 @@ export function registerReviewTools(ctx: ToolContext): void {
             s.planId = null;
             m.planKey = null;
             s.planIssues = ["Select at least one brand."];
-          } else if (!(existing && m.planKey === key)) {
+          } else if (existing && m.planKey === key) {
+            // Unchanged plan: still fully revalidated, so a recorded confirmation never outlives changed source evidence.
+            if (!revalidated) {
+              const problems = await validatePlanFully(ctx, config, existing);
+              if (problems.length) throw new LocalizationMcpError("REVIEW_STALE", "Full revalidation of the review's payload plan failed.", { details: { reasons: problems.map((r) => `${r.code}: ${r.detail}`) } });
+            }
+            await refreshReplacement(ctx, config, m, existing);
+          } else {
             if (!revalidated) {
               const problems = await fullDraftValidation(ctx, config, draft);
               if (problems.length) {
@@ -464,19 +561,27 @@ export function registerReviewTools(ctx: ToolContext): void {
               s.planId = created.plan.planId;
               m.planKey = key;
               s.planIssues = [];
+              await refreshReplacement(ctx, config, m, created.plan);
             } else {
               s.planId = null;
               m.planKey = null;
               s.planIssues = created.issues.map((i) => `${i.code}: ${i.detail}`);
             }
           }
+          if (!s.planId) dropReplacement(ctx, m, "the review has no current payload plan");
           const changed = before.draftId !== draft.draftId || before.revision !== draft.revision || before.sel !== JSON.stringify(s.selection);
-          if (changed) {
-            s.serverRevision += 1;
-            ctx.reviewSessions.invalidateConfirmation(s, "the review changed after confirmation (keys, translations, selection, brands, tags, mode or endpoint)");
+          const conf = ctx.reviewSessions.confirmationOf(s);
+          const patchChanged = conf !== null && conf.replacementFingerprint !== (currentReplacement(ctx, m)?.fingerprint ?? null);
+          if (changed) s.serverRevision += 1;
+          if (changed || patchChanged) ctx.reviewSessions.invalidateConfirmation(s, changed ? "the review changed after confirmation (keys, translations, selection, brands, tags, mode or endpoint)" : "the source diff changed after confirmation");
+          return reportOnly(`Review updated (request ${args.requestRevision}, server revision ${s.serverRevision}).`);
+          } catch (error) {
+            if (!(error instanceof LocalizationMcpError) || error.code !== "REVIEW_STALE") throw error;
+            const raw = error.details?.reasons;
+            const reasons = Array.isArray(raw) ? raw.map(String) : [];
+            markStale(ctx, s, m, [error.message, ...reasons]);
+            return reportOnly(`Review is STALE: ${error.message} (request ${args.requestRevision} not applied).`);
           }
-          const st = snapshot(ctx, config, s);
-          return textAndStructured(textOf(st, `Review updated (request ${args.requestRevision}, server revision ${st.serverRevision}).`), st);
         });
       }),
   );
@@ -512,43 +617,47 @@ export function registerReviewTools(ctx: ToolContext): void {
           const structured = { outcome, confirmed: outcome === "accepted", detail, reviewCode: extra.reviewCode ?? null, confirmation: extra.confirmation ? confirmationOut(extra.confirmation) : null, executionAuthorization: "NOT_GRANTED" as const, apiRequestSent: false as const, repositoryModified: false as const, note };
           return textAndStructured(`Review confirmation: ${outcome.toUpperCase()} — ${detail}${extra.reviewCode ? ` (review code ${extra.reviewCode})` : ""}\n${note}`, structured);
         };
+        const m = metas.get(s) as Meta;
+        if (s.stale) return out("stale", "The review is STALE (its evidence changed); nothing was confirmed. Open a new review.");
         const plan = currentPlan(ctx, s);
         if (!plan) return out("no_current_plan", "The review has no current payload plan (select brands; every entry must be LOCALLY_VALIDATED).");
         if (plan.planId !== args.planId || plan.fingerprint !== args.expectedFingerprint) return out("stale", "The plan is not this review's current plan (superseded, changed or from another session); nothing was confirmed.");
         if (s.pendingConfirmation) return out("in_progress", "A confirmation dialog for this review is already pending.");
+        const rpId = m.replacementPlanId;
+        const rp = currentReplacement(ctx, m);
+        if (rpId && !rp) return out("stale", "The review's source diff was superseded or invalidated; refresh the review before confirming. Nothing was confirmed.");
         s.pendingConfirmation = true;
+        // Full validation of the payload plan and, when present, of the exact source diff (which includes the payload plan).
+        const validateAll = () => withSlot(ctx, config, () => (rp ? validateReplacementFully(ctx, config, rp) : validatePlanFully(ctx, config, plan)));
+        const staleOut = (reasons: Array<{ code: string; detail: string }>, head: string, code?: string) => {
+          ctx.planStore.invalidate(plan.planId, reasons);
+          markStale(ctx, s, m, reasons.map((r) => `${r.code}: ${r.detail}`));
+          return out("stale", `${head} (${reasons.map((r) => r.code).join(", ")}); nothing was confirmed. The review is now STALE.`, code ? { reviewCode: code } : {});
+        };
         try {
           // 1. Full validation (also for an existing confirmation: it never survives stale evidence) and freeze.
-          const before = await withSlot(ctx, config, () => validatePlanFully(ctx, config, plan));
-          if (before.length) {
-            ctx.planStore.invalidate(plan.planId, before);
-            ctx.reviewSessions.invalidateConfirmation(s, `evidence changed: ${before.map((r) => r.code).join(", ")}`);
-            return out("stale", `The plan failed full revalidation (${before.map((r) => r.code).join(", ")}); nothing was confirmed.`);
-          }
+          const before = await validateAll();
+          if (before.length) return staleOut(before, "The review failed full revalidation");
           const existing = ctx.reviewSessions.confirmationOf(s);
-          if (existing && existing.planFingerprint === plan.fingerprint && existing.serverRevision === s.serverRevision) return out("already_confirmed", "This exact review is already confirmed and still valid; no new dialog was requested.", { reviewCode: existing.reviewCode, confirmation: existing });
+          if (existing && existing.planFingerprint === plan.fingerprint && existing.serverRevision === s.serverRevision && existing.replacementFingerprint === (rp?.fingerprint ?? null)) return out("already_confirmed", "This exact review is already confirmed and still valid; no new dialog was requested.", { reviewCode: existing.reviewCode, confirmation: existing });
           const frozenRevision = s.serverRevision;
-          const digest = bindingDigest(plan, { sessionId: s.sessionId, serverRevision: frozenRevision });
+          const digest = bindingDigest(plan, { sessionId: s.sessionId, serverRevision: frozenRevision, replacementFingerprint: rp?.fingerprint ?? null });
           const code = reviewCodeOf(digest);
-          const m = metas.get(s) as Meta;
           // 2. Host-mediated confirmation (the answer comes from the host dialog, never from tool input).
           const r = await runReviewElicitation({
             clientCapabilities: ctx.server.server.getClientCapabilities(),
             elicit: elicitFromContext(handlerCtx),
             timeoutMs: config.diagnostics.elicitationTimeoutMs,
-            message: confirmationMessage(plan, code, m.repoName, m.branch),
+            message: confirmationMessage(plan, code, m.repoName, m.branch, rp ? { replacements: rp.counts.replacements, files: rp.counts.files, additions: rp.counts.bindingAdditions, blocked: rp.counts.blocked, fingerprint: rp.fingerprint } : null),
             partial: plan.extraction.coverage === "PARTIAL",
             signal: handlerCtx.mcpReq.signal,
           });
           ctx.logger.info("review confirmation finished", { sessionId: s.sessionId, outcome: r.outcome });
           if (r.outcome !== "accepted" || !r.acknowledgements) return out(r.outcome, `${r.detail} Nothing was confirmed; no automatic retry.`, { reviewCode: code });
           // 3. Late answer / changed review / stale evidence: an accept applies only to the frozen, still-current review.
-          if (s.serverRevision !== frozenRevision || s.planId !== plan.planId || ctx.planStore.invalidation(plan.planId)) return out("stale", "The review changed while the dialog was open; the answer applies to an outdated review and was discarded.", { reviewCode: code });
-          const after = await withSlot(ctx, config, () => validatePlanFully(ctx, config, plan));
-          if (after.length) {
-            ctx.planStore.invalidate(plan.planId, after);
-            return out("stale", `The evidence changed while the dialog was open (${after.map((x) => x.code).join(", ")}); nothing was confirmed.`, { reviewCode: code });
-          }
+          if (s.stale || s.serverRevision !== frozenRevision || s.planId !== plan.planId || ctx.planStore.invalidation(plan.planId) || m.replacementPlanId !== rpId || (rpId !== null && ctx.replacementStore.invalidation(rpId))) return out("stale", "The review changed while the dialog was open; the answer applies to an outdated review and was discarded.", { reviewCode: code });
+          const after = await validateAll();
+          if (after.length) return staleOut(after, "The evidence changed while the dialog was open", code);
           const now = Date.now();
           const confirmation: ReviewConfirmation = {
             reviewId: randomUUID(),
@@ -564,6 +673,7 @@ export function registerReviewTools(ctx: ToolContext): void {
             expiresAt: new Date(now + config.review.confirmationTtlMs).toISOString(),
             status: "CONFIRMED",
             invalidatedReason: null,
+            replacementFingerprint: rp?.fingerprint ?? null,
           };
           ctx.reviewSessions.invalidateConfirmation(s, "superseded by a newer confirmation");
           s.confirmation = confirmation;

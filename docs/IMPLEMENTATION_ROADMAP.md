@@ -78,10 +78,12 @@
 - Exit: all 31 brand subsets tested; mock API outcomes tested; allowlist/redirect/HTTP/redaction tests pass; live client refuses construction while prerequisites are unmet. **No live request is made in this phase unless the owner separately approves a controlled test plan after BLK-001…006 are resolved.**
 
 ### PHASE 07 — Interactive Review & Human Approval
+- **Status (2026-12-09, PHASE 08 brief):** **technically approved by the owner** within documented limitations; ADR-069…071 accepted within their reported limitations.
 - **Status (2026-12-08):** implementation checkpoint reached — real MCP Apps review from server-owned drafts (open / update / confirm; 31 tools), validated edits, narrowing, brands, tags, exact JSON export, endpoint levels, review-only host confirmation (ADR-069…071); verified with official SDK clients and the AppBridge harness only. Cursor GUI verification (BLK-007, OD-031) and owner review pending. Execution and replacement stay disabled.
 - Exit: approval tests pass (AC-010…AC-013); MCP Apps view and text fallback verified manually in Cursor; if no trusted channel works in the team's Cursor version, mutation stays disabled and this is reported (REQ-APR-006).
 
 ### PHASE 08 — Scoped Code Replacement
+- **Status (2026-12-09):** implementation checkpoint reached — exact replacement plans and localization-only source diffs (3 read-only tools, 34 total), Vue binding resolution with the §8.4 addition policy, review section H, guarded internal writer verified only on synthetic fixtures (ADR-072…075, `REPLACEMENT_POLICY.md`). Production replacement DISABLED; owner review pending.
 - Exit: replacement matrix passes on the first adapter (EOL, BOM, mode, ranges, imports/hooks, out-of-scope refusal); golden-file preservation tests pass.
 
 ### PHASE 09 — Verification, Recovery & Execution Integrity

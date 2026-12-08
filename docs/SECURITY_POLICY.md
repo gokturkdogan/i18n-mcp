@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-08 (§4.4g PHASE 07) |
+| Last updated | 2026-12-09 (§4.4h PHASE 08) |
 
 ## 1. Assets
 
@@ -133,6 +133,12 @@
 - The review confirmation is produced only by the host's elicitation dialog for a frozen, fully revalidated plan; tool input, app metadata, tool visibility and the destinations file never confirm anything. It is review-only (`executionAuthorization: NOT_GRANTED`), bound to a binding digest, invalidated by any change and expires (`review.confirmationTtlMs`). Late, cross-plan, cross-session and stale-evidence answers are discarded; nothing is retried automatically. Residual risk: an agent may trigger the dialog without being asked; the answer still comes from the host UI, and the dialog shows the review code and content.
 - The page embeds no repository data, renders untrusted values as text only (no `innerHTML`, `eval`, `Function`, `document.write`), loads no external script/style/font, uses no `fetch`/XHR/WebSocket/beacon/EventSource and does not navigate; the host's CSP/sandbox stays in force (no CSP relaxation requested).
 - No network transport, execution tool, source write or Git mutation was added; the static side-effect guards are unchanged apart from allowing the endpoint property on `localization_update_review`.
+
+### 4.4h Replacement planning and the internal writer (PHASE 08)
+- Replacement plans are derived only from server-owned, fully revalidated evidence; tools accept identifiers only. Keys reach source only when they match `^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,254}$` (no quote, backslash, brace, space or `$`), so a proposed key cannot inject template or script syntax.
+- Production source replacement is DISABLED: the writer (`src/replace/writer.ts`) has no production caller; static tests forbid write primitives elsewhere, imports of the writer and bypass flags (`FORCE_REPLACE`, `SKIP_VERIFICATION`, `ALLOW_UNVERIFIED_WRITE`). Synthetic authorization and remote evidence exist only in tests.
+- The writer reads through the path guard (no symlinks on the path, regular files inside the repository, `O_NOFOLLOW`), verifies before-hashes, slices and inode identity twice before opening the same file write-only without following links, writes in place (ADR-012), reads back and verifies; it never runs Git and reports any change of `.git` metadata. External edits are never overwritten; there is no automatic retry or rollback. Residual risk: filesystem races cannot be fully excluded (TOCTOU); a process with write access to the repository can still interfere between checks.
+- Review hardening (ADR-075): stale evidence turns a review permanently STALE and removes its confirmation; the view no longer re-requests endlessly after errors; the diff is rendered as text only.
 
 ### 4.5 Secrets
 

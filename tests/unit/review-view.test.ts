@@ -7,7 +7,7 @@ import { addTagsFromInput, removeTag } from "../../src/payload/tags.js";
 import { PAYLOAD_DEMO_HELPERS } from "../../src/ui/payload-demo-logic.js";
 import { selectAllState, toggleAll, toggleBrand } from "../../src/ui/probe-logic.js";
 import { buildReviewHtml } from "../../src/ui/review-html.js";
-import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, reduceReview, REVIEW_FUNCTIONS, type ReviewViewState } from "../../src/ui/review-logic.js";
+import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, reduceReview, REVIEW_FUNCTIONS, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "../../src/ui/review-view.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
@@ -198,5 +198,43 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
       { input: serverState() },
     ) as { next: Record<string, unknown>; sas: string; tr: string };
     expect(JSON.parse(JSON.stringify(out))).toEqual({ next: expect.objectContaining({ requestRevision: 1, tags: ["atlas", "cop_locales"], brandIds: BRANDS.map((b) => b.id) }) as unknown, sas: "all", tr: "<img src=x onerror=alert(1)> a" });
+  });
+});
+
+describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 08)", () => {
+  const replacement = { replacementPlanId: "r1", fingerprint: "a".repeat(64), eligibility: "ELIGIBLE", counts: { selected: 3, files: 1, replacements: 3, bindingAdditions: 0, blocked: 0 }, files: [{ path: "app/X.vue", replacements: 3, additions: 0, binding: "t (EXISTING_COMPOSER)", diff: "--- a/app/X.vue\n+++ b/app/X.vue\n-<p>x</p>\n+<p>{{ t('a.b.c') }}</p>\n<img src=x onerror=alert(1)>\n", diffTruncated: false }], blocked: [], coverageRestrictions: [], execution: { status: "DISABLED", blockers: ["R7 Production source replacement enabled: DISABLED"] } };
+
+  it("shows the server's source diff only for the settled state and withdraws it while any change is pending", () => {
+    const s = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ plan: plan(["beymen"]), replacement, selection: { brandIds: ["beymen"], tags: ["atlas"], workflowMode: "MANUAL_EXPORT", endpoint: "http://default.example.invalid/bulkupsert" } }) } });
+    expect(visibleReplacement(s)?.fingerprint).toBe("a".repeat(64));
+    expect(visibleReplacement(reduceReview(s, { type: "set-tags", tags: ["atlas", "x"], message: "" }))).toBeNull();
+    expect(visibleReplacement(reduceReview(s, { type: "edit", candidateId: "c-a", field: "key", value: "z.y.x" }))).toBeNull();
+    // A malformed replacement section from the server is ignored (never rendered partially).
+    const bad = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ replacement: { fingerprint: 1 } }) } });
+    expect(bad.server?.replacement).toBeNull();
+  });
+
+  it("a stale review sends nothing more and shows the stale reasons; repeated server errors stop automatic refreshes (no request loop)", () => {
+    const stale = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ stale: { reasons: ["EXTRACTION_STALE: source changed"] } }) } });
+    expect(stale.server?.stale).toEqual(["EXTRACTION_STALE: source changed"]);
+    expect(stale.message).toMatch(/STALE/);
+    expect(nextReviewArguments(reduceReview(stale, { type: "set-brands", ids: ["beymen"] }))).toBeNull();
+    let s = reduceReview(ready(), { type: "set-brands", ids: ["beymen"] });
+    s = reduceReview(s, { type: "request-sent", revision: 1 });
+    s = reduceReview(s, { type: "server-result", revision: 1, isError: true, structured: { message: "unknown session" } });
+    expect(s).toMatchObject({ refresh: true, errorStreak: 1 });
+    const args = nextReviewArguments(s) as Record<string, unknown>;
+    s = reduceReview(s, { type: "request-sent", revision: args.requestRevision as number });
+    s = reduceReview(s, { type: "server-result", revision: args.requestRevision as number, isError: true, structured: { message: "unknown session" } });
+    expect(s).toMatchObject({ refresh: false, errorStreak: 2 });
+    expect(s.message).toMatch(/Automatic refresh stopped/);
+    expect(nextReviewArguments(s)).toBeNull();
+  });
+
+  it("the page has the source replacement preview section with a permanently disabled replacement button and a stale banner", () => {
+    const html = buildReviewHtml();
+    for (const id of ["replacement-summary", "replacement-files", "replacement-blocked", "replacement-blockers", "stale"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<button type="button" id="replace" disabled>Replace source text \(disabled\)<\/button>/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/el\("pre", f\.diff/);
   });
 });

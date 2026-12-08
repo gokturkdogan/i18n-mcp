@@ -55,7 +55,7 @@ describe("REQ-APR-010 host elicitation outcomes (review confirmation)", () => {
 
 describe("REQ-APR-011 review session store (correlation handles, bounded, fail closed)", () => {
   const init = { repository: { root: "/r", commonDir: "/r/.git" }, boundary: ["a"], rootExtractionId: "e", extractionId: "e", draftId: "d", selection: { brandIds: [], tags: ["atlas"], workflowMode: "MANUAL_EXPORT" as const, endpoint: "x" }, lastProposals: new Map<string, { key: string; en: string }>() };
-  const conf = (expiresAt: string): ReviewConfirmation => ({ reviewId: "r", planId: "p", planFingerprint: "f", bindingDigest: "b", reviewCode: "B", serverRevision: 1, channel: "HOST_ELICITATION", scope: "REVIEW_ONLY", acknowledgements: { reviewedExactPlan: true, translationsReviewed: true, partialCoverageAcknowledged: null }, confirmedAt: "x", expiresAt, status: "CONFIRMED", invalidatedReason: null });
+  const conf = (expiresAt: string): ReviewConfirmation => ({ reviewId: "r", planId: "p", planFingerprint: "f", bindingDigest: "b", reviewCode: "B", serverRevision: 1, channel: "HOST_ELICITATION", scope: "REVIEW_ONLY", acknowledgements: { reviewedExactPlan: true, translationsReviewed: true, partialCoverageAcknowledged: null }, confirmedAt: "x", expiresAt, status: "CONFIRMED", invalidatedReason: null, replacementFingerprint: null });
 
   it("malformed, unknown, expired and evicted ids fail closed; no 'latest session' fallback", () => {
     let t = 1000;
@@ -90,7 +90,7 @@ describe("REQ-APR-011 review session store (correlation handles, bounded, fail c
 });
 
 describe("REQ-APR-012 future execution authorization foundation (single use; never from a review)", () => {
-  const binding: ExecutionBinding = { sessionId: "s", planFingerprint: "f", bindingDigest: "b", sourcePatchId: "patch", apiContractEvidenceDigest: "api" };
+  const binding: ExecutionBinding = { purpose: "SOURCE_REPLACEMENT", sessionId: "s", planFingerprint: "f", bindingDigest: "b", sourcePatchId: "patch", apiContractEvidenceDigest: "api" };
 
   it("requires a READY gate and an exact source patch; consumes at most once; binding mismatches, expiry and revocation fail", () => {
     let t = 0;

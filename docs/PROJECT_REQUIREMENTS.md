@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-08 (PHASE 07 requirements added: REQ-UI-010…012, REQ-APR-008…012, AC-064…071) |
+| Last updated | 2026-12-09 (PHASE 08: REQ-UI-013, REQ-REP-009…012, AC-072…087; REQ-REP-001…008 implemented as preview + synthetic writer) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -222,6 +222,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-UI-010 | The review view holds no authoritative state: it renders server state delivered as `structuredContent` or fetched by an unambiguous session marker; every change goes through a validated server operation with a strictly increasing request revision; stale, foreign or out-of-order results never overwrite newer state; export is withdrawn while any change is pending. | [OWNER] (PHASE 07 brief §5, §8) | UI_SPECIFICATION §2a |
 | REQ-UI-011 | The review page embeds no repository data, loads no external resources, uses no network API or navigation and renders every repository-derived value as text. | [OWNER] (PHASE 07 brief §15) | UI_SPECIFICATION §2a, SECURITY_POLICY §4.4g |
 | REQ-UI-012 | The real review (PHASE 07) shows sections A–G of UI_SPECIFICATION §2a from the CURRENT revision of a fully revalidated translation draft: read-only Turkish values, explicit Apply for key/English edits (PHASE 05 validation), narrowing only inside the original eligibility boundary, five brands with Select All and no default, dynamic tags, the exact server JSON with honest copy status, the endpoint with reset and destination levels, Manual Export as the primary workflow and Direct API Submission visibly blocked. | [OWNER] (PHASE 07 brief §5–§10) | UI_SPECIFICATION §2a |
+| REQ-UI-013 | The review shows the server-built source replacement preview (affected files, counts, exact localization-only diff as inert text, binding additions, blocked contexts, plan identity, eligibility and execution blockers), withdraws it while changes are pending, never lets a stale or foreign result restore it, keeps the replacement action disabled and keeps JSON export independent of replacement support. | [OWNER] (PHASE 08 brief §17) | UI_SPECIFICATION §2a |
 
 ### 5.10 Approval and execution integrity (REQ-APR)
 
@@ -252,6 +253,10 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REP-006 | If safe replacement requires changing a file outside the locked scope, stop and report; never expand scope silently. | [OWNER] | GIT_SCOPE_POLICY §11 |
 | REQ-REP-007 | Preserve the developer's staging state (index is never written). | [OWNER] (INV-012) | GIT_SCOPE_POLICY §4 |
 | REQ-REP-008 | After replacement, verify that only approved ranges changed, files still parse, and the changed-path set did not grow beyond the locked scope. | [PROVISIONAL] | ARCHITECTURE §4.9 |
+| REQ-REP-009 | Replacement plans are derived only from a current, fully revalidated payload plan and server-owned evidence; they are immutable, fingerprinted over before/after source evidence and every input identity, bounded, superseded and permanently stale on change; no caller-provided path, range, snippet, patch, Turkish value, remote result or authorization is accepted. | [OWNER] (PHASE 08 brief §6, §12) | REPLACEMENT_POLICY §2, §7 |
+| REQ-REP-010 | Each replacement edits exactly one eligible occurrence through an exact, authorized span; unsupported or unauthorized contexts are blocked (never widened) with diagnostics; standard HTML replacement stays unsupported without an established mechanism. | [OWNER] (PHASE 08 brief §7–§10) | REPLACEMENT_POLICY §3–§5, §14 |
+| REQ-REP-011 | Source replacement requires verified creation of every key for every selected brand under an established create-only contract and a single-use SOURCE_REPLACEMENT authorization bound to the exact patch; review confirmations, API approvals, exports, agent statements, HTTP 2xx and synthetic evidence never suffice. Production replacement is disabled in PHASE 08. | [OWNER] (PHASE 08 brief §14) | REPLACEMENT_POLICY §9 |
+| REQ-REP-012 | The internal writer revalidates and authorizes before writing, prepares every file first, never overwrites external edits, stops at the first failure without retry or automatic rollback, and reports exact per-file outcomes; multi-file atomicity is never claimed. | [OWNER] (PHASE 08 brief §13, §15) | REPLACEMENT_POLICY §10–§12 |
 
 ### 5.12 Partial success and recovery (REQ-REC)
 
@@ -373,5 +378,21 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-069 | Late (review changed while the dialog was open), cross-session and stale-evidence confirmations are discarded. | REQ-APR-009 |
 | AC-070 | PARTIAL coverage adds a required acknowledgement; the acknowledgement is recorded and coverage stays PARTIAL. | REQ-APR-010, REQ-EXT-017 |
 | AC-071 | With the official AppBridge host, the native structured result reaches the view and app-originated update and confirmation calls work (protocol model, not Cursor GUI evidence). | REQ-UI-010, REQ-APR-008 |
+| AC-072 | Aborting the confirmation request or disconnecting the host during the dialog confirms nothing; a late host answer is discarded; the review is not left pending. | REQ-APR-008, REQ-APR-009 |
+| AC-073 | An already-recorded confirmation is invalidated when source evidence changes; the review becomes permanently STALE (restoring the file does not revive it). | REQ-APR-009, REQ-UI-010 |
+| AC-074 | The host dialog identifies the exact operation (review code, entries, brands, tags, records, body hash, mode, exact endpoint, source diff summary); required acknowledgements default to unticked; execution authorization stays NOT_GRANTED. | REQ-APR-008, REQ-APR-010 |
+| AC-075 | For an extraction narrowed before the review, pre-excluded occurrences can never be restored; in-review reselection stays inside the review inventory and is fully revalidated. | REQ-APR-011, REQ-UI-012 |
+| AC-076 | A current payload plan produces an exact localization-only diff: new static texts and a static attribute replaced, existing localized expressions byte-identical, existing binding reused, nothing written, JSON export unchanged. | REQ-REP-001…004, REQ-REP-009 |
+| AC-077 | All supported Vue contexts are replaced exactly; identical new texts get separate keys; aliased bindings are reused; minimal additions appear only under §8.4 and are shown separately; missing script, shadowing and identifier conflicts are blocked with diagnostics. | REQ-REP-002, REQ-REP-005, REQ-REP-010 |
+| AC-078 | Without established auto-import an explicit vue-i18n import is added; existing imports are never duplicated or merged into. | REQ-REP-005 |
+| AC-079 | BOM, CRLF, emoji, Turkish characters, entities, quote styles, meaningful whitespace and a missing final newline are preserved byte for byte. | REQ-REP-004 |
+| AC-080 | Replacement identity is deterministic; changed brands, tags, endpoint, keys, translations, selection, source or profile make earlier plans permanently stale; unknown and superseded payload plans are refused. | REQ-REP-009 |
+| AC-081 | The review shows the exact diff, rebuilds it on changes, binds it into the confirmation and keeps JSON export available when replacement is blocked. | REQ-UI-013 |
+| AC-082 | Source diff tools are read-only, identifier-only and reject caller-provided paths, patches, edits and authorization. | REQ-REP-009, REQ-REP-011 |
+| AC-083 | A fully authorized synthetic write changes exactly the planned bytes in place (same inode and permissions) and leaves unrelated files, the index, HEAD and refs unchanged; the old evidence becomes permanently stale. | REQ-REP-004, REQ-REP-007, REQ-REP-012 |
+| AC-084 | No synthetic write without successful revalidation and a valid single-use SOURCE_REPLACEMENT authorization; replay and API-purpose authorizations are rejected; nothing is retried. | REQ-REP-011, REQ-REP-012 |
+| AC-085 | Partial multi-file and torn single-file failures are reported exactly, never as success, without rollback. | REQ-REP-012 |
+| AC-086 | External edits and file replacements during the operation are never overwritten. | REQ-REP-003, REQ-REP-012 |
+| AC-087 | Symlink escapes, wrong repositories, unauthorized paths, tampered edits and slice mismatches fail before any write. | REQ-REP-003, REQ-REP-012 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

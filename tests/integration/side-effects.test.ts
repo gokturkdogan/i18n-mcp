@@ -43,7 +43,21 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     }
     expect("restrict it to the current user (chmod 600)").not.toMatch(writeApis);
     expect(SOURCES.length).toBeGreaterThan(10);
-    for (const { file, text } of SOURCES) expect(text, file).not.toMatch(writeApis);
+    // PHASE 08: the guarded internal replacement writer is the ONLY module allowed write primitives (CLAUDE.md:
+    // "writes only through the replacement engine"); it has no production caller (next test).
+    const WRITER = join("src", "replace", "writer.ts");
+    expect(SOURCES.some((s) => s.file === WRITER)).toBe(true);
+    for (const { file, text } of SOURCES) if (file !== WRITER) expect(text, file).not.toMatch(writeApis);
+  });
+
+  it("PHASE 08: no production module imports the internal replacement writer (production source replacement is unreachable)", () => {
+    for (const { file, text } of SOURCES) {
+      if (file === join("src", "replace", "writer.ts")) continue;
+      expect(text, file).not.toMatch(/replace\/writer(\.js)?["']/);
+      expect(text, file).not.toMatch(/executeReplacementPlan/);
+    }
+    // No configuration or environment switch can enable writes (no bypass flags anywhere in the source).
+    for (const { file, text } of SOURCES) expect(text, file).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE/);
   });
 
   it("spawns processes only from the hardened Git runner, never with a shell", () => {

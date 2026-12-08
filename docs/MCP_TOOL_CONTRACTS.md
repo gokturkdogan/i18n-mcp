@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-08 (PHASE 07 review tools) |
+| Last updated | 2026-12-09 (PHASE 08 source diff tools) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -117,6 +117,18 @@ Strict inputs, validated `structuredContent`, concise text; all bound to `ui://l
 Review state (`kind: "localization-mcp/review"`): `reviewSessionId`, `serverRevision`, `appliedRequestRevision`, `expiresAt`, `build`, `repository {name (basename), branch}`, `scope {eligibleFiles}`, `extraction {boundaryOccurrences, selectedOccurrences, coverage, partial}`, `warnings`, `draft`, `entries` (≤ `review.maxEntries`; candidate id, path, line, column, component, purpose, element, attribute, tr, key, en, status, reasons, review notes), `entriesTruncated`, `excluded`, `brands`, `selection`, `defaults {tags, endpoint, method POST}`, `tagLimits`, `plan` (planId, fingerprint, sha256, exact `json`, counts, brands, tags, mode, destination levels, gate BLOCKED, export warnings, review requirements, remote NOT_CHECKED, lastModifiedId, reviewCode) or null with `planIssues`, `confirmation`, `confirmationHistory`, `separation` (seven dimensions), `directSubmission {enabled: false, reasons}`, `sourceReplacement {enabled: false}`, `apiRequestSent: false`, `repositoryModified: false`.
 
 Plans built by the review are ordinary PHASE 06 plans (single builder, same fingerprint); a later `localization_prepare_payload_plan` for the same draft supersedes the review's plan and the review rebuilds its own on the next update. New error codes: `REVIEW_SESSION_NOT_FOUND`, `REVIEW_STALE`. Config `review.*` (`maxSessions` 8, `ttlMs` 60 min, `confirmationTtlMs` 15 min, `maxEntries` 200); the dialog timeout reuses `diagnostics.elicitationTimeoutMs`. Tool count: **31**.
+
+## 0h. Source diff (replacement plan) tools (PHASE 08) — read-only; production replacement DISABLED
+
+Model-visible, strict inputs (identifiers only), validated `structuredContent`, concise text. Semantics: `REPLACEMENT_POLICY.md`. Names avoid `replace`/`apply`/`write` (static tool-name guard).
+
+| Tool | Input | Output | Failures |
+|---|---|---|---|
+| `localization_prepare_source_diff` | `{ planId, expectedFingerprint }` (a current payload plan; full revalidation first) | `replacementPlan` (replacementPlanId, fingerprint, times, payloadPlan, draft, extraction, counts {selected, files, replacements, bindingAdditions, blocked}, eligibility, coverageRestrictions, blocked[{candidateId, path, line, column, reason, detail, requiredEdit}], fileErrors, diffSha256); `files[]` (path, BOM/EOL/finalNewline, before/after SHA-256, binding {name, source}, replacements, additions, edits[{kind, candidateId, key, context, line, column, original, replacement, insideChangedRange}], diff, diffTruncated); `execution {status: "DISABLED", gate (R1…R7, BLOCKED), note}`; `repositoryModified: false` | `PLAN_NOT_FOUND`, `PLAN_NOT_READY` (stale/superseded/fingerprint mismatch/revalidation failed), `SCOPE_BUSY` |
+| `localization_get_source_diff` | `{ replacementPlanId, fileIndex? }` | the same plan data, `status CURRENT / INVALIDATED`, invalidation reasons (no revalidation) | `REPLACEMENT_PLAN_NOT_FOUND`, `INVALID_INPUT` |
+| `localization_validate_source_diff` | `{ replacementPlanId, expectedFingerprint? }` | `{ status VALID / STALE / SUPERSEDED / EXPIRED / UNKNOWN_PLAN / FINGERPRINT_MISMATCH, fingerprint, reasons, execution, checkedAt }` — recomputes the plan from fully revalidated evidence; stale is permanent | `SCOPE_BUSY` |
+
+PHASE 08 review additions (§0g): the review state gains `replacement` (section H data, bounded by `replacement.maxDiffChars`), `replacementIssues` and `stale {reasons}`; confirmations gain `replacementFingerprint`. New error code: `REPLACEMENT_PLAN_NOT_FOUND`. Config `replacement.*` (`maxPlans` 8, `ttlMs` 30 min, `maxDiffChars` 200 000). Tool count: **34**.
 
 The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 

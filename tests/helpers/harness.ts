@@ -43,7 +43,7 @@ export async function connectHarness(options: HarnessOptions = {}) {
     appliedSources: ["defaults"],
     warnings: [],
   };
-  const { server, observations } = createLocalizationServer({
+  const { server, observations, context } = createLocalizationServer({
     logger,
     loadedConfig,
     env: options.env ?? {},
@@ -64,6 +64,8 @@ export async function connectHarness(options: HarnessOptions = {}) {
     client,
     server,
     observations,
+    /** In-process tool context (stores) for synthetic PHASE 08 writer tests only. */
+    context,
     logLines,
     close: async (): Promise<void> => {
       await client.close();

@@ -21,7 +21,7 @@ export const FIELD_TRANSLATIONS = "translationsReviewed";
 export const FIELD_PARTIAL = "partialCoverageAcknowledged";
 
 /** SHA-256 over every review-relevant value of the plan (and therefore of its draft, extraction, scope and profile). */
-export function bindingDigest(p: PayloadPlan, extra: { sessionId: string; serverRevision: number }): string {
+export function bindingDigest(p: PayloadPlan, extra: { sessionId: string; serverRevision: number; replacementFingerprint: string | null }): string {
   return sha256(
     canonicalJson({
       v: 1,
@@ -42,6 +42,7 @@ export function bindingDigest(p: PayloadPlan, extra: { sessionId: string; server
       endpoint: p.destination ? { canonical: p.destination.canonical, policyDigest: p.destination.policy.digest, allowlisted: p.destination.allowlisted } : null,
       coverage: p.extraction.coverage,
       reviewRequirements: p.reviewRequirements,
+      sourcePatch: extra.replacementFingerprint,
     }),
   );
 }
@@ -51,7 +52,7 @@ export function reviewCodeOf(digest: string): string {
   return `${digest.slice(0, 4)}-${digest.slice(4, 8)}`.toUpperCase();
 }
 
-export function confirmationMessage(p: PayloadPlan, code: string, repoName: string, branch: string | null): string {
+export function confirmationMessage(p: PayloadPlan, code: string, repoName: string, branch: string | null, source: { replacements: number; files: number; additions: number; blocked: number; fingerprint: string } | null = null): string {
   const entries = p.entries.slice(0, 12).map((e) => `  • ${e.key}: "${e.tr}" → "${e.en}"`);
   return [
     `Localization MCP — REVIEW CONFIRMATION (review only: no API request, no source change).`,
@@ -63,6 +64,9 @@ export function confirmationMessage(p: PayloadPlan, code: string, repoName: stri
     `Brands: ${p.brands.map((b) => `${b.displayName} (${b.tenantId}/${b.storeId})`).join(", ")}`,
     `Tags: ${p.tags.join(", ")} · Records: ${p.counts.records} · Body SHA-256: ${p.sha256.slice(0, 16)}…`,
     `Mode: ${p.workflowMode}${p.destination ? ` · Endpoint: ${p.destination.canonical ?? p.destination.entered ?? "(invalid)"} (live execution NOT approved by this dialog)` : ""}`,
+    source
+      ? `Source diff (preview only; source replacement is DISABLED): ${source.replacements} replacement(s) in ${source.files} file(s), ${source.additions} binding/import addition(s), ${source.blocked} blocked · diff fingerprint ${source.fingerprint.slice(0, 16)}`
+      : "Source diff: not available for this review (source replacement is DISABLED).",
     ...(p.extraction.coverage === "PARTIAL" ? ["Coverage: PARTIAL — some changed text could not be processed automatically and is NOT in this plan."] : []),
     "Remote key uniqueness was NOT checked. Confirming records your review of exactly this plan; any later change invalidates it.",
   ].join("\n");

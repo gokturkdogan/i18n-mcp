@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-08 (PHASE 07 review matrix §7; Cursor GUI not tested) |
+| Last updated | 2026-12-09 (PHASE 08 row; Cursor GUI not tested) |
 | Cursor version | 3.31.11 (macOS 27.2.1, arm64) — owner's machine; unchanged between PHASE 01 and PHASE 01.1 |
 | Owner GUI observations | PHASE 01 build: §4 (EVIDENCE-001…006). PHASE 01.1 build: owner-confirmed (§6). Negative confirmation paths and App-originated production confirmation: not verified. PHASE 02 build: pending (`MANUAL_SMOKE_TEST.md`) |
 
@@ -119,6 +119,7 @@ Owner retest of the PHASE 01.1 build showed PHASE 01 behavior (version 0.1.0 / `
 | — | — | — | PHASE 04.1 (0.4.1) | `MANUAL_SMOKE_TEST.md` PHASE 04.1 steps 1–9; owner-executable read-only Atlas verification (BLK-008d) | **Pending** (expected results verified with the SDK client on the compiled server, build `a8690264a883`, not in the Cursor GUI) | — |
 | — | — | — | PHASE 05 (0.5.0) | `MANUAL_SMOKE_TEST.md` PHASE 05 steps 1–12 | **Pending** (expected results verified with the SDK client on the compiled server, build `d11e73838478`, not in the Cursor GUI) | — |
 | — | — | — | PHASE 06 (0.6.0) | `MANUAL_SMOKE_TEST.md` PHASE 06 steps 1–7 | **Pending** (expected results verified with the SDK client on the compiled server, build `cb9188f32ce6`, not in the Cursor GUI) | — |
+| — | — | — | PHASE 08 (0.8.0) | `MANUAL_SMOKE_TEST.md` PHASE 08 steps 1–8 (source diff preview, review section H) | **Pending** (expected results verified with the SDK client on the compiled server, build `00d94946265f` — not in the Cursor GUI; the writer is never reachable from Cursor) | — |
 | — | — | — | PHASE 07 (0.7.0) | `MANUAL_SMOKE_TEST.md` PHASE 07 steps 1–14 (real review, host confirmation) | **Pending** (expected results verified with the SDK client on the compiled server, build `ace51da26c70`, and with the official AppBridge/App harness — not in the Cursor GUI) | — |
 
 ## 7. PHASE 07 review compatibility matrix (synthetic evidence only)

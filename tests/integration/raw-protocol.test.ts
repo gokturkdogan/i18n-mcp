@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
@@ -91,7 +92,8 @@ describe("raw tools/list serialization (FIX-002)", () => {
   });
 });
 
-describe("raw tools/call results carry structuredContent plus concise text (FIX-003)", () => {
+// Multi-step workflows over one compiled server process: allow for parallel-suite load (assertions unchanged).
+describe("raw tools/call results carry structuredContent plus concise text (FIX-003)", { timeout: 90_000 }, () => {
   async function call(name: string, args: Json = {}) {
     const msg = await server.request("tools/call", { name, arguments: args });
     expect(msg.error, JSON.stringify(msg.error)).toBeUndefined();
@@ -306,6 +308,38 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       expect(confirmed.structuredContent).toMatchObject({ outcome: "unsupported", confirmed: false, executionAuthorization: "NOT_GRANTED", apiRequestSent: false });
       // No elicitation request was written to stdout for a client without the capability.
       expect(server.rawLines.slice(before).some((l) => l.includes("elicitation/create"))).toBe(false);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  it("PHASE 08: exact source diff preview through the compiled server; production replacement DISABLED; nothing written (AC-076)", async () => {
+    const repo = nuxtDraftRepo();
+    try {
+      applyDraftChangeSet(repo);
+      const files = ["app/components/product/ProductDetail.vue", "app/components/campaign/CampaignBanner.vue"];
+      const before = files.map((f) => readFileSync(resolve(repo.root, f), "utf8"));
+      const scopeId = ((await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false })).structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extractionId = ((await call("localization_extract_static_texts", { scopeId, profileId })).structuredContent as { extraction: { extractionId: string } }).extraction.extractionId;
+      const prepared = (await call("localization_prepare_translation_draft", { extractionId })).structuredContent as { draft: { draftId: string }; candidates: Array<{ candidateId: string; tr: string; context: { component: string } }> };
+      const id = (tr: string, component: string) => prepared.candidates.find((c) => c.tr === tr && c.context.component === component)?.candidateId as string;
+      await call("localization_propose_translations", {
+        draftId: prepared.draft.draftId,
+        expectedRevision: 1,
+        proposals: [
+          { candidateId: id("Keşfet", "CampaignBanner"), key: "campaign.cta.discover", en: "Discover" },
+          { candidateId: id("Keşfet", "ProductDetail"), key: "productDetail.actions.discover", en: "Discover" },
+          { candidateId: id("Ücretsiz Kargo", "ProductDetail"), key: "productDetail.shipping.freeShipping", en: "Free Shipping" },
+        ],
+      });
+      const plan = (await call("localization_prepare_payload_plan", { draftId: prepared.draft.draftId, draftRevision: 2, brandIds: ["beymen"] })).structuredContent as { plan: { planId: string; fingerprint: string } };
+      const diff = await call("localization_prepare_source_diff", { planId: plan.plan.planId, expectedFingerprint: plan.plan.fingerprint });
+      expect(diff.structuredContent).toMatchObject({ replacementPlan: { eligibility: "ELIGIBLE", counts: { replacements: 3, files: 2, bindingAdditions: 0 } }, execution: { status: "DISABLED", gate: { status: "BLOCKED", productionReplacementEnabled: false } }, repositoryModified: false });
+      const out = diff.structuredContent as { replacementPlan: { replacementPlanId: string; fingerprint: string }; files: Array<{ diff: string }> };
+      expect(out.files.map((f) => f.diff).join("")).toContain("+    <button class=\"cta\">{{ t('campaign.cta.discover') }}</button>");
+      expect((await call("localization_validate_source_diff", { replacementPlanId: out.replacementPlan.replacementPlanId, expectedFingerprint: out.replacementPlan.fingerprint })).structuredContent).toMatchObject({ status: "VALID", execution: { status: "DISABLED" } });
+      expect(files.map((f) => readFileSync(resolve(repo.root, f), "utf8"))).toEqual(before);
     } finally {
       repo.cleanup();
     }
