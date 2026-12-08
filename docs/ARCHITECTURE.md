@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-07 (PHASE 04.1 components) |
+| Last updated | 2026-12-08 (PHASE 05 components) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -88,6 +88,8 @@ Principles retained from PHASE 00: discovery is read-only and bounded; locations
 ### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
 
 **Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots.
+
+**Implemented in PHASE 05:** `src/draft/` — `evidence.ts` (bounded candidate context, applicable rules, HEAD-version key evidence through hardened `cat-file`), `validate.ts` (pure deterministic proposal validation reusing `checkKey` and the payload builder), `store.ts` (immutable revisioned drafts, sticky invalidation, same-session reservations), `model.ts`; `src/tools/drafts.ts` (prepare / propose / get / validate). The Cursor Agent is the semantic layer (key names, English); the server is the deterministic authority (`KEY_TRANSLATION_POLICY.md` §1). No AI-provider, translation or HTTP client exists.
 
 **Implemented in PHASE 04.1:** `src/vue/sfc.ts` (shared Vue SFC parsing with `@vue/compiler-dom`: blocks, template AST, expression syntax trees as data), `src/extract/vue-adapter.ts` (`vue-sfc@1`: template occurrences into the same `Occurrence` model, unsupported regions, script-literal reporting, opaque block text as move evidence), engine adapter selection and `outcome`/`vue` reporting, `src/intel/nuxt.ts` (static `nuxt.config` facts, srcDir and alias resolution), vue-i18n recognition in `src/intel/key-index.ts` (scripts and SFCs, evidence-gated Nuxt auto-imports, runtime message loaders), message-source coverage in key checks, rule-interpretation corrections in `src/intel/rules.ts`. No new tools. Authoritative semantics: `EXTRACTION_POLICY.md`. The PHASE 00 adapter interface below remains the direction for future framework adapters (BLK-008, OD-044); the implemented adapter covers parsing, occurrence discovery and context classification, while matching, eligibility and snapshots are shared engine stages.
 

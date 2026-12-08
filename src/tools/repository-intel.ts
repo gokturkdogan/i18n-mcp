@@ -221,6 +221,7 @@ const CheckResultOut = z.object({
   indexCoverage: z.string(),
   messageSources: z.object({ repositoryLocal: z.enum(["INDEXED", "NONE_FOUND", "UNKNOWN"]), runtimeLoading: z.enum(["NOT_DETECTED", "DETECTED_NOT_INDEXED", "UNKNOWN"]), remoteApiChecked: z.literal(false), remote: z.literal("NOT_CHECKED") }),
   availability: z.literal("NOT_ESTABLISHED"),
+  remoteVerification: z.object({ status: z.literal("NOT_CHECKED"), reasons: z.array(z.object({ code: z.string(), detail: z.string() })) }),
   remoteApi: z.literal("NOT_CHECKED"),
   sessionReservations: z.literal("NOT_CHECKED (PHASE 05)"),
 });

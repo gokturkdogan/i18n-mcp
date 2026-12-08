@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-07 (PHASE 04.1 schema extensions) |
+| Last updated | 2026-12-08 (PHASE 05 drafting tools) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -79,7 +79,20 @@ Model-visible, read-only/non-destructive, validated input/output, `structuredCon
 
 Candidate fields: `EXTRACTION_POLICY.md` §9. Summaries include `consumption { mode COMPLETE_FOR_SUPPORTED_FILES / PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT, candidatesOnly: true, rules }` (§11), inherited by narrowed extractions. New error codes: `PROFILE_STALE`, `PROFILE_SCOPE_MISMATCH`, `EXTRACTION_NOT_FOUND`, `EXTRACTION_STALE`, `EXTRACTION_EXPANSION_REJECTED`. Tool count: **21**.
 
-The sections below describe the **future** localization tool surface (PHASE 05+), unchanged in direction.
+## 0e. Translation & key drafting tools (PHASE 05) — read-only
+
+Model-visible, read-only/non-destructive, strict validated inputs, validated `structuredContent` plus a text summary written for the Cursor Agent (task, candidates with context, rules, per-candidate results). Semantics: `KEY_TRANSLATION_POLICY.md`. Every result states remote verification `NOT_CHECKED`; none authorizes anything (`authorization: "none"` where applicable).
+
+| Tool | Input | Output (structured) | Failures |
+|---|---|---|---|
+| `localization_prepare_translation_draft` | `{ extractionId }` | `draftStatus` CREATED / NO_CANDIDATES / BLOCKED; draft summary (`draftId`, `revision`, `fingerprint`, `parentFingerprint`, times, `status`, `counts`, repository, baseline, extraction `{id, rootId, fingerprint, coverage, consumptionMode, outcome}`, scope, profile, keyIndex `{coverage, reasons, messageSources}`, `baselineKeyEvidence`, conventions, restrictions `{partialExtraction, acknowledgementRequired, rules}`, remote, `notMeaning`); `candidates` (≤ translation.maxResponseItems) with `candidatesTruncated`; `rules`; `proposalFormat`; `blocking` | `EXTRACTION_NOT_FOUND`, `EXTRACTION_STALE`, `SCOPE_NOT_FOUND`, `SCOPE_BUSY`; BLOCKED codes `STALE_SOURCE`, `GIT_FAILURE`, `SOURCE_CHANGED`/`PROFILE_*` |
+| `localization_propose_translations` | `{ draftId, expectedRevision, proposals: [{ candidateId, key (1–512), en (≤ 4000) }] (1…translation.maxProposalsPerSubmission) }` — strict: no other field | new draft summary, `validity` VALID/STALE, `accepted` / `rejected` / `unresolved` entries of this submission (status, key, en, reasons, review, keyCheck, reservation, remoteVerification), `missingCandidates`, `remoteVerification: NOT_CHECKED`, `note` | `DRAFT_NOT_FOUND`, `DRAFT_STALE`, `STALE_REVISION`, `DRAFT_PROPOSAL_REJECTED` (unknown/duplicate candidate IDs; nothing changed), `INVALID_INPUT`, `SCOPE_BUSY` |
+| `localization_get_translation_draft` | `{ draftId, section = summary \| candidates \| entries \| logicalEntries \| rules, offset, limit }` | summary + section (+ `page`); `logicalEntries` (`{ key, tr, en }[]`) only when every candidate is LOCALLY_VALIDATED and the draft is not stale (`logicalEntriesAvailable`); `validity` STALE or NOT_REVALIDATED_IN_THIS_CALL | `DRAFT_NOT_FOUND` |
+| `localization_validate_translation_draft` | `{ draftId, expectedRevision?, expectedFingerprint? }` | `{ status VALID/STALE/SUPERSEDED/EXPIRED/UNKNOWN_DRAFT, draftStatus, revision, fingerprint, reasons, payloadCompatibility {status COMPATIBLE/NOT_READY/INCOMPATIBLE, logicalEntries, recordsForAllBrands, issues}, remoteVerification, checkedAt, note }` | `SCOPE_BUSY` |
+
+New error codes: `DRAFT_NOT_FOUND`, `DRAFT_STALE`, `DRAFT_PROPOSAL_REJECTED`. PHASE 03 key-check results gain `remoteVerification { status: NOT_CHECKED, reasons }` (ADR-061); runtime message loading no longer appears as a local coverage reason. Config section `translation.*` (`maxDrafts` 8, `ttlMs` 30 min, `maxReservations` 5000, `maxProposalsPerSubmission` 200, `maxResponseItems` 200). Tool count: **25**.
+
+The sections below describe the **future** localization tool surface (PHASE 06+), unchanged in direction; PHASE 05 implemented the translation-task part as the four tools above.
 
 ## 1. Design principles
 

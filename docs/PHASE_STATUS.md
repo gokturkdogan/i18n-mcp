@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-08 |
-| Current phase | **PHASE 04.1 — Vue 3, Nuxt 4 & Atlas Localization Compatibility: implementation checkpoint reached (automated gates and compiled-server verification on a synthetic project); owner review, Cursor smoke test and read-only Atlas verification pending** |
-| Next phase | PHASE 05 — blocked until explicit owner approval (not started) |
+| Current phase | **PHASE 05 — Translation & Unique Localization Key Generation: implementation checkpoint reached (automated gates and compiled-server verification on synthetic projects); owner review and Cursor smoke test pending; actual Atlas verification deferred by the owner** |
+| Next phase | PHASE 06 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -17,8 +17,8 @@
 | 03 Repository Intelligence & Existing Key Index | **Approved**; owner-reported successful manual tests | Owner, PHASE 03.1 brief, 2026-12-04 |
 | 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | **Approved**; owner-reported successful manual tests | Owner, PHASE 04 brief, 2026-12-06 |
 | 04 Framework-Aware Static Text Extraction | **Accepted within documented limitations** (ADR-049…054); the synthetic PHASE 04 Cursor smoke test is still a separate owner step | Owner, PHASE 04.1 brief, 2026-12-07 |
-| 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | Implementation checkpoint; owner review pending; BLK-008d (actual Atlas verification) open | — |
-| 05 Translation & Unique Key Generation | Not started | — |
+| 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | **Technically approved**; actual Atlas verification explicitly deferred by the owner (BLK-008d open) | Owner, PHASE 05 brief, 2026-12-08 |
+| 05 Translation & Unique Key Generation | Implementation checkpoint; owner review and Cursor smoke test pending | — |
 | 06 Brand Registry & Localization API Integration | Not started | — |
 | 07 Interactive Review & Human Approval | Not started | — |
 | 08 Scoped Code Replacement | Not started | — |
@@ -321,4 +321,28 @@ Compiled server (official MCP SDK client over stdio, strict output-schema valida
 
 ### 9.5 Pending (owner)
 Owner review of PHASE 04.1 and ADR-059 / OD-048; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 04.1 §2); the owner-executable read-only Atlas verification (BLK-008d) with real uncommitted `.vue` changes — until then Atlas support is not verified; the synthetic PHASE 04 smoke test remains a separate step. PHASE 05 is not started and requires explicit approval.
+
+## 10. PHASE 05 record (Translation & Unique Localization Key Generation)
+
+### 10.1 Baseline and owner decisions
+Owner commit `b32d8cd` ("phase 4.1"), clean tree; version 0.4.1 / PHASE 04.1, build `a8690264a883`, 21 tools, **472/472** tests (re-verified: `pnpm test` before any change). Owner decisions recorded (PHASE 05 brief, 2026-12-08): PHASE 00…04.1 technically approved; ADR-049…059 approved within their documented limitations (ADR-059 accepted); OD-048 accepted (script literals stay outside automatic extraction); **actual Atlas verification deferred** by the owner — BLK-008d stays open; synthetic development does not establish Atlas production compatibility. No Cursor smoke-test or Atlas results are claimed.
+
+### 10.2 Implemented
+- `src/draft/` (`model.ts`, `evidence.ts`, `validate.ts`, `store.ts`) and `src/tools/drafts.ts`: `localization_prepare_translation_draft`, `localization_propose_translations`, `localization_get_translation_draft`, `localization_validate_translation_draft` (25 tools). Config `translation.*`; error codes `DRAFT_NOT_FOUND`, `DRAFT_STALE`, `DRAFT_PROPOSAL_REJECTED`; `validateExtractionFully` exported for reuse; version **0.5.0 / PHASE 05**.
+- Confirmed narrow defect fixed (ADR-061): runtime/remote message loading no longer makes local key checks UNCERTAIN; it is the separate `remoteVerification` dimension.
+- Found during testing and fixed before acceptance: HEAD-version key evidence built from changed files only produced unbounded dynamic-pattern artifacts (unresolved cross-file constants) → only bounded HEAD-version patterns count (ADR-065).
+- Documentation: `KEY_TRANSLATION_POLICY.md` (new), CLAUDE.md, requirements (REQ-TR-007…012, AC-050…056), architecture, repository intelligence, extraction policy, security (§4.4e), tool contracts (§0e), decision log (ADR-049…059 approved; ADR-061…065), open decisions (OD-048 accepted, OD-049, OD-050, BLK-008d deferral), roadmap, test strategy, manual smoke test, README, Cursor compatibility.
+- No dependency added or changed (only the package version).
+
+### 10.3 Quality gates (actual runs, 2026-12-08, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test) | 0 | typecheck and lint without errors or warnings; build ok; **499 passed** in 36 files (472 previous + 27 new), 0 failed, 0 skipped |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client over stdio) on the synthetic drafting fixture (`MANUAL_SMOKE_TEST.md` PHASE 05 §1, verified byte-identical to `tests/helpers/vue-fixture.ts`): `Localization MCP 0.5.0 (PHASE 05)`, build **`d11e73838478`**, **25 tools** registered, mutations disabled. Extraction COMPLETE with 3 candidates (CampaignBanner «Keşfet», ProductDetail «Ücretsiz Kargo», ProductDetail «Keşfet»); key index COMPLETE locally, runtime loading `DETECTED_NOT_INDEXED`, remote `NOT_CHECKED`. Proposals: `productDetail.info.title` → REJECTED `EXISTING_KEY_CONFLICT`; `campaign.banner.discover` → UNRESOLVED `DYNAMIC_KEY_OVERLAP` (pattern `campaign.banner.${variant}`); `productDetail.actions.discover` → LOCALLY_VALIDATED; reuse of it for the banner → REJECTED `DUPLICATE_NEW_KEY`; `ProductDetailFreeShipping` → REJECTED `NAMING_RULE_VIOLATION`; corrections `campaign.cta.discover` and `productDetail.shipping.freeShipping` → draft LOCALLY_VALIDATED (revision 4); validation VALID, payload compatibility COMPATIBLE (3 logical keys → 15 records for all 5 brands); a `tr` field is rejected by the strict schema; working files and `.git` unchanged; after a synthetic source edit the draft is STALE permanently (`PREVIOUSLY_INVALIDATED` on repeat).
+
+### 10.4 Pending (owner)
+Owner review of PHASE 05 and ADR-061…065, OD-049/050; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 05); actual Atlas verification (deferred, BLK-008d). PHASE 06 is not started and requires explicit approval.
 

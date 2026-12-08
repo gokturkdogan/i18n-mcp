@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-07 (PHASE 04.1 requirements added) |
+| Last updated | 2026-12-08 (PHASE 05 requirements added) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -169,6 +169,12 @@ Format: `ID — statement — label — detailed in`.
 | REQ-TR-004 | Provide the Cursor Agent with a structured translation task containing only necessary candidate context. | [OWNER] | MCP_TOOL_CONTRACTS §3.2 |
 | REQ-TR-005 | Validate agent output: candidate identity, exact original Turkish value, non-empty English value, key naming compliance, key uniqueness, required interpolation parameters, placeholder compatibility, formatting requirements. | [OWNER] | ARCHITECTURE §4.6 |
 | REQ-TR-006 | Never transmit credentials, unrelated repository content or sensitive configuration to the AI model. | [OWNER] | SECURITY_POLICY §4.5 |
+| REQ-TR-007 | Proposed keys are validated deterministically against the repository-wide key index (incl. HEAD versions of changed files), the applicable repository naming rules, dynamic key patterns, duplicates within the draft and same-session reservations; known existing keys and rule violations are rejected, local uncertainty is never validated, nothing is renamed or force-accepted. | [OWNER] (PHASE 05 brief §8–§10) | KEY_TRANSLATION_POLICY §4 |
+| REQ-TR-008 | The Turkish value is the server-owned displayed value of the extraction candidate and is never accepted from the Agent; English values pass structural checks (non-empty, valid Unicode, no control/bidi characters, length, protected tokens) and always carry a semantic-review requirement. | [OWNER] (PHASE 05 brief §11–§12) | KEY_TRANSLATION_POLICY §6 |
+| REQ-TR-009 | Drafts are server-owned, immutable, revisioned, bounded and deterministic; only explicit validated proposal revisions exist; stale drafts never become valid again. | [OWNER] (PHASE 05 brief §15–§16) | KEY_TRANSLATION_POLICY §8 |
+| REQ-TR-010 | Same-session reservations prevent different candidates or overlapping active drafts of the same repository from claiming the same new key within one MCP process; they are never presented as remote reservations. | [OWNER] (PHASE 05 brief §14) | KEY_TRANSLATION_POLICY §5 |
+| REQ-TR-011 | Local key uncertainty is distinguished from remote verification uncertainty; remote existence is NOT_CHECKED and never invented. | [OWNER] (PHASE 05 brief §10) | KEY_TRANSLATION_POLICY §7, ADR-061 |
+| REQ-TR-012 | Semantic proposals come from the Cursor Agent through ordinary tool calls; the server contacts no AI provider or translation service and requires no additional AI credential. | [OWNER] (PHASE 05 brief §5) | KEY_TRANSLATION_POLICY §1 |
 
 ### 5.7 Brands (REQ-BRAND)
 
@@ -331,5 +337,12 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-047 | Vue occurrences get the PHASE 04 protections: cross-file moves are MOVED_UNCHANGED, id-anchored modifications are MODIFIED, text moved from a script block is AMBIGUOUS, identical siblings are AMBIGUOUS. | REQ-EXT-010, REQ-EXT-015 |
 | AC-048 | `nuxt.config` and SFC scripts with side effects are never executed; no file is created, nothing changes, no network access occurs. | REQ-EXT-014, REQ-KEY-019 |
 | AC-049 | Feature-namespace sharing is not an invariant override while key reuse still is; a documented `feature.subGroup.element` camelCase format accepts `product.detail.freeShipping` and rejects the three invalid forms; cookie/CSS/API literals never become prefixes; a referenced `docs/i18n.md` inherits applicability and brace globs match. | REQ-RULE-013 |
+| AC-050 | Preparing a draft from a VALID extraction lists exactly its eligible candidates with authoritative Turkish values and bounded context; unchanged text and localized expressions are absent. | REQ-TR-004, REQ-TR-008 |
+| AC-051 | An existing key is REJECTED, a rule-violating key REJECTED, a key matching a dynamic pattern UNRESOLVED, a duplicate new key REJECTED; corrected proposals become LOCALLY_VALIDATED; two identical Turkish values get two keys; the logical entries feed the existing payload builder unchanged. | REQ-KEY-004…006, REQ-KEY-009, REQ-TR-007 |
+| AC-052 | Unknown or duplicate candidate IDs, Turkish/path/brand/approval fields and stale revisions are rejected without state change; incomplete drafts expose no logical entries. | REQ-TR-005, REQ-TR-009 |
+| AC-053 | Another draft of the same repository cannot take a reserved key (incl. case variants); replacement releases it; concurrent submissions on one revision serialize. | REQ-TR-010 |
+| AC-054 | A source change or a new conflicting repository key makes a draft STALE permanently and releases its reservations; a fresh draft from fresh evidence works. | REQ-TR-009 |
+| AC-055 | An empty extraction yields no draft; a PARTIAL extraction yields a draft that stays PARTIAL with acknowledgement required; narrowing never restores candidates; unknown drafts are reported. | REQ-TR-009, REQ-EXT-017 |
+| AC-056 | Response truncation never truncates the server-owned candidate inventory. | REQ-TR-004 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

@@ -5,7 +5,7 @@ import { PROJECT_ROOT } from "../helpers/harness.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { createTempRepo, fixtureRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
 import { lumenRepo } from "../helpers/intel-fixture.js";
-import { applyNuxtChangeSet, nuxtRepo } from "../helpers/vue-fixture.js";
+import { applyDraftChangeSet, applyNuxtChangeSet, nuxtDraftRepo, nuxtRepo } from "../helpers/vue-fixture.js";
 
 /**
  * FIX-002 / FIX-003: inspect the ACTUAL JSON-RPC bytes the compiled server
@@ -217,6 +217,31 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       const results = (checked.structuredContent as { results: Array<{ status: string; availability: string }> }).results;
       expect(results.map((r) => `${r.status}/${r.availability}`)).toEqual(["CONFLICT/NOT_ESTABLISHED", "UNCERTAIN/NOT_ESTABLISHED"]);
       expect((await call("localization_validate_extraction", { extractionId: sc.extraction.extractionId })).structuredContent).toMatchObject({ status: "VALID" });
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  it("PHASE 05: translation draft, Agent proposals (synthetic) and draft validation through the compiled server (AC-051)", async () => {
+    const repo = nuxtDraftRepo();
+    try {
+      applyDraftChangeSet(repo);
+      const scopeId = ((await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false })).structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extractionId = ((await call("localization_extract_static_texts", { scopeId, profileId })).structuredContent as { extraction: { extractionId: string } }).extraction.extractionId;
+      const prepared = (await call("localization_prepare_translation_draft", { extractionId })).structuredContent as { draft: { draftId: string; revision: number }; candidates: Array<{ candidateId: string; tr: string; context: { component: string } }> };
+      const id = (tr: string, component: string) => prepared.candidates.find((c) => c.tr === tr && c.context.component === component)?.candidateId as string;
+      const proposed = await call("localization_propose_translations", {
+        draftId: prepared.draft.draftId,
+        expectedRevision: prepared.draft.revision,
+        proposals: [
+          { candidateId: id("Keşfet", "CampaignBanner"), key: "campaign.cta.discover", en: "Discover" },
+          { candidateId: id("Keşfet", "ProductDetail"), key: "productDetail.actions.discover", en: "Discover" },
+          { candidateId: id("Ücretsiz Kargo", "ProductDetail"), key: "productDetail.shipping.freeShipping", en: "Free Shipping" },
+        ],
+      });
+      expect((proposed.structuredContent as { draft: { status: string } }).draft.status).toBe("LOCALLY_VALIDATED");
+      expect((await call("localization_validate_translation_draft", { draftId: prepared.draft.draftId })).structuredContent).toMatchObject({ status: "VALID", payloadCompatibility: { status: "COMPATIBLE", recordsForAllBrands: 15 }, remoteVerification: "NOT_CHECKED" });
     } finally {
       repo.cleanup();
     }

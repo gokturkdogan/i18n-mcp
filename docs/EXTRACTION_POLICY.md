@@ -133,7 +133,7 @@ Coverage `COMPLETE` only if every eligible file was processed by an adapter with
 
 Measured (synthetic, compiled server, SDK client, macOS arm64): 20 changed HTML files × 300 lines → 400 candidates, extract 4.4 s, validate 3.1 s; 100 files → 2 000 candidates, extract 16.0 s, validate 10.5 s (most time is the mandatory full scope and profile revalidation).
 
-## 11. Future consumption rules (PHASE 05+)
+## 11. Consumption rules (PHASE 05 consumes them: `KEY_TRANSLATION_POLICY.md`)
 
 Every snapshot (and every narrowed child, unchanged) carries `consumption { mode, candidatesOnly: true, rules }`; `mode` is `COMPLETE_FOR_SUPPORTED_FILES` only for COMPLETE coverage without review items, else `PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT`. Binding rules:
 

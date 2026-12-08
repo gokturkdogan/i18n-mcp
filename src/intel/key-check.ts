@@ -37,6 +37,8 @@ export interface KeyCheckResult {
   messageSources: { repositoryLocal: "INDEXED" | "NONE_FOUND" | "UNKNOWN"; runtimeLoading: "NOT_DETECTED" | "DETECTED_NOT_INDEXED" | "UNKNOWN"; remoteApiChecked: false; remote: "NOT_CHECKED" };
   /** Availability for a new record is never established by this check (local NOT_FOUND ≠ available remotely). */
   availability: "NOT_ESTABLISHED";
+  /** Remote verification dimension (ADR-061): never performed; does NOT by itself make the local result uncertain. */
+  remoteVerification: { status: "NOT_CHECKED"; reasons: Reason[] };
   remoteApi: "NOT_CHECKED";
   sessionReservations: "NOT_CHECKED (PHASE 05)";
 }
@@ -114,6 +116,7 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     indexCoverage: ctx.index?.coverage.status ?? "FAILED",
     messageSources: ctx.index?.coverage.messageSources ? { ...ctx.index.coverage.messageSources } : { repositoryLocal: "UNKNOWN", runtimeLoading: "UNKNOWN", remoteApiChecked: false, remote: "NOT_CHECKED" },
     availability: "NOT_ESTABLISHED",
+    remoteVerification: { status: "NOT_CHECKED", reasons: [{ code: "REMOTE_VERIFICATION_NOT_PERFORMED", detail: "remote key existence is verified only by a future approved API contract (PHASE 06)" }] },
     remoteApi: "NOT_CHECKED",
     sessionReservations: "NOT_CHECKED (PHASE 05)",
   };
@@ -181,10 +184,10 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     if (base.existingKey.status !== "CONFLICT") base.existingKey.status = "UNCERTAIN";
     base.existingKey.reasons.push({ code: "POSSIBLE_KEY_USAGE_HEURISTIC", detail: `passed to ${h[0]?.name ?? "a function"} from ${h[0]?.source ?? "?"} (not a confirmed localization helper)`, locations: h.slice(0, 5).map((x) => ({ path: x.path, line: x.line, kind: "heuristic" })) });
   }
-  // 5b. Messages loaded at runtime (e.g. from a remote API) are not in the repository index.
+  // 5b. Messages loaded at runtime (e.g. from a remote API) are not in the repository index: a REMOTE uncertainty,
+  // reported separately; it never turns a local result into a local conflict or local uncertainty (ADR-061).
   if (idx.coverage.messageSources.runtimeLoading === "DETECTED_NOT_INDEXED") {
-    if (base.existingKey.status !== "CONFLICT") base.existingKey.status = "UNCERTAIN";
-    base.existingKey.reasons.push({ code: "RUNTIME_MESSAGES_NOT_INDEXED", detail: `${idx.coverage.counts.runtimeMessageLoaders} runtime message-loading call(s) detected (never executed); those messages are not in the repository index and the remote source was NOT_CHECKED` });
+    base.remoteVerification.reasons.push({ code: "RUNTIME_MESSAGES_NOT_INDEXED", detail: `${idx.coverage.counts.runtimeMessageLoaders} runtime message-loading call(s) detected (never executed); those messages are not in the repository index and the remote source was NOT_CHECKED` });
   }
   // 6. Dynamic patterns.
   const forms: Array<{ text: string; ns: string | null }> = [{ text: key, ns: null }, ...splits.map((s) => ({ text: s.rest, ns: s.ns }))];

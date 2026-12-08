@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-07 (§4.4d PHASE 04.1) |
+| Last updated | 2026-12-08 (§4.4e PHASE 05) |
 
 ## 1. Assets
 
@@ -114,6 +114,12 @@
 - Alias resolution (`~`, `@`, `~~`, `@@`, evidence-gated `#shared`) normalizes paths, stays inside the application root and canonical repository and targets only Git-enumerated inventory files; virtual modules are never resolved; symlink, secret, ignored, nested-repository and submodule protections are unchanged.
 - Runtime/remote message loaders (e.g. a plugin calling `setLocaleMessage` with data from a backend) are detected as code only: never executed, never fetched; no Beymen host, BFF or localization API is contacted; bulkupsert is never used as an existence check. Remote state is always `NOT_CHECKED` and local absence never establishes availability.
 - Rule documents stay untrusted: the PHASE 04.1 refinement of key-reuse detection (feature-namespace sharing is naming guidance) does not weaken prompt-injection, command, URL, scope/API or secret detection, and rules still cannot relax INV-004.
+
+### 4.4e Translation drafts (PHASE 05)
+- No AI-provider, translation-service or HTTP client exists; semantic work is done by the user's Cursor Agent via ordinary tool calls. Candidate context sent to the Agent is bounded (≤ 240-character sanitized excerpt, ≤ 20 nearby keys, rule excerpts) and labelled as untrusted repository data; no whole files or key index, no file-reading tool.
+- Proposal inputs are strict schemas: only `candidateId`, `key`, `en` per proposal; Turkish values, paths, offsets, brands, tags, endpoints and approval-like fields are rejected. Candidate IDs must belong to the draft inventory (no candidate creation or restoration).
+- HEAD-version key evidence is read only through hardened `cat-file` for policy-readable changed paths (never secrets, ignored, symlinked, nested, submodule, binary or excluded paths). Nothing in a target repository is written; drafts and reservations live only in memory.
+- LOCALLY_VALIDATED drafts authorize nothing: no API request, no human approval, no replacement.
 
 ### 4.5 Secrets
 

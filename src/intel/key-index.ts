@@ -1196,8 +1196,7 @@ export type CoverageReason =
   | "KEY_LIMIT_EXCEEDED"
   | "UNSUPPORTED_SFC_CONTENT"
   | "SFC_I18N_CUSTOM_BLOCKS"
-  | "UNRESOLVED_ALIAS_IMPORTS"
-  | "RUNTIME_MESSAGE_LOADING";
+  | "UNRESOLVED_ALIAS_IMPORTS";
 
 export type CoverageStatus = "COMPLETE_FOR_SUPPORTED_PATTERNS" | "PARTIAL" | "UNSUPPORTED" | "FAILED";
 
@@ -1496,8 +1495,8 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
   if (!confirmedSomething) addReason("NO_LOCALIZATION_MECHANISM_RECOGNIZED", "no resource definitions or recognized localization calls");
   if (overflow) addReason("KEY_LIMIT_EXCEEDED", `more than ${input.limits.maxIndexedKeys} keys`);
 
+  // Runtime/remote message loading is a REMOTE dimension (messageSources), not a gap in repository-local coverage (ADR-061).
   const runtimeLoaders = all.flatMap((a) => a.runtimeLoaders ?? []);
-  for (const l of runtimeLoaders) addReason("RUNTIME_MESSAGE_LOADING", `${l.path}:${l.line} (${l.method})`);
   const processingReasons: CoverageReason[] = ["PARSE_ERRORS", "ANALYSIS_FAILED", "MALFORMED_RESOURCES", "UNRESOLVED_RESOURCE_ENTRIES", "UNSUPPORTED_RESOURCE_FORMATS", "EXCLUDED_RELEVANT_FILES", "UNANALYZED_SOURCE_FORMATS", "UNSUPPORTED_SFC_CONTENT", "SFC_I18N_CUSTOM_BLOCKS"];
   const status: CoverageStatus = overflow ? "FAILED" : !confirmedSomething ? "UNSUPPORTED" : reasons.size > 0 ? "PARTIAL" : "COMPLETE_FOR_SUPPORTED_PATTERNS";
   const helper = new Map<KeyMechanism, { usages: number; namespaces: Set<string> }>();

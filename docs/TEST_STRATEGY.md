@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]**; test tool (Vitest) is **[OWNER]** |
-| Last updated | 2026-12-08 (PHASE 04.1 additions) |
+| Last updated | 2026-12-08 (PHASE 05 additions) |
 | Test results to date | **None.** No code or tests exist in PHASE 00. |
 
 ## 1. Principles
@@ -93,6 +93,17 @@ Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 →
 | `git-runner-security.test.ts` (+8) | filters named via `.git/info/attributes` and `core.attributesFile` (incl. process filter, `required`, dotted driver names) never run, with controls proving `--attr-source` alone does not stop them; partial clone: missing blob not lazily fetched, scan still works; Git version gate (`GIT_UNSUPPORTED`, no weaker retry); installed Git meets the minimum; filter-override validation |
 | `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
 | `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
+
+### PHASE 05 additions (499 tests in 36 files: 472 previous + 27 new)
+
+| File | Added |
+|---|---|
+| `tests/unit/draft-validate.test.ts` (15) | dot-separated camelCase keys validated and reserved with review flags; incorrect casing and non-human-readable names (`key1`, `text123`, digit runs, hashes, UUIDs, whitespace) rejected; required prefix and a different (snake_case) convention from the repository's own rules; existing keys in the same file, another component, outside the changed files and with the same Turkish value rejected; HEAD-version keys (removed in the working tree) rejected, unreadable HEAD evidence unresolved; dynamic overlap, case variant, i18next namespace ambiguity and incomplete local coverage unresolved and never reserved; unresolved rule applicability; remote NOT_CHECKED does not make a key locally uncertain; two identical Turkish values with two keys vs the same key twice (exact and case variant); reservations (other draft, own resubmission, replacement release, capacity); draft status; translation contract (valid with semantic-review flag; empty, malformed Unicode, control, bidi, surrounding whitespace, extra line breaks, length; protected tokens, numbers, Turkish letters, untranslated text, source-language flags; entity-decoded displayed Turkish value with punctuation and payload-builder compatibility) |
+| `tests/unit/draft-store.test.ts` (4) | frozen revision 1, new immutable revisions, stale revisions cannot commit; deterministic ID/timestamp-free fingerprints; reservations per repository, released on replacement, invalidation and expiry; invalidated drafts never commit; bounded retention and malformed/unknown IDs |
+| `tests/integration/drafts.test.ts` (7) | AC-050 prepare (eligible candidates only, authoritative Turkish values, context, rules); AC-051 existing key rejected, naming violation rejected, dynamic overlap unresolved, duplicate rejected, corrections validated, logical entries, validation and exact payload-builder output, repository byte-identical, no network; AC-052 unknown/duplicate candidate IDs, Turkish/approval/path/brand fields, stale revision, Turkish value unchanged, no logical entries for incomplete drafts; AC-053 cross-draft reservation conflicts (exact and case variant), release on replacement, concurrent submissions serialize; AC-054 new conflicting key → STALE permanently, reservations released, fresh draft works; AC-055 empty extraction, PARTIAL restrictions, narrowed inventory, unknown drafts; AC-056 response truncation vs authoritative inventory |
+| `tests/integration/raw-protocol.test.ts` (+1) | PHASE 05 prepare / propose / validate through the compiled server over raw JSON-RPC |
+
+Existing tests changed in PHASE 05 (none removed or skipped): `server.test.ts` lists 25 tools; `extraction.test.ts` compares `registeredToolCount` with `TOOL_INFO.length` instead of the literal 21 (same assertion); `vue-nuxt-intel.test.ts` (REQ-KEY-018) and `vue-nuxt.test.ts` (AC-045) now assert ADR-061: runtime message loading appears in `remoteVerification` and NOT among the local reasons, and a new key in a fully indexed repository is `NOT_FOUND_IN_REPOSITORY_INDEX` locally with remote `NOT_CHECKED` (previously the remote reason made it locally UNCERTAIN — the confirmed defect). The guard test forbidding request-like verbs in tool names was kept; the proposal tool is therefore named `localization_propose_translations`.
 
 ### PHASE 04.1 additions (472 tests in 33 files: 435 previous + 37 new)
 

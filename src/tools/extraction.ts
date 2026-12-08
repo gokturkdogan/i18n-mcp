@@ -181,7 +181,7 @@ function requireExtraction(ctx: ToolContext, id: string): ExtractionSnapshot {
 type ValidationStatus = "VALID" | "STALE" | "EXPIRED" | "UNKNOWN_EXTRACTION" | "VALIDATION_FAILED";
 
 /** FULL validation: scope revalidation, full profile validation, re-hash of every input. Sticky on failure. Caller holds a slot. */
-async function validateExtractionFully(ctx: ToolContext, config: Config, e: ExtractionSnapshot): Promise<{ status: ValidationStatus; reasons: ExtractionReason[] }> {
+export async function validateExtractionFully(ctx: ToolContext, config: Config, e: ExtractionSnapshot): Promise<{ status: ValidationStatus; reasons: ExtractionReason[] }> {
   const sticky = ctx.extractionStore.invalidation(e);
   if (sticky) return { status: "STALE", reasons: [{ code: "PREVIOUSLY_INVALIDATED", detail: `extraction family invalidated at ${sticky.at}; run a new extraction` }, ...sticky.reasons] };
   const result = await (async (): Promise<{ status: ValidationStatus; reasons: ExtractionReason[] }> => {

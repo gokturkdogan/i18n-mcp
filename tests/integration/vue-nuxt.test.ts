@@ -54,7 +54,7 @@ interface Sc {
   frameworks?: { nuxt: unknown[]; mechanisms: unknown };
   keys?: Array<{ key: string }>;
   rules?: Array<{ path: string; constraints: Array<{ kind: string; value: string; status: string }>; references: unknown }>;
-  results?: Array<{ key: string; status: string; existingKey: { reasons: Array<{ code: string }> }; ruleCompliance: { violations: unknown[] } }>;
+  results?: Array<{ key: string; status: string; existingKey: { reasons: Array<{ code: string }> }; remoteVerification: { reasons: Array<{ code: string }> }; ruleCompliance: { violations: unknown[] } }>;
 }
 async function call(h: H, name: string, args: Record<string, unknown>) {
   const r = await h.client.callTool({ name, arguments: args });
@@ -155,7 +155,9 @@ describe("PHASE 04.1 Vue/Nuxt compatibility (synthetic Lumen Nuxt Shop)", () => 
     ]);
     const fresh = results[2];
     expect(fresh).toMatchObject({ availability: "NOT_ESTABLISHED", remoteApi: "NOT_CHECKED", messageSources: { runtimeLoading: "DETECTED_NOT_INDEXED", remoteApiChecked: false } });
-    expect(fresh?.existingKey.reasons.map((r) => r.code)).toContain("RUNTIME_MESSAGES_NOT_INDEXED");
+    expect(fresh?.remoteVerification.reasons.map((r) => r.code)).toContain("RUNTIME_MESSAGES_NOT_INDEXED");
+    // Still UNCERTAIN locally — for a LOCAL reason (the unanalysed legacy HTML file), not because of the remote dimension.
+    expect(fresh?.existingKey.reasons.map((r) => r.code)).not.toContain("RUNTIME_MESSAGES_NOT_INDEXED");
     expect(fresh?.ruleCompliance.violations).toEqual([]);
     expect(blockedAttempts).toEqual([]);
   });

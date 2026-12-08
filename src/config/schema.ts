@@ -88,6 +88,16 @@ export const ConfigSchema = z.strictObject({
       maxResponseItems: z.int().min(10).max(2_000).default(200),
     })
     .prefault({}),
+  /** Translation drafts and same-session key reservations (PHASE 05, KEY_TRANSLATION_POLICY). In memory only. */
+  translation: z
+    .strictObject({
+      maxDrafts: z.int().min(1).max(32).default(8),
+      ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
+      maxReservations: z.int().min(10).max(100_000).default(5_000),
+      maxProposalsPerSubmission: z.int().min(1).max(1_000).default(200),
+      maxResponseItems: z.int().min(10).max(2_000).default(200),
+    })
+    .prefault({}),
   api: z
     .strictObject({
       /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */

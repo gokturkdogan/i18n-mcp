@@ -61,11 +61,13 @@
 ### PHASE 04.1 — Vue 3, Nuxt 4 & Atlas Localization Compatibility (inserted by the owner, 2026-12-07)
 - Scope: `vue-sfc@1` extraction adapter (official Vue parser APIs only), vue-i18n/@nuxtjs/i18n key recognition in scripts and SFC templates with evidence-gated Nuxt auto-imports, Nuxt alias resolution inside the repository, repository-local vs runtime/remote message-source coverage, rule-interpretation corrections, `EMPTY_SCOPE`/`NO_SUPPORTED_FILES` outcomes. Same 21 tools (schemas extended). Not: key generation, translation, reservations (05), API (06), review/approval (07), replacement (08).
 - Exit: automated gates pass on a synthetic Vue/Nuxt fixture; compiled-server verification; owner-run read-only Atlas verification (`MANUAL_SMOKE_TEST.md` §2) is required before claiming Atlas support (BLK-008d).
-- **Status (2026-12-07):** implementation checkpoint reached; owner review pending (`PHASE_STATUS.md`).
+- **Status (2026-12-07):** implementation checkpoint reached.
+- **Status (2026-12-08):** **technically approved by the owner** (PHASE 05 brief); actual Atlas verification explicitly **deferred** by the owner (BLK-008d open).
 - First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §8).
 - Exit: all text-eligibility and extraction cases pass for the first adapter; unsupported constructs produce `manual-review`; supported framework list updated in README.
 
 ### PHASE 05 — Translation & Unique Key Generation
+- **Status (2026-12-08):** implementation checkpoint reached — server-owned translation drafts, Cursor-Agent proposals, deterministic key/translation validation, same-session reservations, payload-builder compatibility (4 read-only tools, 25 total; `KEY_TRANSLATION_POLICY.md`). Owner review and Cursor smoke test pending.
 - Exit: validation and uniqueness matrix passes; a manual Cursor run shows the agent completing a translation task end-to-end on a fixture repo (read-only).
 
 ### PHASE 06 — Brand Registry & Localization API Integration

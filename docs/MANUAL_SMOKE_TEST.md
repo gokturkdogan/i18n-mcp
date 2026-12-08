@@ -1,4 +1,220 @@
-# Manual Cursor Smoke Test — PHASE 04.1 (Vue 3 / Nuxt 4 / vue-i18n compatibility)
+# Manual Cursor Smoke Test — PHASE 05 (Translation & Unique Localization Key Generation)
+
+Purpose: verify in Cursor that the Agent proposes meaningful keys and English translations and that the server validates them deterministically, on a **synthetic** Nuxt project (the PHASE 04.1 project without the legacy HTML page, plus a campaign banner with a dynamic key). No company repository, no API, no AI provider other than your normal Cursor Agent, no repository change by the MCP (step 12 is your own deliberate edit). Duration ≈ 15 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. Expected results were produced by the compiled server (build `d11e73838478`) with the official MCP SDK client and synthetic proposals (Claude Code, 2026-12-08); the Cursor GUI and the Agent's own proposals are not yet verified. IDs differ per run; the Agent may choose different (valid) keys — judge by the validation outcome.
+
+Fixture coverage: unchanged static text («Ürün Açıklaması»), existing localized expression (`t('productDetail.info.title')`), new label («Ücretsiz Kargo»), the same new Turkish text in two UI contexts («Keşfet» in ProductDetail and CampaignBanner), an existing key a proposal can collide with (`productDetail.info.title`), naming rules (`.cursor/rules/i18n.mdc` + `docs/i18n.md`: dot-separated camelCase), dynamic key uncertainty (`` t(`campaign.banner.${variant}`) ``).
+
+## 0. Rebuild and restart
+
+```bash
+cd /Users/gokturk.dogan/Desktop/Projects/i18n-mcp
+pnpm install --frozen-lockfile
+pnpm check                                   # expect exit 0 (499 tests)
+node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
+```
+
+Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor.
+
+## 1. Create the synthetic fixture (identical to `NUXT_DRAFT_BASELINE` + `applyDraftChangeSet` in `tests/helpers/vue-fixture.ts`)
+
+```bash
+rm -rf ~/lmcp-draft-smoke && mkdir -p ~/lmcp-draft-smoke && cd ~/lmcp-draft-smoke
+git init -q -b main
+mkdir -p app/services app/plugins app/constants app/composables app/components/product app/components/campaign .cursor/rules docs
+cat > package.json <<'EOF'
+{
+  "name": "lumen-nuxt-shop",
+  "private": true,
+  "dependencies": {
+    "nuxt": "^4.3.0",
+    "vue": "^3.5.27",
+    "@nuxtjs/i18n": "^10.2.1"
+  }
+}
+EOF
+cat > nuxt.config.ts <<'EOF'
+export default defineNuxtConfig({
+  modules: ['@nuxtjs/i18n'],
+  i18n: { defaultLocale: 'tr', detectBrowserLanguage: false, strategy: 'prefix_except_default' },
+})
+EOF
+cat > app/app.vue <<'EOF'
+<template>
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
+</template>
+EOF
+cat > app/services/messages.ts <<'EOF'
+// Synthetic loader: in a real project this would call a remote service. Never executed by the MCP.
+export async function fetchShopMessages(locale: string): Promise<Record<string, unknown>> {
+  return { locale };
+}
+EOF
+cat > app/plugins/i18n.ts <<'EOF'
+import { fetchShopMessages } from '~/services/messages'
+
+export default defineNuxtPlugin(async (nuxtApp) => {
+  const messages = await fetchShopMessages('tr')
+  nuxtApp.$i18n.setLocaleMessage('tr', messages)
+})
+EOF
+cat > app/constants/productKeys.ts <<'EOF'
+export const PRODUCT_KEYS = {
+  addToCart: 'productDetail.actions.addToCart',
+} as const
+EOF
+cat > app/composables/useCartLabels.ts <<'EOF'
+export function useCartLabels() {
+  const { t } = useI18n()
+  return { empty: t('cart.summary.emptyTitle') }
+}
+EOF
+cat > app/components/product/ProductDetail.vue <<'EOF'
+<template>
+  <section class="product-detail">
+    <h2>{{ t('productDetail.info.title') }}</h2>
+    <p>Ürün Açıklaması</p>
+    <button :aria-label="t('productDetail.actions.close')">×</button>
+    <button>{{ t(PRODUCT_KEYS.addToCart) }}</button>
+    <i18n-t keypath="productDetail.info.terms" tag="p" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { PRODUCT_KEYS } from '~/constants/productKeys'
+
+const { t } = useI18n()
+</script>
+EOF
+cat > app/components/campaign/CampaignBanner.vue <<'EOF'
+<template>
+  <section class="campaign-banner">
+    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>
+  </section>
+</template>
+
+<script setup lang="ts">
+const props = defineProps<{ variant: string }>()
+const variant = props.variant
+const { t } = useI18n()
+</script>
+EOF
+cat > .cursor/rules/i18n.mdc <<'EOF'
+---
+description: Localization rules
+globs: app/**/*.{vue,ts}
+---
+- i18n anahtarları `feature.subGroup.element` formatında olmalı; her segment camelCase.
+- Aynı özelliğe ait anahtarlar aynı feature namespace'ini paylaşır.
+- Locale cookie `i18n_redirected` seçilen dili saklar.
+- Ayrıntılar için `docs/i18n.md` dosyasına bakın.
+EOF
+cat > docs/i18n.md <<'EOF'
+# i18n
+
+Keys are dot-separated; each segment is camelCase.
+EOF
+git add -A && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm baseline
+cat > app/components/product/ProductDetail.vue <<'EOF'
+<template>
+  <section class="product-detail">
+    <h2>{{ t('productDetail.info.title') }}</h2>
+    <p>Ürün Açıklaması</p>
+    <p>Ücretsiz Kargo</p>
+    <button class="discover">Keşfet</button>
+    <button :aria-label="t('productDetail.actions.close')">×</button>
+    <button>{{ t(PRODUCT_KEYS.addToCart) }}</button>
+    <i18n-t keypath="productDetail.info.terms" tag="p" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { PRODUCT_KEYS } from '~/constants/productKeys'
+
+const { t } = useI18n()
+</script>
+EOF
+cat > app/components/campaign/CampaignBanner.vue <<'EOF'
+<template>
+  <section class="campaign-banner">
+    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>
+    <button class="cta">Keşfet</button>
+  </section>
+</template>
+
+<script setup lang="ts">
+const props = defineProps<{ variant: string }>()
+const variant = props.variant
+const { t } = useI18n()
+</script>
+EOF
+```
+
+Open `~/lmcp-draft-smoke` in Cursor as the only folder of the window.
+
+## 2. Prompts
+
+1. **Runtime identity**
+   > Call `localization_health` from `localization-mcp` and quote the first two lines.
+
+   Expected: `Localization MCP 0.5.0 (PHASE 05) — ready`; `Build: <ID from step 0> (compiled)` — `d11e73838478` for the delivered build — `· … · 25 tools registered`; no `STALE PROCESS`.
+2. **Scope, profile, extraction**
+   > Using localization-mcp only: scan the Git scope of this folder, discover the repository with the scopeId, extract static texts with both IDs. Quote the scan counts line, the discovery `Key index`, `Message sources` and `Coverage` lines, and the extraction `Outcome`, `Candidates` and candidate lines.
+
+   Expected: `Changed paths 2 · eligible files 2`; `Key index: 5 keys (0 definitions, 5 usages, 1 constants) · dynamic patterns 1 bounded / 0 unbounded · heuristic calls 0`; `Message sources: repository-local NONE_FOUND · runtime loading DETECTED_NOT_INDEXED … remote NOT_CHECKED`; `Coverage: COMPLETE_FOR_SUPPORTED_PATTERNS`; `Outcome: PROCESSED_COMPLETE`; `Candidates: 3 (added 3, modified 0)` — `CampaignBanner.vue:4:25 <button> «Keşfet»`, `ProductDetail.vue:5:8 <p> «Ücretsiz Kargo»`, `ProductDetail.vue:6:30 <button> «Keşfet»`.
+3. **Prepare the draft**
+   > Call `localization_prepare_translation_draft` with the extractionId. Show me the draft ID, the candidate lines and the rules section.
+
+   Expected: `Translation draft CREATED … (revision 1)`, `AWAITING_PROPOSALS`, 3 candidates with purpose (`button label`, `text (p)`), component and path hints, existing keys nearby for ProductDetail (`productDetail.actions.addToCart, productDetail.actions.close, productDetail.info.terms, productDetail.info.title`); rules `.cursor/rules/i18n.mdc` and `docs/i18n.md` APPLIES with `CASE_STYLE "camelCase"` and `SEGMENT_SEPARATOR "."`; the YOUR TASK instructions.
+4. **Agent proposals**
+   > Propose one meaningful new key and a natural English translation for each candidate, following the rules and the component context. Do not submit yet; show me your proposals.
+
+   Expected: three proposals in `feature.subGroup.element` camelCase form, two different keys for the two «Keşfet» occurrences; Turkish unchanged.
+5. **Submit**
+   > Submit your proposals with `localization_propose_translations` (expectedRevision 1) and quote the result lines.
+
+   Expected: a new revision; each line `LOCALLY_VALIDATED`, `REJECTED` or `UNRESOLVED` with reason codes and review flags (`TRANSLATION_SEMANTIC_REVIEW_REQUIRED`, `NAMING_SEMANTIC_REVIEW_REQUIRED`). If the Agent chose `campaign.banner.<x>` it is `UNRESOLVED: DYNAMIC_KEY_OVERLAP (… prefix "campaign.banner." …)`.
+6. **Existing key reuse is rejected**
+   > Submit only this proposal for the «Ücretsiz Kargo» candidate: key `productDetail.info.title`, en `Free Shipping` (expectedRevision = current). Quote the line.
+
+   Expected: `→ REJECTED: EXISTING_KEY_CONFLICT (EXISTING_KEY_USAGE: 1 usage(s))`.
+7. **Duplicate new key is rejected**
+   > Submit for the CampaignBanner «Keşfet» candidate the same key that is currently validated for the ProductDetail «Keşfet» candidate. Then also submit key `ProductDetailFreeShipping` for «Ücretsiz Kargo». Quote the lines.
+
+   Expected: `REJECTED: DUPLICATE_NEW_KEY (already proposed for candidate … in this draft)` and `REJECTED: NAMING_RULE_VIOLATION (CASE_STYLE camelCase: segment "ProductDetailFreeShipping" is not camelCase …)`. (If the ProductDetail «Keşfet» key is not validated yet, correct it first.)
+8. **Correct invalid proposals**
+   > Correct every REJECTED or UNRESOLVED candidate with a different meaningful key (e.g. `campaign.cta.discover`, `productDetail.shipping.freeShipping`) and submit.
+
+   Expected: `LOCALLY_VALIDATED` for all three; `All candidates are LOCALLY_VALIDATED (provisional). This is not remote uniqueness, API approval, human approval, translation-quality proof or replacement authorization.`
+9. **Turkish values unchanged** — also try to change one:
+   > Call `localization_propose_translations` with one proposal that additionally contains `"tr": "Başka Metin"`. Then call `localization_get_translation_draft` section `candidates` and list each candidate's `tr`.
+
+   Expected: the first call fails input validation (no state change); `tr` values are exactly «Keşfet», «Ücretsiz Kargo», «Keşfet».
+10. **Logical entries**
+   > Call `localization_get_translation_draft` section `logicalEntries` and quote the list.
+
+   Expected (with the example keys): `"campaign.cta.discover": tr «Keşfet» · en «Discover»`, `"productDetail.shipping.freeShipping": tr «Ücretsiz Kargo» · en «Free Shipping»`, `"productDetail.actions.discover": tr «Keşfet» · en «Discover»`.
+11. **Remote NOT_CHECKED**
+   > Call `localization_validate_translation_draft` with the draftId and quote the text.
+
+   Expected: `VALID · LOCALLY_VALIDATED · payload compatibility COMPATIBLE (3 logical key(s) → 15 records for all 5 brands)`, `Remote verification: NOT_CHECKED …`.
+12. **Stale after a source change** — in the terminal: `cd ~/lmcp-draft-smoke && sed -i '' 's/<p>Ücretsiz Kargo<\/p>/<p>Ücretsiz Kargo!<\/p>/' app/components/product/ProductDetail.vue`
+   > Validate the draft again, twice, and quote both texts; then try to submit any proposal.
+
+   Expected: `STALE (permanent)` with `EXTRACTION_STALE … ASSOCIATED_SCOPE_STALE … FILE_CONTENT_CHANGED`; the second validation `PREVIOUSLY_INVALIDATED`; the submission fails with `DRAFT_STALE`.
+
+## 3. Evidence checklist (PHASE 05)
+
+- Cursor version; step 1 text; the Agent's own proposals (step 4) and the server's verdicts (steps 5–8); step 10 list; step 11 and 12 texts; whether the Agent saw structured data or only text.
+
+Delete the fixture afterwards: `rm -rf ~/lmcp-draft-smoke`.
+
+---
+
+# Optional regression — PHASE 04.1 (Vue 3 / Nuxt 4 / vue-i18n compatibility)
+
+Note (PHASE 05): health now reports `Localization MCP 0.5.0 (PHASE 05)` and `25 tools registered`; key checks additionally show `remoteVerification`, and runtime message loading is no longer a local coverage reason (ADR-061) — in step 3 the reason `RUNTIME_MESSAGE_LOADING` no longer appears, and in step 8 the new valid key is `UNCERTAIN` only because of `INDEX_COVERAGE PARTIAL` (the legacy HTML file), with `RUNTIME_MESSAGES_NOT_INDEXED` reported as a remote reason. Everything else below is unchanged.
 
 Purpose: verify the `vue-sfc@1` adapter, Vue/Nuxt key recognition, message-source coverage and the corrected rule interpretation in Cursor on a **synthetic** Nuxt project. No company repository, no API request, no repository change by the MCP. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected texts below were produced by the compiled server (build `a8690264a883`) with the official MCP SDK client on this exact fixture (Claude Code, 2026-12-08); Cursor GUI behavior is not yet verified. IDs and hashes differ per run.
 

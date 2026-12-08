@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | Implemented in PHASE 03; PHASE 04.1 Vue/Nuxt/vue-i18n extensions implemented (automated evidence on synthetic fixtures); owner review pending |
-| Last updated | 2026-12-07 (PHASE 04.1: §4.4–§4.6, §5a, §6a, §8, §9, §14; ADR-056…058, ADR-060) |
+| Last updated | 2026-12-08 (PHASE 05: §8/§9 remote dimension, ADR-061; §15) |
 | Requirements | REQ-RULE-001…012, REQ-KEY-001…003, REQ-KEY-010…016, AC-022, AC-026…AC-032 |
 | Decisions | ADR-039…ADR-043; open: OD-036…OD-039, BLK-008 |
 
@@ -128,14 +128,14 @@ Dynamic keys are never evaluated or invented. Literal, constant, imported-consta
 | Coverage status | Meaning |
 |---|---|
 | `COMPLETE_FOR_SUPPORTED_PATTERNS` | every relevant file was enumerated, read and parsed; only supported mechanisms; no unsupported formats, exclusions, heuristic calls or unresolved namespaces |
-| `PARTIAL` | usable, with listed reasons (`PARSE_ERRORS`, `ANALYSIS_FAILED`, `MALFORMED_RESOURCES`, `UNRESOLVED_RESOURCE_ENTRIES`, `UNSUPPORTED_RESOURCE_FORMATS`, `EXCLUDED_RELEVANT_FILES`, `UNANALYZED_SOURCE_FORMATS`, `TEMPLATE_PATTERN_RECOGNITION`, `UNSUPPORTED_LOCALIZATION_MECHANISMS`, `HEURISTIC_LOCALIZATION_CALLS`, `AMBIGUOUS_NAMESPACE_CONFIGURATION`, `UNRESOLVED_NAMESPACES`, `DYNAMIC_PATTERN_LIMIT`; PHASE 04.1: `UNSUPPORTED_SFC_CONTENT`, `SFC_I18N_CUSTOM_BLOCKS`, `UNRESOLVED_ALIAS_IMPORTS`, `RUNTIME_MESSAGE_LOADING`) |
+| `PARTIAL` | usable, with listed reasons (`PARSE_ERRORS`, `ANALYSIS_FAILED`, `MALFORMED_RESOURCES`, `UNRESOLVED_RESOURCE_ENTRIES`, `UNSUPPORTED_RESOURCE_FORMATS`, `EXCLUDED_RELEVANT_FILES`, `UNANALYZED_SOURCE_FORMATS`, `TEMPLATE_PATTERN_RECOGNITION`, `UNSUPPORTED_LOCALIZATION_MECHANISMS`, `HEURISTIC_LOCALIZATION_CALLS`, `AMBIGUOUS_NAMESPACE_CONFIGURATION`, `UNRESOLVED_NAMESPACES`, `DYNAMIC_PATTERN_LIMIT`; PHASE 04.1: `UNSUPPORTED_SFC_CONTENT`, `SFC_I18N_CUSTOM_BLOCKS`, `UNRESOLVED_ALIAS_IMPORTS`) |
 | `UNSUPPORTED` | no resource definition and no recognized localization call (`NO_LOCALIZATION_MECHANISM_RECOGNIZED`) |
 | `FAILED` | `intel.maxIndexedKeys` exceeded: index unavailable |
 | (stale) | a profile observed stale (§12); checks return `INDEX_STALE` |
 
 Separately reported: `inventoryEnumeration` (always COMPLETE — otherwise no profile), `supportedFileProcessing`, `patternRecognition`, and `uniqueness: NOT_ESTABLISHED` (always, in PHASE 03). Dynamic patterns do not lower the status; they are checked per key (§9).
 
-**Message sources (PHASE 04.1, REQ-KEY-018, ADR-060).** `coverage.messageSources = { repositoryLocal: INDEXED | NONE_FOUND, runtimeLoading: NOT_DETECTED | DETECTED_NOT_INDEXED, remoteApiChecked: false, remote: "NOT_CHECKED" }`. Calls to `setLocaleMessage`/`mergeLocaleMessage` (e.g. a plugin loading messages from a backend) are detected as code — never executed, never fetched, never treated as definitions — and listed in `localization.runtimeMessages`; they add `RUNTIME_MESSAGE_LOADING` (coverage PARTIAL). Repository-local coverage therefore never stands in for remote coverage.
+**Message sources (PHASE 04.1, REQ-KEY-018, ADR-060).** `coverage.messageSources = { repositoryLocal: INDEXED | NONE_FOUND, runtimeLoading: NOT_DETECTED | DETECTED_NOT_INDEXED, remoteApiChecked: false, remote: "NOT_CHECKED" }`. Calls to `setLocaleMessage`/`mergeLocaleMessage` (e.g. a plugin loading messages from a backend) are detected as code — never executed, never fetched, never treated as definitions — and listed in `localization.runtimeMessages`; since PHASE 05 (ADR-061) they are the **remote** dimension only: they do not lower repository-local coverage, and key checks report them under `remoteVerification.reasons` (`RUNTIME_MESSAGES_NOT_INDEXED`). Repository-local coverage never stands in for remote coverage, and remote NOT_CHECKED never stands in for a local conflict.
 
 ## 9. Key conflict checker (REQ-KEY-014, AC-007)
 
@@ -147,7 +147,7 @@ Per key (deduplicated by key + sourcePath; ≤ `intel.maxCheckKeys`), separate o
 | namespace | `CONFLICT` (`NAMESPACE_QUALIFIED_MATCH`), `UNCERTAIN` (`SAME_KEY_OTHER_OR_UNRESOLVED_NAMESPACE` — repository-wide uniqueness is kept conservatively), `NONE` |
 | ruleCompliance | `FAIL` (applicable explicit constraint violated), `UNCERTAIN` (applicability not established, e.g. no `sourcePath`, or conflicting applicable rules), `REQUIRES_REVIEW` (applicable semantic/ambiguous statements), `PASS`, `NO_ENFORCEABLE_RULES` |
 | dynamicUncertainty | `OVERLAP` when the key (or its namespace-split remainder) fits a pattern's prefix/suffix (unbounded patterns overlap everything in their namespace) |
-| indexCoverage / messageSources / availability / remoteApi / sessionReservations | coverage status / the index's message-source dimensions / always `NOT_ESTABLISHED` / always `NOT_CHECKED` / `NOT_CHECKED (PHASE 05)`. With runtime loading detected, `existingKey` is at least `UNCERTAIN (RUNTIME_MESSAGES_NOT_INDEXED)`. |
+| indexCoverage / messageSources / availability / remoteVerification / remoteApi / sessionReservations | coverage status / the index's message-source dimensions / always `NOT_ESTABLISHED` / `{ status: NOT_CHECKED, reasons }` (incl. `RUNTIME_MESSAGES_NOT_INDEXED`; never a local reason, ADR-061) / always `NOT_CHECKED` / `NOT_CHECKED (PHASE 05)` — same-session reservations are applied by the PHASE 05 drafting tools, not by this checker. |
 
 Overall: `INDEX_STALE` / `INDEX_UNAVAILABLE` → `CONFLICT` → `INVALID_RULE` → `UNCERTAIN` (any uncertain dimension or coverage ≠ COMPLETE) → `NOT_FOUND_IN_REPOSITORY_INDEX`. `NOT_FOUND_IN_REPOSITORY_INDEX` means only "no evidence in a completely processed supported index"; it is never global uniqueness and never API availability — a local NOT_FOUND never authorizes a live record, and bulkupsert is never used as an existence check. `sourcePath` must be an eligible file of the profile's scope or of a supplied scope of the same repository (otherwise `SCOPE_EXPANSION_REJECTED` / `PROFILE_REPOSITORY_MISMATCH`).
 

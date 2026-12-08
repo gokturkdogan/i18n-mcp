@@ -10,6 +10,8 @@ import { registerRepositoryIntelTools } from "../tools/repository-intel.js";
 import { registerPayloadDemo } from "../tools/payload-demo.js";
 import { registerExtractionTools } from "../tools/extraction.js";
 import { createExtractionStore } from "../extract/store.js";
+import { createDraftStore } from "../draft/store.js";
+import { registerDraftTools } from "../tools/drafts.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
 import { registerAppProbe } from "../tools/app-probe.js";
@@ -73,6 +75,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
     scopeStore: createScopeStore({ maxScopes: scopeConfig.maxScopes, ttlMs: scopeConfig.ttlMs }),
     profileStore: createProfileStore({ maxProfiles: effectiveConfig.intel.maxProfiles, ttlMs: effectiveConfig.intel.ttlMs }),
     extractionStore: createExtractionStore({ maxExtractions: effectiveConfig.extraction.maxExtractions, ttlMs: effectiveConfig.extraction.ttlMs }),
+    draftStore: createDraftStore({ maxDrafts: effectiveConfig.translation.maxDrafts, ttlMs: effectiveConfig.translation.ttlMs, maxReservations: effectiveConfig.translation.maxReservations }),
     registeredTools,
     scopeOps: { active: 0 },
     env: deps.env,
@@ -91,6 +94,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
   registerRepositoryIntelTools(ctx);
   registerPayloadDemo(ctx);
   registerExtractionTools(ctx);
+  registerDraftTools(ctx);
 
   return { server, observations };
 }

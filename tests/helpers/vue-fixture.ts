@@ -84,3 +84,42 @@ export function applyNuxtChangeSet(repo: FixtureRepo): void {
 export function nuxtRepo(): FixtureRepo {
   return fixtureRepo(NUXT_BASELINE, { name: "lumen-nuxt-shop" });
 }
+
+/**
+ * PHASE 05 drafting fixture: the PHASE 04.1 project without the legacy HTML page, plus a campaign banner whose
+ * heading uses a DYNAMIC key (`campaign.banner.${variant}`). Demonstrates: unchanged static text, an existing
+ * localized expression, a new label, the same new Turkish text in two UI contexts, an existing key a proposal can
+ * collide with (productDetail.info.title), naming rules, and dynamic-key uncertainty.
+ */
+export const NUXT_DRAFT_BASELINE: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(NUXT_BASELINE).filter(([p]) => p !== "public/legacy/promo.html")),
+  "app/components/campaign/CampaignBanner.vue": [
+    "<template>",
+    '  <section class="campaign-banner">',
+    "    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>",
+    "  </section>",
+    "</template>",
+    "",
+    '<script setup lang="ts">',
+    "const props = defineProps<{ variant: string }>()",
+    "const variant = props.variant",
+    "const { t } = useI18n()",
+    "</script>",
+    "",
+  ].join("\n"),
+};
+
+export function applyDraftChangeSet(repo: Pick<FixtureRepo, "write">): void {
+  repo.write(
+    "app/components/product/ProductDetail.vue",
+    (NUXT_BASELINE["app/components/product/ProductDetail.vue"] as string).replace("    <p>Ürün Açıklaması</p>\n", "    <p>Ürün Açıklaması</p>\n    <p>Ücretsiz Kargo</p>\n    <button class=\"discover\">Keşfet</button>\n"),
+  );
+  repo.write(
+    "app/components/campaign/CampaignBanner.vue",
+    (NUXT_DRAFT_BASELINE["app/components/campaign/CampaignBanner.vue"] as string).replace("  </section>\n", '    <button class="cta">Keşfet</button>\n  </section>\n'),
+  );
+}
+
+export function nuxtDraftRepo(): FixtureRepo {
+  return fixtureRepo(NUXT_DRAFT_BASELINE, { name: "lumen-nuxt-shop" });
+}

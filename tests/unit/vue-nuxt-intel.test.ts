@@ -54,10 +54,13 @@ describe("REQ-KEY-017 vue-i18n script recognition (useI18n, Nuxt auto-import onl
     const idx = index([loader, use]);
     expect(idx.runtimeLoaders).toEqual([{ path: "app/plugins/i18n.ts", line: 3, method: "setLocaleMessage" }]);
     expect(idx.coverage.messageSources).toEqual({ repositoryLocal: "NONE_FOUND", runtimeLoading: "DETECTED_NOT_INDEXED", remoteApiChecked: false, remote: "NOT_CHECKED" });
-    expect(idx.coverage.status).toBe("PARTIAL");
+    // ADR-061 (PHASE 05): runtime/remote loading is the REMOTE dimension; it does not lower repository-local coverage.
+    expect(idx.coverage.status).toBe("COMPLETE_FOR_SUPPORTED_PATTERNS");
     const fresh = checkKey({ index: idx, rules: [], stale: false }, "brand.new.key", null);
-    expect(fresh).toMatchObject({ status: "UNCERTAIN", availability: "NOT_ESTABLISHED", remoteApi: "NOT_CHECKED", existingKey: { status: "UNCERTAIN" } });
-    expect(fresh.existingKey.reasons.map((r) => r.code)).toContain("RUNTIME_MESSAGES_NOT_INDEXED");
+    // Local: no evidence in a complete local index. Remote: explicitly NOT_CHECKED with the runtime-loading reason. Availability never established.
+    expect(fresh).toMatchObject({ status: "NOT_FOUND_IN_REPOSITORY_INDEX", availability: "NOT_ESTABLISHED", remoteApi: "NOT_CHECKED", existingKey: { status: "NOT_FOUND" }, remoteVerification: { status: "NOT_CHECKED" } });
+    expect(fresh.remoteVerification.reasons.map((r) => r.code)).toContain("RUNTIME_MESSAGES_NOT_INDEXED");
+    expect(fresh.existingKey.reasons.map((r) => r.code)).not.toContain("RUNTIME_MESSAGES_NOT_INDEXED");
     expect(checkKey({ index: idx, rules: [], stale: false }, "remote.only.key", null).status).toBe("CONFLICT");
   });
 });
