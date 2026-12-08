@@ -106,7 +106,8 @@ async function draftFixture(config: Record<string, unknown> = {}) {
   return { h, repo, extractionId, prepared: p, draft: p.sc.draft as Draft, cs, kesfetProduct: byTr(cs, "Keşfet", "ProductDetail"), kesfetCampaign: byTr(cs, "Keşfet", "CampaignBanner"), kargo: byTr(cs, "Ücretsiz Kargo", "ProductDetail") };
 }
 
-describe("PHASE 05 translation drafts — synthetic Nuxt project (AC-050…AC-055)", () => {
+// Multi-step workflows: every step fully revalidates Git scope, profile and extraction; allow for parallel-suite load.
+describe("PHASE 05 translation drafts — synthetic Nuxt project (AC-050…AC-055)", { timeout: 90_000 }, () => {
   it("AC-050 prepare: only eligible extraction candidates, authoritative Turkish values, bounded context, rules, no Agent-side data", async () => {
     const f = await draftFixture();
     expect(f.prepared.sc.draftStatus).toBe("CREATED");

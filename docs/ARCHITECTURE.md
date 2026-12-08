@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-08 (PHASE 05 components) |
+| Last updated | 2026-12-08 (PHASE 06 components) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -88,6 +88,8 @@ Principles retained from PHASE 00: discovery is read-only and bounded; locations
 ### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
 
 **Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots.
+
+**Implemented in PHASE 06:** `src/payload/plan-store.ts` + `src/tools/payload-plan.ts` (immutable payload plans from validated drafts, exact JSON export, revalidation), `src/api/` — `contract.ts` (evidence table, execution gate P1…P9), `destination.ts` (destination levels, owner destinations file), `client.ts` (request construction and conservative classification over an injected transport), `remote.ts` (remote key verification interface). No network transport and no execution tool exist (ADR-067); the PHASE 03.1 builder and execution-plan identity are reused unchanged.
 
 **Implemented in PHASE 05:** `src/draft/` — `evidence.ts` (bounded candidate context, applicable rules, HEAD-version key evidence through hardened `cat-file`), `validate.ts` (pure deterministic proposal validation reusing `checkKey` and the payload builder), `store.ts` (immutable revisioned drafts, sticky invalidation, same-session reservations), `model.ts`; `src/tools/drafts.ts` (prepare / propose / get / validate). The Cursor Agent is the semantic layer (key names, English); the server is the deterministic authority (`KEY_TRANSLATION_POLICY.md` §1). No AI-provider, translation or HTTP client exists.
 

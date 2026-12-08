@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-08 |
-| Current phase | **PHASE 05 — Translation & Unique Localization Key Generation: implementation checkpoint reached (automated gates and compiled-server verification on synthetic projects); owner review and Cursor smoke test pending; actual Atlas verification deferred by the owner** |
-| Next phase | PHASE 06 — blocked until explicit owner approval (not started) |
+| Current phase | **PHASE 06 — Localization Payload & Optional API Integration foundation: implementation checkpoint reached (automated gates and compiled-server verification on synthetic projects); owner review and Cursor smoke test pending; live API execution blocked; actual Atlas verification deferred by the owner** |
+| Next phase | PHASE 07 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -18,8 +18,8 @@
 | 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | **Approved**; owner-reported successful manual tests | Owner, PHASE 04 brief, 2026-12-06 |
 | 04 Framework-Aware Static Text Extraction | **Accepted within documented limitations** (ADR-049…054); the synthetic PHASE 04 Cursor smoke test is still a separate owner step | Owner, PHASE 04.1 brief, 2026-12-07 |
 | 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | **Technically approved**; actual Atlas verification explicitly deferred by the owner (BLK-008d open) | Owner, PHASE 05 brief, 2026-12-08 |
-| 05 Translation & Unique Key Generation | Implementation checkpoint; owner review and Cursor smoke test pending | — |
-| 06 Brand Registry & Localization API Integration | Not started | — |
+| 05 Translation & Unique Key Generation | **Technically approved**; ADR-061…065 accepted within reported limitations | Owner, PHASE 06 brief, 2026-12-08 |
+| 06 Brand Registry & Localization API Integration | Implementation checkpoint (payload plans, export, API foundation; live execution blocked); owner review pending | — |
 | 07 Interactive Review & Human Approval | Not started | — |
 | 08 Scoped Code Replacement | Not started | — |
 | 09 Verification, Recovery & Execution Integrity | Not started | — |
@@ -345,4 +345,27 @@ Compiled server (official MCP SDK client over stdio) on the synthetic drafting f
 
 ### 10.4 Pending (owner)
 Owner review of PHASE 05 and ADR-061…065, OD-049/050; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 05); actual Atlas verification (deferred, BLK-008d). PHASE 06 is not started and requires explicit approval.
+
+## 11. PHASE 06 record (Localization Payload & Optional API Integration foundation)
+
+### 11.1 Baseline and owner decisions
+Owner commit `2496144` ("phase 5"), clean tree; version 0.5.0 / PHASE 05, build `d11e73838478`, 25 tools, 499/499 tests. Owner decisions recorded (PHASE 06 brief, 2026-12-08): PHASE 00…05 technically approved; ADR-061…065 technically accepted within their reported limitations; actual Atlas verification still deferred (BLK-008d open); OD-049 and all API blockers stay open.
+
+### 11.2 Implemented
+- `src/payload/plan-store.ts`, `src/tools/payload-plan.ts`: `localization_prepare_payload_plan`, `localization_get_payload_plan` (summary / export), `localization_validate_payload_plan` (28 tools); config `payloadPlans.*`; error codes `PLAN_NOT_FOUND`, `PLAN_NOT_READY`; `fullDraftValidation` extracted from the PHASE 05 validate tool (logic unchanged) and reused.
+- `src/api/contract.ts` (evidence table, owner checklist, gate P1…P9 — always BLOCKED), `src/api/destination.ts` (destination levels, owner destinations file, OD-041 foundation), `src/api/client.ts` (request construction, one attempt, timeout/size bounds, conservative classification; injected transport), `src/api/remote.ts` (verification interface, NOT_CHECKED only).
+- No network transport and no execution tool were added (ADR-067); the PHASE 03.1 builder, brand registry, tag model, endpoint syntax and execution-plan identity are reused unchanged. No dependency added (only the package version changed).
+- Documentation: API_CONTRACT §6.2, §8–§11 (incl. the owner API-evidence checklist), CLAUDE.md, requirements (REQ-API-012…017, AC-057…063), architecture, security §4.4f, tool contracts §0f, decision log (ADR-061…065 accepted; ADR-066…068 proposed), open decisions (OD-041 foundation, OD-049 updated, OD-051), roadmap, test strategy, manual smoke test, README, Cursor compatibility.
+
+### 11.3 Quality gates (actual runs, 2026-12-08, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test) | 0 | typecheck and lint without errors or warnings; build ok; **523 passed** in 39 files (499 previous + 24 new), 0 failed, 0 skipped |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client over stdio) on the synthetic drafting fixture (PHASE 05 §1, verified byte-identical to `tests/helpers/vue-fixture.ts`) with synthetic proposals: `Localization MCP 0.6.0 (PHASE 06)`, build **`cb9188f32ce6`**, **28 tools**. MANUAL_EXPORT plan for Beymen + Network with tags `atlas`, `cop_locales`: 3 logical keys × 2 brands = 6 records, 12 language values, 2 066 bytes; the export's first text content is exactly the JSON array (owner field order and values); validation VALID (body rebuilt identically); gate BLOCKED (P5 contract, P6 remote/create-only, P7 no destination in MANUAL_EXPORT, P8 trusted approval). DIRECT plan with the default endpoint: allowlisted (compiled-in), PLAIN_HTTP, not approved; same body hash, different identity. Custom HTTPS endpoint: not allowlisted. The earlier MANUAL plan validated as SUPERSEDED (permanent). Working files and `.git` unchanged; no request of any kind was sent (no transport exists).
+
+### 11.4 Pending (owner)
+Owner review of PHASE 06 and ADR-066…068, OD-041 foundation, OD-051; the API evidence checklist (API_CONTRACT §8); Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 06); actual Atlas verification (deferred, BLK-008d). PHASE 07 is not started and requires explicit approval.
 

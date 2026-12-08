@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Document status | PHASE 00 draft; payload, tag and endpoint sections updated in PHASE 03.1 |
-| Last updated | 2026-12-04 |
+| Document status | PHASE 00 draft; payload, tag and endpoint sections updated in PHASE 03.1; destination policy, client foundation, response classification, remote verification interface and payload plans added in PHASE 06 (§6, §8–§11) |
+| Last updated | 2026-12-08 |
 | Live API access | **None** (through PHASE 03.1). No request, connectivity check or DNS lookup has been made to any localization endpoint. |
 
 This document separates what the owner has **confirmed** from what is **unknown**. Unknown behavior must never be filled in by assumption in code, tests or documentation.
@@ -148,9 +148,20 @@ Live submission stays disabled in code until **all** of the following are true a
 ## 6. Endpoint model (PHASE 03.1, src/payload/endpoint.ts) and future configuration
 
 - Default: the exact owner URL of §1 (`DEFAULT_LOCALIZATION_ENDPOINT`; the only occurrence of the host in `src/`, enforced by a static test).
-- The editable value is assessed in four separate steps: **input** (may be empty in manual export) → **syntax** (absolute `http`/`https` with `//`, host present; rejected: other schemes, embedded credentials incl. a bare `@`, fragments, whitespace, control/invisible characters, backslashes, > 2 048 characters; canonical WHATWG form reported, `canonicalDiffersFromInput` flagged; warnings for plain HTTP and query strings) → **local allowlist** (compiled-in; in PHASE 03.1 only the default; no tool input, repository content, configuration file or agent can extend it; a mechanism for further owner-approved destinations is OD-041) → **approved for live execution** (always `false`: `api.mode` "disabled", BLK-001…007).
+- The editable value is assessed in four separate steps: **input** (may be empty in manual export) → **syntax** (absolute `http`/`https` with `//`, host present; rejected: other schemes, embedded credentials incl. a bare `@`, fragments, whitespace, control/invisible characters, backslashes, > 2 048 characters; canonical WHATWG form reported, `canonicalDiffersFromInput` flagged; warnings for plain HTTP and query strings) → **local allowlist** (compiled-in; in PHASE 03.1 only the default; no tool input, repository content, configuration file or agent can extend it; PHASE 06 adds the owner-controlled destinations file, §6.2) → **approved for live execution** (always `false`: no execution tool, BLK-001…007).
 - Validation is pure parsing: no DNS lookup, connection, HEAD request or connectivity check.
 - Future request contract: `POST`, headers `accept: */*` and `Content-Type: application/json`, body = the export text. The future client (PHASE 06) must block redirects, never forward credentials, re-validate the destination against the allowlist at execution time and bind it into the plan fingerprint.
+
+### 6.2 Destination authorization (PHASE 06, resolves OD-041 at the foundation level; `src/api/destination.ts`)
+
+| Level | Meaning | Source |
+|---|---|---|
+| entered | text the developer supplied (`endpoint` of `localization_prepare_payload_plan`; future review UI field); empty/unused in MANUAL_EXPORT | tool input |
+| syntax-valid | §6 validation | pure parsing |
+| allowlisted | exact canonical URL (scheme, host, port, path, query) equals the compiled-in owner default OR an entry of the **owner destinations file** `<user config dir>/localization-mcp/authorized-destinations.json` | compiled-in / owner file |
+| approved for live execution | trusted human approval that displays and binds the exact destination to the exact plan | PHASE 07 — never in PHASE 06 |
+
+Owner destinations file (no rebuild needed to add a legitimate destination): `{ "version": 1, "destinations": [{ "url": "<canonical URL>", "allowInsecureHttp": false, "note": "…" }] }`, ≤ 20 entries, ≤ 16 KiB, regular file (not a symlink), owned by the current user, not group/world-writable (`chmod 600`), unknown fields rejected, URLs must be written canonically; plain `http://` needs `"allowInsecureHttp": true` and is still blocked for execution until BLK-005. On platforms where ownership/permissions cannot be verified the file is rejected (fail closed). It is located outside every repository and is never read from repository content; tool input cannot edit it. **Limitation:** the Cursor agent can run terminal commands, so a mutable file is a narrowing filter, never trusted authorization — the PHASE 07 approval must show and bind the destination. Exact URLs only (no host or prefix wildcards), so an internal host is authorized for one path, not for the internal network. A future live transport must additionally refuse redirects, credential forwarding, proxies and destination substitution, and pin one DNS resolution per request while refusing metadata/unspecified/link-local addresses (`forbiddenResolvedAddress`). Any change of the destination or the file digest makes a DIRECT plan stale.
 
 ### 6.1 Earlier configuration sketch [PROVISIONAL, PHASE 00]
 
@@ -183,3 +194,45 @@ Validation: the URL must parse; scheme/host/port/path must exactly equal an entr
 - Scriptable per-record outcomes: `created`, `already-exists`, `rejected`, `timeout`, `server-error`, `malformed-response`, `partial`.
 - Maintains an in-memory record store to simulate lookup/verification.
 - Mock behavior is configurable to reflect whichever real contract is eventually confirmed; until then tests exercise the MCP's fail-closed logic across all plausible behaviors.
+
+## 8. Evidence status of the API contract (PHASE 06, `src/api/contract.ts`)
+
+| Requirement | Status | Evidence / blocker |
+|---|---|---|
+| Method | KNOWN (owner) | `POST` |
+| Headers | KNOWN (owner) | `accept: */*`, `Content-Type: application/json`; nothing else is sent (no invented auth header) |
+| Body shape | KNOWN (owner examples) | JSON array of `{ key, storeId, tenantId, lastModifiedId, tag[], values[{ value, languageCode }] }` |
+| Authentication | UNKNOWN | BLK-004 |
+| Required vs optional fields, limits, response schema, per-record results, partial success, timeouts | UNKNOWN | BLK-003 |
+| `lastModifiedId` semantics | UNKNOWN | BLK-006 (provisional `1`) |
+| Tag semantics | UNKNOWN | OD-040 |
+| Create vs update vs both; atomic create-only; idempotency | UNKNOWN | BLK-001 (never inferred from the name "bulkupsert") |
+| Existing-key lookup, remote uniqueness scope, read-back | UNKNOWN | BLK-002 |
+| Plain-HTTP internal endpoint acceptable | UNKNOWN | BLK-005 |
+
+Supported only by synthetic tests (never evidence of real behavior): response classification with an invented per-record schema, remote lookups, transports.
+
+**Owner checklist — evidence required before any live execution:** (1) authentication scheme per environment and how a secret is supplied; (2) required/optional request fields and payload limits (records, bytes); (3) exact success, failure and partial-success response schemas incl. per-record results; (4) whether bulkupsert creates, updates or both, and the behavior when a key exists; (5) an atomic create-only / conditional-create mechanism (or a written owner decision on residual risk per §5.3); (6) an existing-key lookup per key and tenant/store, and the uniqueness scope; (7) read-back/verification of created records; (8) timeout, retry and idempotency semantics; (9) `lastModifiedId` semantics; (10) tag semantics and limits; (11) owner/security confirmation for plain HTTP (BLK-005) or an HTTPS endpoint; (12) the authorized destinations (test/production) and who may approve them.
+
+## 9. Client foundation (PHASE 06, `src/api/client.ts`)
+
+- `prepareRequest(plan, destination)` takes the plan's exact JSON bytes (never re-serialized) and verifies their SHA-256 against the plan; `sendBulkUpsert(request, transport, { timeoutMs, maxResponseBytes, contract })` sends exactly ONE `POST` with exactly the two owner headers through an **injected** transport, aborts on timeout, bounds the response size, rejects redirects and destination substitution, and never retries (`retryPermitted: false`, `attempts: 1`).
+- **No network transport exists in production code** (static guard: no `node:http/https/net/tls/dns` import, no `fetch`), the client is not exposed as an MCP tool, and nothing calls it outside tests (ADR-067). A live Node.js transport (no new dependency) is added only after the blockers of §8 are resolved and the owner approves (OD-051).
+
+## 10. Response classification (PHASE 06)
+
+| Situation | Without an established contract (current) | With an established contract |
+|---|---|---|
+| 2xx | `SUCCESS_STATUS_UNVERIFIED`, outcome UNKNOWN (never verified creation) | per-record: all created → `VERIFIED_SUCCESS`; some → `PARTIAL_SUCCESS`; existing → `REMOTE_KEY_CONFLICT` (new keys required); none → `REJECTED`; mismatching records → `MALFORMED_RESPONSE` |
+| 400/422, 401/403, 409, 429, 5xx | `REJECTED` / `AUTHENTICATION_OR_AUTHORIZATION_FAILURE` / `REMOTE_KEY_CONFLICT` / `RATE_LIMITED` / `SERVER_FAILURE`, all outcome UNKNOWN | as defined by the contract (5xx stays UNKNOWN) |
+| 3xx, other final URL, oversized or unparsable body | `REDIRECT_REJECTED`, `DESTINATION_MISMATCH`, `RESPONSE_TOO_LARGE`, `MALFORMED_RESPONSE` — outcome UNKNOWN | same |
+| timeout / failure after sending | `TIMEOUT` / `UNKNOWN_OUTCOME` — may have been applied; never resent | same |
+| failure provably before sending | `NOT_SENT` | same |
+
+`replacementEligible` is true only for `VERIFIED_SUCCESS` under an ESTABLISHED (non-synthetic) contract — the PHASE 08 prerequisite. No deletion, rollback or automatic resubmission ever happens; reconciliation is PHASE 09.
+
+## 11. Remote verification interface and payload plans (PHASE 06)
+
+- `RemoteKeyVerifier` (`src/api/remote.ts`): checks every key × selected tenant/store (and any broader scope a real contract defines); any existing key → `EXISTS` with conflicts (a NEW compliant key is required; never reuse or update); missing rows → `UNKNOWN`; only `NOT_CHECKED` exists in production code. `VERIFIED_ABSENT` alone never authorizes an upsert (time-of-check/time-of-use) — an atomic create-only guarantee is required (gate P6). bulkupsert is never an existence check.
+- Payload plans (`src/payload/plan-store.ts`, `src/tools/payload-plan.ts`): built only from a fully revalidated, LOCALLY_VALIDATED translation draft at its current revision; brands from the fixed registry (no default, no tenant/store input); tags validated (default `["atlas"]`) and applied to every record; the single builder produces the exact body (records = keys × brands, values = records × 2); body SHA-256; PHASE 03.1 execution-plan fingerprint (mode, entries, brands, tags, body hash, endpoint for DIRECT only — an endpoint-only change changes the identity); destination assessment; remote `NOT_CHECKED`; review requirements (semantic naming/translation review, partial-extraction acknowledgement); live-execution gate with prerequisites P1…P9 (always BLOCKED; P8 trusted approval cannot be supplied). Plans are immutable, bounded (`payloadPlans.maxPlans`, `ttlMs`), superseded by a newer plan of the same draft and permanently stale after any evidence, draft-revision, body or destination change. Manual export needs no endpoint, connectivity or approval and returns the JSON array as its own text content.
+

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-08 (PHASE 05 requirements added) |
+| Last updated | 2026-12-08 (PHASE 06 requirements added) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -199,6 +199,12 @@ Format: `ID — statement — label — detailed in`.
 | REQ-API-009 | Timeouts and interrupted requests are recorded as unknown outcomes; no automatic mutation retry until reconciled. | [OWNER] | API_CONTRACT §5 |
 | REQ-API-010 | A mock API mode is fully functional regardless of live-write blockers. | [OWNER] | API_CONTRACT §7 |
 | REQ-API-011 | HTTP redirects are never followed for API requests. | [OWNER] (unsafe redirects) | SECURITY_POLICY §4.6 |
+| REQ-API-012 | Requests are built only from an immutable server-owned payload plan: exact plan bytes (hash-verified), `POST`, exactly the owner headers, one attempt, bounded time and response size, no retry. | [OWNER] (PHASE 06 brief §13) | API_CONTRACT §9 |
+| REQ-API-013 | Responses are classified conservatively; without an established contract no response counts as verified creation; timeouts and post-send failures are unknown outcomes; only verified creation under an established contract can make records replacement-eligible. | [OWNER] (PHASE 06 brief §14) | API_CONTRACT §10 |
+| REQ-API-014 | Destinations distinguish entered, syntax-valid, allowlisted (compiled-in default or owner-controlled destinations file) and approved-for-live-execution; editable URLs, agent arguments, repository content or mutable files never constitute trusted approval; plain HTTP is never silently accepted. | [OWNER] (PHASE 06 brief §10, OD-041) | API_CONTRACT §6.2 |
+| REQ-API-015 | Live execution is gated by prerequisites P1…P9 (current plan, full revalidation, reservations, local conflicts, verified contract, verified remote uniqueness with create-only protection, authorized destination and transport, trusted approval, verified body); no single input can satisfy them; PHASE 06 exposes no execution tool. | [OWNER] (PHASE 06 brief §16) | API_CONTRACT §11 |
+| REQ-API-016 | Remote key verification covers every key × selected tenant/store; an existing remote key requires a new key; a lookup alone never authorizes an upsert. | [OWNER] (PHASE 06 brief §12) | API_CONTRACT §11 |
+| REQ-API-017 | Payload plans are server-owned, immutable, bounded, built only from LOCALLY_VALIDATED drafts at their current revision, carry the exact body hash and execution identity, and become permanently stale or superseded on any change. | [OWNER] (PHASE 06 brief §5, §15) | API_CONTRACT §11 |
 
 ### 5.9 Review UI (REQ-UI)
 
@@ -344,5 +350,12 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-054 | A source change or a new conflicting repository key makes a draft STALE permanently and releases its reservations; a fresh draft from fresh evidence works. | REQ-TR-009 |
 | AC-055 | An empty extraction yields no draft; a PARTIAL extraction yields a draft that stays PARTIAL with acknowledgement required; narrowing never restores candidates; unknown drafts are reported. | REQ-TR-009, REQ-EXT-017 |
 | AC-056 | Response truncation never truncates the server-owned candidate inventory. | REQ-TR-004 |
+| AC-057 | A validated draft with three keys, Beymen + Network and tags `atlas`, `cop_locales` yields exactly the owner-format JSON (6 records, 12 values, exact field names, no extra fields); the export text is the JSON array alone; nothing is sent; the repository is unchanged. | REQ-PAY-001…004, REQ-API-002, REQ-API-005, REQ-API-017 |
+| AC-058 | All five brands keep Beymen (1/1) and Divarese (2/1) distinct; no brand is selected by default; tenant/store overrides and unknown brands are rejected; identical inputs yield identical body hash and identity. | REQ-BRAND-*, REQ-API-005 |
+| AC-059 | Tag, brand, mode and endpoint-only changes change the plan identity (endpoint-only: identical body); older plans of the same draft are SUPERSEDED. | REQ-API-017, REQ-PAY-007 |
+| AC-060 | The default endpoint is allowlisted but plain HTTP and unapproved; custom URLs need the owner destinations file; invalid syntax is reported; changing the file stales DIRECT plans; execution is always BLOCKED and manual export stays available. | REQ-API-014, REQ-API-015 |
+| AC-061 | Unknown/stale drafts, wrong revisions, unresolved local conflicts, translation changes and source changes prevent or invalidate plans permanently. | REQ-API-017 |
+| AC-062 | PARTIAL extractions and semantic review requirements remain visible in plans and exports. | REQ-API-017, REQ-EXT-017 |
+| AC-063 | With synthetic transports the client sends exactly the plan bytes with the owner headers once and classifies success, conflicts, partial success, authentication failure, rate limiting, server failure, timeouts, malformed, oversized, redirected and substituted responses conservatively, never retrying; no success is verified without an established contract. | REQ-API-008, REQ-API-009, REQ-API-011…013 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

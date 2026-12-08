@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-08 (§4.4e PHASE 05) |
+| Last updated | 2026-12-08 (§4.4f PHASE 06) |
 
 ## 1. Assets
 
@@ -120,6 +120,12 @@
 - Proposal inputs are strict schemas: only `candidateId`, `key`, `en` per proposal; Turkish values, paths, offsets, brands, tags, endpoints and approval-like fields are rejected. Candidate IDs must belong to the draft inventory (no candidate creation or restoration).
 - HEAD-version key evidence is read only through hardened `cat-file` for policy-readable changed paths (never secrets, ignored, symlinked, nested, submodule, binary or excluded paths). Nothing in a target repository is written; drafts and reservations live only in memory.
 - LOCALLY_VALIDATED drafts authorize nothing: no API request, no human approval, no replacement.
+
+### 4.4f Payload plans and API foundation (PHASE 06)
+- Plans are built only from server-owned, fully revalidated drafts; tool inputs accept registry brand ids, tags, a workflow mode and an endpoint to ASSESS — never tenant/store ids, Turkish values, headers, methods or bodies. No execution tool exists; the fingerprint is never an authorization.
+- Production code contains no network transport (static guard unchanged); the client foundation uses an injected transport and is exercised only with synthetic transports. No Beymen host, BFF or localization API is contacted; synthetic responses never establish API behavior.
+- The owner destinations file is read from the user config directory only (regular file, owner-only, ≤ 16 KiB, strict schema, fail closed); it narrows destinations but is never trusted approval (the agent can edit files). Plain HTTP stays blocked (BLK-005). Exact-URL matching only.
+- Exports state that remote verification is NOT_CHECKED and that exporting authorizes nothing.
 
 ### 4.5 Secrets
 

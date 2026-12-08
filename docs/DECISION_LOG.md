@@ -289,25 +289,37 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Decision:** the key index reports `messageSources { repositoryLocal, runtimeLoading, remoteApiChecked: false, remote: "NOT_CHECKED" }`. Runtime message loading (`setLocaleMessage`/`mergeLocaleMessage`) is detected as code and never executed or fetched; it makes coverage PARTIAL and every key check `existingKey: UNCERTAIN (RUNTIME_MESSAGES_NOT_INDEXED)`. Key checks always report `availability: "NOT_ESTABLISHED"` — a local NOT_FOUND never authorizes a new remote record, and bulkupsert is never an existence check. Extractions report `outcome`: `EMPTY_SCOPE` (nothing exercised; a clean tree is not evidence), `NO_SUPPORTED_FILES`, `PROCESSED_PARTIAL`, `PROCESSED_COMPLETE`.
 
 ### ADR-061 — Remote verification is a separate dimension from local key uncertainty (PHASE 05; amends ADR-060)
-- **Status:** Proposed — verified by automated tests; owner acceptance pending. Implements PHASE 05 brief §10 ("remote NOT_CHECKED does not by itself imply a local conflict").
+- **Status:** **Technically accepted within its reported limitations — owner, PHASE 06 brief (2026-12-08).** Verified by automated tests. Implements PHASE 05 brief §10 ("remote NOT_CHECKED does not by itself imply a local conflict").
 - **Confirmed narrow defect:** in PHASE 04.1, runtime message loading (`setLocaleMessage` with backend data) added `RUNTIME_MESSAGE_LOADING` to the local coverage reasons (index PARTIAL) and `RUNTIME_MESSAGES_NOT_INDEXED` to `existingKey` (UNCERTAIN), so on an API-driven project every key check was locally UNCERTAIN for a remote reason.
 - **Decision:** runtime loading stays reported in `coverage.messageSources` / `localization.runtimeMessages`; it no longer lowers repository-local coverage; key checks report it under a new `remoteVerification { status: NOT_CHECKED, reasons }` field. `availability: NOT_ESTABLISHED`, `remoteApi: NOT_CHECKED` and all local collision rules (existing keys, namespaces, case variants, dynamic patterns, heuristics, unanalysed formats) are unchanged. Two PHASE 04.1 tests were updated to assert the separation (the remote reason is present; it is absent from the local reasons).
 
 ### ADR-062 — Cursor Agent as the semantic layer; deterministic server authority (PHASE 05)
-- **Status:** Owner-mandated (PHASE 05 brief §5); implemented.
+- **Status:** Owner-mandated (PHASE 05 brief §5); implemented; technically accepted within its reported limitations — owner, PHASE 06 brief (2026-12-08).
 - **Decision:** key names and English translations are proposed by the user's Cursor Agent through ordinary tool calls (no MCP sampling, no AI-provider integration, no API key, no translation service, no local LLM). The server owns candidate identity, the Turkish value, evidence, validation, reservations and draft validity. `KEY_TRANSLATION_POLICY.md` §1.
 
 ### ADR-063 — Immutable, revisioned, server-owned translation drafts (PHASE 05)
-- **Status:** Proposed — verified by automated tests; owner acceptance pending.
+- **Status:** **Technically accepted within its reported limitations — owner, PHASE 06 brief (2026-12-08).** Verified by automated tests.
 - **Decision:** in-memory deep-frozen revisions; revision 1 at preparation; optimistic concurrency by `expectedRevision`; one authoritative current revision; ID/timestamp-free content fingerprints chained by `parentFingerprint`; full revalidation before and cheap freshness checks after each authoritative operation; sticky invalidation; logical entries only for fully LOCALLY_VALIDATED non-stale drafts; strict input schemas (no Turkish value, path, offset, brand, tag or authorization field). Tools: prepare / propose / get / validate (25 tools). The proposal tool is named `localization_propose_translations` rather than the suggested `…_submit_…` because the existing guard test forbids request-like verbs (`submit`, `send`, `post`…) in tool names; the guard was kept, not weakened.
 
 ### ADR-064 — Same-session key reservations (PHASE 05)
-- **Status:** Proposed — verified by automated tests; owner acceptance pending.
+- **Status:** **Technically accepted within its reported limitations — owner, PHASE 06 brief (2026-12-08).** Verified by automated tests.
 - **Decision:** a bounded in-memory map (repository + NFC/lower-case key → draft, candidate), acquired only for LOCALLY_VALIDATED entries atomically with the commit, kept on same-key resubmission, released on replacement/rejection/invalidation/expiry/eviction. No database, no persistence, no locking across processes; explicitly not a remote reservation.
 
 ### ADR-065 — Key evidence from HEAD versions of changed files (PHASE 05)
-- **Status:** Proposed — verified by automated tests; owner acceptance pending.
+- **Status:** **Technically accepted within its reported limitations — owner, PHASE 06 brief (2026-12-08).** Verified by automated tests.
 - **Decision:** at draft preparation the HEAD versions of the scope's changed files (eligible, deleted, narrowed-out, ambiguous-rename, unresolved-range, pure-rename and non-source changes such as locale JSON; never secrets, ignored files, symlinks, submodules, nested repositories, binaries or generated/excluded paths) are read through hardened `cat-file` and indexed with the same key analysis. A key that exists there is `BASELINE_KEY_EVIDENCE` (rejected) even when the working tree removed it; unreadable HEAD versions make proposals `BASELINE_KEY_EVIDENCE_INCOMPLETE`. Only **bounded** dynamic patterns of this partial index count (`BASELINE_DYNAMIC_KEY_OVERLAP`): cross-file constants are unresolvable in a changed-files-only index and would produce unbounded artifacts; unbounded patterns of the full current index still apply. No Git history scanning.
+
+### ADR-066 — Server-owned payload plans from validated drafts (PHASE 06)
+- **Status:** Proposed — verified by automated tests; owner acceptance pending.
+- **Decision:** three read-only tools (prepare / get incl. export / validate; 28 tools). A plan is built only from a fully revalidated LOCALLY_VALIDATED draft at its current revision through the single payload builder; brands only by registry id (no default), tags validated (default `["atlas"]`); exact JSON, body SHA-256 and the PHASE 03.1 execution-plan fingerprint (endpoint bound for DIRECT only); immutable, bounded, superseded by newer plans of the same draft, permanently stale on any draft-revision, evidence, body or destination change. Manual export returns the JSON array as its own text content, independent of any endpoint or connectivity. No plan subset selection: narrowing happens upstream (extraction narrowing).
+
+### ADR-067 — API client foundation with an injected transport; no network code before the blockers are resolved (PHASE 06)
+- **Status:** Proposed — verified by automated tests (synthetic transports); owner acceptance pending.
+- **Decision:** the client builds the exact request, enforces one attempt, timeout, response-size bound, redirect/destination-substitution rejection and conservative classification, but the transport is injected. Production code keeps the existing static guarantee of **no network code at all** (no `node:http/https/net/tls/dns`, no `fetch`; guard test unchanged). Adding the live Node.js transport (built-in `node:https`/`node:http`, no new dependency) requires resolved blockers (API_CONTRACT §8) and explicit owner approval (OD-051), and must implement the destination requirements of API_CONTRACT §6.2. **Why:** the brief requires real transport execution to stay disabled; not shipping a transport makes that verifiable by a static test instead of a runtime flag.
+
+### ADR-068 — Owner-controlled destinations file (resolves OD-041 at the foundation level, PHASE 06)
+- **Status:** Proposed — verified by automated tests; owner acceptance pending.
+- **Decision:** destinations beyond the compiled-in owner default are allowlisted by exact canonical URL in `<user config dir>/localization-mcp/authorized-destinations.json` (strict schema, owner-only permissions, no symlink, fail closed where unverifiable, plain HTTP only with explicit opt-in and still blocked by BLK-005). Allowlisting is a narrowing filter, not authorization: approval for live execution is PHASE 07 trusted approval binding the exact destination. Editable URLs, agent arguments, repository content and the MCP config file never authorize a destination.
 
 ## Dependency justifications (INV-010)
 

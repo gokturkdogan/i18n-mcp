@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]**; test tool (Vitest) is **[OWNER]** |
-| Last updated | 2026-12-08 (PHASE 05 additions) |
+| Last updated | 2026-12-08 (PHASE 06 additions) |
 | Test results to date | **None.** No code or tests exist in PHASE 00. |
 
 ## 1. Principles
@@ -93,6 +93,17 @@ Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 →
 | `git-runner-security.test.ts` (+8) | filters named via `.git/info/attributes` and `core.attributesFile` (incl. process filter, `required`, dotted driver names) never run, with controls proving `--attr-source` alone does not stop them; partial clone: missing blob not lazily fetched, scan still works; Git version gate (`GIT_UNSUPPORTED`, no weaker retry); installed Git meets the minimum; filter-override validation |
 | `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
 | `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
+
+### PHASE 06 additions (523 tests in 39 files: 499 previous + 24 new)
+
+| File | Added |
+|---|---|
+| `tests/unit/api-client.test.ts` (6) | exact POST bytes and owner headers, exactly one call; body-hash mismatch → NOT_SENT without a call; without an established contract 2xx/400/401/403/409/429/5xx are never verified (outcome UNKNOWN); SYNTHETIC contract: verified success (never replacement-eligible), existing-key conflict, partial success, all-failed rejection, authentication failure, rate limiting, server failure; malformed, incomplete, oversized, redirected and destination-substituted responses → UNKNOWN; timeout (abort signalled, bounded), post-send failure, pre-send failure, transport exception; no retry |
+| `tests/unit/api-policy.test.ts` (11) | destination levels: exact default allowlisted but plain HTTP blocked and unapproved; valid custom syntax ≠ authorization; unsupported protocols, credentials, fragments invalid; owner destinations file: exact canonical URLs only (path/port/scheme/host substitution rejected), rejected for writable permissions, symlink, non-regular file, unverifiable platform, foreign owner, invalid JSON, plain HTTP without opt-in, non-canonical URL, unknown fields; opted-in HTTP still transport-blocked; forbidden resolved addresses; execution gate BLOCKED even with everything else satisfied (P8), synthetic/unknown remote checks and missing create-only never satisfy P5/P6, MANUAL_EXPORT and plain HTTP fail P7; owner checklist; remote verifier (NOT_CHECKED, conflicts in any scope, incomplete rows UNKNOWN, absence never authorizes); plan store (frozen, superseding per draft and repository, bounded, expiry, malformed IDs) |
+| `tests/integration/payload-plans.test.ts` (6) | AC-057 exact owner-format JSON for two brands/two tags, export content is the JSON alone, remote NOT_CHECKED warnings, repository unchanged, no network; AC-058 all five brands (Beymen vs Divarese), one brand, deterministic identity, no default brand, no tenant/store or unknown brand input, invalid tags; AC-059 tag/brand/mode/endpoint-only identity changes, SUPERSEDED older plans, fingerprint mismatch; AC-060 default/custom/owner-file destinations, file change stales DIRECT plans, invalid endpoints, MANUAL_EXPORT ignores the endpoint, export stays available; AC-061 unknown draft, wrong revision, translation change (DRAFT_REVISION_CHANGED), unresolved conflict (PLAN_NOT_READY), source change (permanent STALE, no export); AC-062 PARTIAL extraction acknowledgement and review requirements visible |
+| `tests/integration/raw-protocol.test.ts` (+1) | PHASE 06 prepare / export / validate through the compiled server over raw JSON-RPC |
+
+Existing tests changed in PHASE 06 (none removed or skipped): `server.test.ts` lists 28 tools; `payload-demo.test.ts` additionally allows the `endpoint` input on `localization_prepare_payload_plan` (an endpoint that is only assessed, never contacted; every other tool still must not take URL/host/header inputs, and no tool may have a request-like name); `drafts.test.ts` and `payload-plans.test.ts` run their multi-step workflows with a 90 s per-test timeout (they timed out at 20 s under full parallel load; assertions unchanged). The static no-network guard in `side-effects.test.ts` is unchanged and still passes (ADR-067).
 
 ### PHASE 05 additions (499 tests in 36 files: 472 previous + 27 new)
 

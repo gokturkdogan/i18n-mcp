@@ -7,6 +7,7 @@ import type { ScopeStore } from "../scope/scope-store.js";
 import type { ProfileStore } from "../intel/profile.js";
 import type { ExtractionStore } from "../extract/store.js";
 import type { DraftStore } from "../draft/store.js";
+import type { PlanStore } from "../payload/plan-store.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
@@ -24,6 +25,8 @@ export interface ToolContext {
   extractionStore: ExtractionStore;
   /** Server-owned translation drafts and same-session key reservations (PHASE 05). */
   draftStore: DraftStore;
+  /** Server-owned payload plans (PHASE 06). */
+  planStore: PlanStore;
   /** Names of the tools actually registered on this server (health reports their count). */
   registeredTools: string[];
   /** Mutable counter for the bounded scope-operation concurrency gate. */

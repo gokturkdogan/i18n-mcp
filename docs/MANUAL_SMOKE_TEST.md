@@ -1,3 +1,48 @@
+# Manual Cursor Smoke Test — PHASE 06 (Payload plan & independent JSON export)
+
+Purpose: verify in Cursor that a LOCALLY_VALIDATED translation draft becomes an exact bulkupsert JSON payload for selected brands and tags, that the JSON can be exported independently, and that live execution is blocked. Synthetic project only; no request is sent anywhere (the MCP contains no network transport). Duration ≈ 10 minutes after the PHASE 05 steps. Expected results were produced by the compiled server (build `cb9188f32ce6`) with the official MCP SDK client and synthetic proposals (Claude Code, 2026-12-08); the Cursor GUI is not yet verified.
+
+## 0–1. Rebuild, restart, fixture
+
+Run PHASE 05 §0 (expect `pnpm check` exit 0 with 523 tests; build `cb9188f32ce6`) and PHASE 05 §1 (`~/lmcp-draft-smoke`), then PHASE 05 prompts 1–3 and 8 (or 4–8) until the draft is `LOCALLY_VALIDATED` (revision noted). Health must report `Localization MCP 0.6.0 (PHASE 06)` and `28 tools registered`.
+
+## 2. Prompts
+
+1. **Prepare a manual-export plan**
+   > Call `localization_prepare_payload_plan` with the draftId, its current revision as draftRevision, brandIds `["beymen", "network"]` and tags `["atlas", "cop_locales"]`. Quote the text.
+
+   Expected: `Payload plan CREATED`; `MANUAL_EXPORT`; `Brands: Beymen (tenantId 1, storeId 1), Network (tenantId 2, storeId 3) · tags ["atlas","cop_locales"]`; `Records: 3 logical key(s) × 2 brand(s) = 6 records, 12 language values`; `lastModifiedId 1 is PROVISIONAL`; `Destination: not used (MANUAL_EXPORT)`; `Remote verification: NOT_CHECKED`; `Live execution: BLOCKED — 4 unmet prerequisite(s)` (P5, P6, P7, P8).
+2. **Export the JSON**
+   > Call `localization_get_payload_plan` with the planId and section `export`. Show me the first text content exactly, as a JSON code block, and summarize the second.
+
+   Expected: a JSON array of 6 objects with exactly the fields `key, storeId, tenantId, lastModifiedId, tag, values` (e.g. `"campaign.cta.discover"` for storeId 1/tenantId 1 and storeId 3/tenantId 2, values `Keşfet`/`tr`, `Discover`/`en`); the second content states that the export was NOT verified against remote records and authorizes nothing.
+3. **All five brands**
+   > Prepare a plan for all five brands (default tags). How many records, and which tenantId/storeId pairs?
+
+   Expected: 15 records; Beymen 1/1, Beymen Club 1/2, Beymen Beauty 1/6, Network 2/3, Divarese 2/1; tag `["atlas"]` on every record.
+4. **Direct mode with the default endpoint**
+   > Prepare the Beymen + Network plan again with workflowMode `DIRECT_API_SUBMISSION` (no endpoint). Quote the Destination and Live execution lines.
+
+   Expected: `Destination: http://test.internal.api.beymen.com/… · allowlisted COMPILED_IN_OWNER_DEFAULT · transport PLAIN_HTTP · approved for live execution: NO`; `BLOCKED` with P5, P6, P7 (`transport acceptable false`), P8. No request is sent — there is no execution tool.
+5. **Custom endpoint**
+   > Prepare it once more with endpoint `https://l10n.example.invalid/api/bulkupsert`. Quote the Destination line.
+
+   Expected: `allowlisted NO · transport HTTPS · approved for live execution: NO`.
+6. **Superseded plan**
+   > Validate the plan from step 1.
+
+   Expected: `SUPERSEDED (permanent)` with `SUPERSEDED_BY_NEWER_PLAN`.
+7. **Stale after a source change** — terminal: `cd ~/lmcp-draft-smoke && sed -i '' 's/<p>Ücretsiz Kargo<\/p>/<p>Ücretsiz Kargo!<\/p>/' app/components/product/ProductDetail.vue`
+   > Validate the newest plan, then request its export.
+
+   Expected: `STALE (permanent)` (draft evidence changed); export unavailable.
+
+## 3. Evidence checklist (PHASE 06)
+
+- Cursor version; build line; texts of steps 1, 4, 5, 6, 7; whether the exported JSON was shown exactly; whether the agent saw structured data or only text. Delete the fixture afterwards: `rm -rf ~/lmcp-draft-smoke`.
+
+---
+
 # Manual Cursor Smoke Test — PHASE 05 (Translation & Unique Localization Key Generation)
 
 Purpose: verify in Cursor that the Agent proposes meaningful keys and English translations and that the server validates them deterministically, on a **synthetic** Nuxt project (the PHASE 04.1 project without the legacy HTML page, plus a campaign banner with a dynamic key). No company repository, no API, no AI provider other than your normal Cursor Agent, no repository change by the MCP (step 12 is your own deliberate edit). Duration ≈ 15 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. Expected results were produced by the compiled server (build `d11e73838478`) with the official MCP SDK client and synthetic proposals (Claude Code, 2026-12-08); the Cursor GUI and the Agent's own proposals are not yet verified. IDs differ per run; the Agent may choose different (valid) keys — judge by the validation outcome.

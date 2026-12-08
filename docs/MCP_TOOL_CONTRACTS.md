@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-08 (PHASE 05 drafting tools) |
+| Last updated | 2026-12-08 (PHASE 06 payload plan tools) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -92,7 +92,19 @@ Model-visible, read-only/non-destructive, strict validated inputs, validated `st
 
 New error codes: `DRAFT_NOT_FOUND`, `DRAFT_STALE`, `DRAFT_PROPOSAL_REJECTED`. PHASE 03 key-check results gain `remoteVerification { status: NOT_CHECKED, reasons }` (ADR-061); runtime message loading no longer appears as a local coverage reason. Config section `translation.*` (`maxDrafts` 8, `ttlMs` 30 min, `maxReservations` 5000, `maxProposalsPerSubmission` 200, `maxResponseItems` 200). Tool count: **25**.
 
-The sections below describe the **future** localization tool surface (PHASE 06+), unchanged in direction; PHASE 05 implemented the translation-task part as the four tools above.
+## 0f. Payload plan tools (PHASE 06) — read-only
+
+Model-visible, read-only/non-destructive, strict inputs, validated `structuredContent`, concise text. Semantics: `API_CONTRACT.md` §6.2, §8–§11. No execution tool, no network access.
+
+| Tool | Input | Output | Failures |
+|---|---|---|---|
+| `localization_prepare_payload_plan` | `{ draftId, draftRevision, brandIds: BrandId[] (1–5, no default), tags = ["atlas"], workflowMode = MANUAL_EXPORT \| DIRECT_API_SUBMISSION, endpoint? (assessed for DIRECT; default = owner endpoint; ignored in MANUAL_EXPORT) }` | `plan` (planId, fingerprint, times, repository, draft, extraction, scope, mode, brands with tenant/store, tags, entries, sha256, counts, `lastModifiedId {value 1, PROVISIONAL_UNVERIFIED}`, destination assessment or null, endpointIgnored, localValidation, remoteVerification `NOT_CHECKED`, reviewRequirements, export {available, warnings}, gate {BLOCKED, prerequisites P1…P9, blockers}); `json` (exact body); `missingApiEvidence`; `exportNote`; `authorization: "none"` | `DRAFT_NOT_FOUND`, `DRAFT_STALE`, `STALE_REVISION`, `PLAN_NOT_READY` (draft not LOCALLY_VALIDATED), `INVALID_INPUT` (tags/brands), `SCOPE_BUSY` |
+| `localization_get_payload_plan` | `{ planId, section = summary \| export }` | summary + validity; **export**: the first text content is exactly the JSON array, diagnostics follow in a second text content; `json` null when stale | `PLAN_NOT_FOUND` |
+| `localization_validate_payload_plan` | `{ planId, expectedFingerprint? }` | `{ status VALID / STALE / SUPERSEDED / EXPIRED / UNKNOWN_PLAN / FINGERPRINT_MISMATCH, fingerprint, reasons, exportAvailable, gate, missingApiEvidence, remoteVerification, checkedAt, note }` | `SCOPE_BUSY` |
+
+New error codes: `PLAN_NOT_FOUND`, `PLAN_NOT_READY`. Config `payloadPlans.*` (`maxPlans` 8, `ttlMs` 30 min). Tool count: **28**.
+
+The sections below describe the **future** localization tool surface (PHASE 07+), unchanged in direction; PHASE 05/06 implemented the translation-task and payload parts as the tools above.
 
 ## 1. Design principles
 

@@ -98,6 +98,13 @@ export const ConfigSchema = z.strictObject({
       maxResponseItems: z.int().min(10).max(2_000).default(200),
     })
     .prefault({}),
+  /** Server-owned payload plans (PHASE 06). In memory only. */
+  payloadPlans: z
+    .strictObject({
+      maxPlans: z.int().min(1).max(32).default(8),
+      ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
+    })
+    .prefault({}),
   api: z
     .strictObject({
       /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */

@@ -14,6 +14,7 @@ const EXPECTED_TOOLS = [
   "localization_get_capabilities",
   "localization_get_extraction",
   "localization_get_git_scope",
+  "localization_get_payload_plan",
   "localization_get_repository_profile",
   "localization_get_translation_draft",
   "localization_health",
@@ -21,6 +22,7 @@ const EXPECTED_TOOLS = [
   "localization_narrow_git_scope",
   "localization_open_payload_demo",
   "localization_payload_demo_update",
+  "localization_prepare_payload_plan",
   "localization_prepare_translation_draft",
   "localization_probe_app",
   "localization_probe_app_action",
@@ -31,6 +33,7 @@ const EXPECTED_TOOLS = [
   "localization_scan_git_scope",
   "localization_validate_extraction",
   "localization_validate_git_scope",
+  "localization_validate_payload_plan",
   "localization_validate_repository_profile",
   "localization_validate_translation_draft",
 ];
@@ -50,7 +53,7 @@ describe("MCP server foundation (in-process test client)", () => {
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the expected tools (25), all annotated read-only and non-destructive", async () => {
+  it("discovers exactly the expected tools (28), all annotated read-only and non-destructive", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();

@@ -247,6 +247,35 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
+  it("PHASE 06: payload plan and exact JSON export through the compiled server (AC-057)", async () => {
+    const repo = nuxtDraftRepo();
+    try {
+      applyDraftChangeSet(repo);
+      const scopeId = ((await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false })).structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extractionId = ((await call("localization_extract_static_texts", { scopeId, profileId })).structuredContent as { extraction: { extractionId: string } }).extraction.extractionId;
+      const prepared = (await call("localization_prepare_translation_draft", { extractionId })).structuredContent as { draft: { draftId: string }; candidates: Array<{ candidateId: string; tr: string; context: { component: string } }> };
+      const id = (tr: string, component: string) => prepared.candidates.find((c) => c.tr === tr && c.context.component === component)?.candidateId as string;
+      await call("localization_propose_translations", {
+        draftId: prepared.draft.draftId,
+        expectedRevision: 1,
+        proposals: [
+          { candidateId: id("Keşfet", "CampaignBanner"), key: "campaign.cta.discover", en: "Discover" },
+          { candidateId: id("Keşfet", "ProductDetail"), key: "productDetail.actions.discover", en: "Discover" },
+          { candidateId: id("Ücretsiz Kargo", "ProductDetail"), key: "productDetail.shipping.freeShipping", en: "Free Shipping" },
+        ],
+      });
+      const plan = (await call("localization_prepare_payload_plan", { draftId: prepared.draft.draftId, draftRevision: 2, brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] })).structuredContent as { plan: { planId: string; counts: { records: number }; gate: { status: string } } };
+      expect(plan.plan).toMatchObject({ counts: { records: 6 }, gate: { status: "BLOCKED" } });
+      const exported = await call("localization_get_payload_plan", { planId: plan.plan.planId, section: "export" });
+      const records = JSON.parse(exported.content[0]?.text ?? "") as Array<{ key: string; tenantId: number; storeId: number }>;
+      expect(records.map((r) => `${r.key}@${r.tenantId}/${r.storeId}`)).toEqual(["campaign.cta.discover@1/1", "campaign.cta.discover@2/3", "productDetail.shipping.freeShipping@1/1", "productDetail.shipping.freeShipping@2/3", "productDetail.actions.discover@1/1", "productDetail.actions.discover@2/3"]);
+      expect((await call("localization_validate_payload_plan", { planId: plan.plan.planId })).structuredContent).toMatchObject({ status: "VALID", exportAvailable: true, gate: { status: "BLOCKED" } });
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   it("errors are structured too", async () => {
     const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
     expect(r.isError).toBe(true);

@@ -201,6 +201,30 @@ function logicalEntries(d: DraftRevision): Array<{ key: string; tr: string; en: 
   return d.entries.map((e, i) => ({ key: e.key as string, tr: (d.candidates[i] as DraftRevision["candidates"][number]).tr, en: e.en as string }));
 }
 
+/**
+ * FULL draft validation (PHASE 05/06): sticky invalidation, full extraction/scope/profile revalidation, reservations
+ * held, every validated key re-checked against the current index and HEAD-version evidence, post-check. Returns the
+ * problems (empty = VALID). Does not invalidate; callers decide. Caller holds a slot.
+ */
+export async function fullDraftValidation(ctx: ToolContext, config: Config, d: DraftRevision): Promise<DraftReason2[]> {
+  const inv = ctx.draftStore.invalidation(d.draftId);
+  if (inv) return [{ code: "PREVIOUSLY_INVALIDATED", detail: `invalidated at ${inv.at}` }, ...inv.reasons];
+  const v = await revalidateEvidence(ctx, config, d.extraction.extractionId);
+  if (!v.ok) return v.reasons;
+  const reasons: DraftReason2[] = [];
+  const held = new Map(ctx.draftStore.heldBy(d.draftId).map((h) => [foldKey(h.key), h.candidateId]));
+  const baselineIndex = ctx.draftStore.internals(d.draftId)?.baselineIndex ?? null;
+  d.entries.forEach((e, i) => {
+    if (e.status !== "LOCALLY_VALIDATED" || e.key === null) return;
+    if (held.get(foldKey(e.key)) !== e.candidateId) reasons.push({ code: "RESERVATION_MISSING", detail: `validated key ${JSON.stringify(e.key)} is not reserved by this draft` });
+    const k = keyCheckReasons(checkKey({ index: v.evidence.internals.index, rules: v.evidence.profile.rules, stale: false }, e.key, (d.candidates[i] as DraftRevision["candidates"][number]).path));
+    if (k.reject.length || k.unresolved.length) reasons.push({ code: "KEY_NO_LONGER_VALID", detail: `${e.key}: ${[...k.reject, ...k.unresolved].map((x) => x.code).join(", ")}` });
+    if (baselineIndex && checkKey({ index: baselineIndex, rules: [], stale: false }, e.key, null).existingKey.status === "CONFLICT") reasons.push({ code: "BASELINE_KEY_EVIDENCE", detail: e.key });
+  });
+  const post = await postCheck(ctx, config, v.evidence);
+  return [...reasons, ...post];
+}
+
 export function registerDraftTools(ctx: ToolContext): void {
   const ro = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -497,24 +521,7 @@ export function registerDraftTools(ctx: ToolContext): void {
         if ((args.expectedRevision !== undefined && args.expectedRevision !== d.revision) || (args.expectedFingerprint !== undefined && args.expectedFingerprint !== d.fingerprint)) {
           return textAndStructured(`Draft ${d.draftId}: SUPERSEDED (current revision ${d.revision}). Older revisions never authorize anything.`, { ...base, status: "SUPERSEDED", reasons: [{ code: "REVISION_SUPERSEDED", detail: `current revision ${d.revision}, fingerprint ${d.fingerprint}` }], payloadCompatibility: notReady });
         }
-        const r = await withSlot(ctx, config, async (): Promise<DraftReason2[]> => {
-          const inv = ctx.draftStore.invalidation(d.draftId);
-          if (inv) return [{ code: "PREVIOUSLY_INVALIDATED", detail: `invalidated at ${inv.at}` }, ...inv.reasons];
-          const v = await revalidateEvidence(ctx, config, d.extraction.extractionId);
-          if (!v.ok) return v.reasons;
-          const reasons: DraftReason2[] = [];
-          const held = new Map(ctx.draftStore.heldBy(d.draftId).map((h) => [foldKey(h.key), h.candidateId]));
-          const baselineIndex = ctx.draftStore.internals(d.draftId)?.baselineIndex ?? null;
-          d.entries.forEach((e, i) => {
-            if (e.status !== "LOCALLY_VALIDATED" || e.key === null) return;
-            if (held.get(foldKey(e.key)) !== e.candidateId) reasons.push({ code: "RESERVATION_MISSING", detail: `validated key ${JSON.stringify(e.key)} is not reserved by this draft` });
-            const k = keyCheckReasons(checkKey({ index: v.evidence.internals.index, rules: v.evidence.profile.rules, stale: false }, e.key, (d.candidates[i] as DraftRevision["candidates"][number]).path));
-            if (k.reject.length || k.unresolved.length) reasons.push({ code: "KEY_NO_LONGER_VALID", detail: `${e.key}: ${[...k.reject, ...k.unresolved].map((x) => x.code).join(", ")}` });
-            if (baselineIndex && checkKey({ index: baselineIndex, rules: [], stale: false }, e.key, null).existingKey.status === "CONFLICT") reasons.push({ code: "BASELINE_KEY_EVIDENCE", detail: e.key });
-          });
-          const post = await postCheck(ctx, config, v.evidence);
-          return [...reasons, ...post];
-        });
+        const r = await withSlot(ctx, config, () => fullDraftValidation(ctx, config, d));
         if (r.length) {
           ctx.draftStore.invalidate(d.draftId, r);
           const text = [`Draft ${d.draftId} revision ${d.revision}: STALE (permanent)`, ...r.map((x) => `- ${x.code}: ${x.detail}${x.paths ? ` (${x.paths.slice(0, 5).join(", ")})` : ""}`), note].join("\n");

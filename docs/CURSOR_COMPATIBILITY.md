@@ -118,3 +118,4 @@ Owner retest of the PHASE 01.1 build showed PHASE 01 behavior (version 0.1.0 / `
 | — | — | — | PHASE 04 (0.4.0) | `MANUAL_SMOKE_TEST.md` PHASE 04 steps 1–9 | **Pending** (expected results verified with the SDK client on the compiled server, not in the Cursor GUI) | — |
 | — | — | — | PHASE 04.1 (0.4.1) | `MANUAL_SMOKE_TEST.md` PHASE 04.1 steps 1–9; owner-executable read-only Atlas verification (BLK-008d) | **Pending** (expected results verified with the SDK client on the compiled server, build `a8690264a883`, not in the Cursor GUI) | — |
 | — | — | — | PHASE 05 (0.5.0) | `MANUAL_SMOKE_TEST.md` PHASE 05 steps 1–12 | **Pending** (expected results verified with the SDK client on the compiled server, build `d11e73838478`, not in the Cursor GUI) | — |
+| — | — | — | PHASE 06 (0.6.0) | `MANUAL_SMOKE_TEST.md` PHASE 06 steps 1–7 | **Pending** (expected results verified with the SDK client on the compiled server, build `cb9188f32ce6`, not in the Cursor GUI) | — |

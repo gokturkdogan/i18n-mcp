@@ -67,10 +67,12 @@
 - Exit: all text-eligibility and extraction cases pass for the first adapter; unsupported constructs produce `manual-review`; supported framework list updated in README.
 
 ### PHASE 05 — Translation & Unique Key Generation
+- **Status (2026-12-08, PHASE 06 brief):** **technically approved by the owner**; ADR-061…065 accepted within their reported limitations.
 - **Status (2026-12-08):** implementation checkpoint reached — server-owned translation drafts, Cursor-Agent proposals, deterministic key/translation validation, same-session reservations, payload-builder compatibility (4 read-only tools, 25 total; `KEY_TRANSLATION_POLICY.md`). Owner review and Cursor smoke test pending.
 - Exit: validation and uniqueness matrix passes; a manual Cursor run shows the agent completing a translation task end-to-end on a fixture repo (read-only).
 
 ### PHASE 06 — Brand Registry & Localization API Integration
+- **Status (2026-12-08):** implementation checkpoint reached — payload plans from validated drafts, exact JSON export, destination policy (OD-041 foundation), API client foundation with injected transport, conservative response classification, remote verification interface, execution gate (always BLOCKED); 3 read-only tools (28 total). No live execution; API blockers unchanged. Owner review pending.
 - Must reuse the PHASE 03.1 registry, payload builder, endpoint model and plan identity (no second implementation); adds the API client, endpoint authorization (OD-041), remote uniqueness / create-only verification and execution plan integration.
 - Exit: all 31 brand subsets tested; mock API outcomes tested; allowlist/redirect/HTTP/redaction tests pass; live client refuses construction while prerequisites are unmet. **No live request is made in this phase unless the owner separately approves a controlled test plan after BLK-001…006 are resolved.**
 
