@@ -1,0 +1,262 @@
+/**
+ * Browser-side script of the interactive localization review (PHASE 07). Plain JavaScript; every state transition goes
+ * through the unit-tested `reduceReview`. Server calls: localization_update_review (validated changes, correlated by
+ * review session ID and strictly increasing request revisions) and localization_confirm_review (host dialog). All
+ * repository-derived values are rendered with textContent / input values only — never as HTML. No network requests;
+ * the endpoint field is text only. Clipboard success is reported only when it actually happened.
+ */
+export const REVIEW_VIEW_SCRIPT = String.raw`
+(() => {
+  "use strict";
+  const AppClass = __LocalizationMcpApp;
+  const NATIVE_RESULT_WAIT_MS = 8000;
+  const UPDATE_DELAY_MS = 400;
+  let state = initialReviewState();
+  let fallbackRequested = false;
+  let timer = null;
+  let renderedServer = null;
+  const byId = (id) => document.getElementById(id);
+  const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
+
+  function renderEntries(s) {
+    const st = s.server;
+    const body = byId("entries");
+    body.textContent = "";
+    const selected = displayedSelection(s);
+    const rows = [...st.entries.map((e) => ({ e, excluded: false })), ...st.excluded.map((x) => ({ e: x, excluded: true }))];
+    for (const { e, excluded } of rows) {
+      const tr = document.createElement("tr");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = selected.includes(e.candidateId);
+      box.dataset.candidateId = e.candidateId;
+      box.setAttribute("aria-label", "Include occurrence " + e.candidateId);
+      box.addEventListener("change", () => dispatch({ type: "toggle-candidate", candidateId: e.candidateId }));
+      const where = el("td");
+      where.append(el("div", e.path + ":" + e.line, "mono small"), el("div", excluded ? "excluded from this review (re-selectable)" : (e.component + " · " + e.purpose), "muted small"), el("div", e.candidateId, "mono small muted"));
+      const trCell = el("td");
+      trCell.append(el("div", e.tr, "tr-value"));
+      if (!excluded && e.trReview && e.trReview.length) trCell.append(el("div", e.trReview.join(", "), "muted small"));
+      const keyCell = el("td");
+      const enCell = el("td");
+      const statusCell = el("td");
+      if (!excluded) {
+        const edit = s.edits[e.candidateId];
+        const key = document.createElement("input");
+        key.type = "text";
+        key.className = "mono";
+        key.value = edit ? edit.key : (e.key || "");
+        key.setAttribute("aria-label", "Localization key for " + e.candidateId);
+        key.addEventListener("input", (ev) => dispatch({ type: "edit", candidateId: e.candidateId, field: "key", value: ev.target.value }));
+        const en = document.createElement("input");
+        en.type = "text";
+        en.value = edit ? edit.en : (e.en || "");
+        en.setAttribute("aria-label", "English translation for " + e.candidateId);
+        en.addEventListener("input", (ev) => dispatch({ type: "edit", candidateId: e.candidateId, field: "en", value: ev.target.value }));
+        keyCell.append(key);
+        enCell.append(en);
+        statusCell.append(el("div", e.status, "mono small status-" + e.status));
+        for (const r of e.reasons) statusCell.append(el("div", r.code + ": " + r.detail, "small reason"));
+        if (e.review.length) statusCell.append(el("div", e.review.join(", "), "muted small"));
+      }
+      for (const c of [box, where, trCell, keyCell, enCell, statusCell]) { if (c === box) { const td = el("td"); td.append(box); tr.append(td); } else tr.append(c); }
+      body.append(tr);
+    }
+    if (st.entriesTruncated) body.append(el("tr", "More entries exist than shown; the server-owned inventory is complete.", "muted small"));
+  }
+
+  function render() {
+    const s = state;
+    const st = s.server;
+    const ready = s.checks.readiness === "ready" && st;
+    const busy = !!s.inFlight;
+    byId("status").textContent = s.message + (s.stateSource !== "none" ? " · state source: " + s.stateSource : "") + (s.rejectedResults ? " · rejected stale/foreign results: " + s.rejectedResults : "") + (busy ? " · validating…" : "");
+    byId("state-build").textContent = "Server state build: " + (st ? st.build : "not loaded");
+    if (!st) return;
+    byId("repo").textContent = st.repository.name + " @ " + (st.repository.branch || "detached HEAD");
+    byId("scope-counts").textContent = st.eligibleFiles + " eligible changed file(s) · " + st.extraction.boundaryOccurrences + " extracted occurrence(s) · " + displayedSelection(s).length + " selected · coverage " + st.extraction.coverage + " · draft revision " + st.draft.revision + " (" + st.draft.status + ")";
+    const warn = byId("warnings");
+    warn.textContent = "";
+    for (const w of st.warnings) warn.append(el("li", w));
+    if (renderedServer !== st) { renderEntries(s); renderedServer = st; }
+    for (const box of byId("entries").querySelectorAll("input[type=checkbox]")) box.checked = displayedSelection(s).includes(box.dataset.candidateId);
+    const editCount = Object.keys(s.edits).length;
+    byId("apply").disabled = !ready || editCount === 0 || busy;
+    byId("discard").disabled = editCount === 0;
+    byId("edit-status").textContent = editCount ? editCount + " unapplied edit(s) — Apply validates them on the server (naming rules, existing keys, duplicates, dynamic keys, reservations)." : "";
+
+    const brands = byId("brands");
+    if (brands.childElementCount === 0) {
+      for (const b of st.brands) {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.dataset.brandId = b.id;
+        box.addEventListener("change", () => dispatch({ type: "set-brands", ids: toggleBrand(state.brands, b.id, state.server.brands.map((x) => x.id)) }));
+        label.append(box, el("span", b.displayName + " (tenantId " + b.tenantId + " / storeId " + b.storeId + ")"));
+        brands.append(label);
+      }
+    }
+    for (const box of brands.querySelectorAll("input")) { box.checked = s.brands.includes(box.dataset.brandId); box.disabled = !ready; }
+    const sas = selectAllState(s.brands.length, st.brands.length);
+    const all = byId("select-all");
+    all.disabled = !ready;
+    all.checked = sas === "all";
+    all.indeterminate = sas === "partial";
+    all.setAttribute("aria-checked", sas === "partial" ? "mixed" : String(sas === "all"));
+
+    const chips = byId("tags");
+    chips.textContent = "";
+    for (const tag of s.tags) {
+      const chip = el("span", null, "chip mono");
+      const remove = el("button", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove tag " + tag);
+      remove.addEventListener("click", () => dispatch({ type: "set-tags", tags: removeTag(state.tags, tag), message: "" }));
+      chip.append(el("span", tag), remove);
+      chips.append(chip);
+    }
+    if (s.tags.length === 0) chips.textContent = "No tags — at least one tag is required (provisional policy).";
+    byId("tag-message").textContent = s.tagMessage;
+    byId("tag-input").disabled = byId("tag-add").disabled = !ready;
+    if (byId("tag-input").value !== s.tagDraft) byId("tag-input").value = s.tagDraft;
+
+    const json = exportableJson(s);
+    byId("counts").textContent = json ? reviewCountsLine(st) : (s.dirty || busy ? "Validating the current selection… (no current payload)" : "No current payload: " + (st.planIssues.join("; ") || "—"));
+    const area = byId("json");
+    const text = json || "";
+    if (area.value !== text) area.value = text;
+    area.placeholder = json ? "" : "No exportable payload for the current selection.";
+    byId("copy").disabled = !json;
+    byId("copy-status").textContent = s.copy === "idle" ? "" : "Copy: " + s.copy;
+    const notes = byId("export-notes");
+    notes.textContent = "";
+    if (st.plan) for (const w of st.plan.exportWarnings) notes.append(el("li", w));
+    notes.append(el("li", "Exporting authorizes no API request and no source replacement."));
+
+    for (const radio of document.querySelectorAll("input[name=mode]")) { radio.disabled = !ready; radio.checked = radio.value === s.mode; }
+    const ep = byId("endpoint");
+    ep.disabled = !ready;
+    if (ep.value !== s.endpoint) ep.value = s.endpoint;
+    byId("endpoint-reset").disabled = !ready || s.endpoint === st.defaults.endpoint;
+    const dest = st.plan && st.plan.destination;
+    const lines = byId("endpoint-status");
+    lines.textContent = "";
+    if (s.mode === "MANUAL_EXPORT") lines.append(el("li", "Manual Export: the URL is not used."));
+    else if (json && dest) {
+      lines.append(el("li", "Entered: " + (dest.entered || "(empty)")));
+      lines.append(el("li", "Syntax: " + (dest.syntaxStatus || "-") + (dest.canonical ? " · canonical " + dest.canonical : "")));
+      lines.append(el("li", "Allowlisted destination: " + (dest.allowlisted ? "yes (" + dest.allowlistSource + ")" : "no") + " · transport " + (dest.transport || "-")));
+      lines.append(el("li", "Approved live destination: no"));
+      for (const b of dest.blockers) lines.append(el("li", "Blocker: " + b));
+    } else lines.append(el("li", "Waiting for the server's destination assessment…"));
+
+    byId("direct").disabled = true;
+    byId("direct-reasons").textContent = st.directSubmissionReasons.join(" ");
+    byId("replace").disabled = true;
+    byId("replace-reason").textContent = st.sourceReplacementReason;
+    const code = byId("review-code");
+    code.textContent = json && st.plan ? "Review code " + st.plan.reviewCode + " · plan " + st.plan.planId + " · fingerprint " + st.plan.fingerprint : "No current plan to confirm.";
+    byId("confirm").disabled = !json || s.confirm.status === "pending";
+    byId("confirm-status").textContent = (s.confirm.status !== "idle" ? "Last confirmation request: " + s.confirm.status.toUpperCase() + (s.confirm.detail ? " — " + s.confirm.detail : "") + ". " : "") + "Server confirmation state: " + st.separation.reviewConfirmation + ". Execution authorization: NOT_GRANTED.";
+    byId("fallback-hint").textContent = json && st.plan ? "If no host dialog appears, ask the agent: \"Call localization_confirm_review with reviewSessionId " + st.reviewSessionId + ", planId " + st.plan.planId + " and expectedFingerprint " + st.plan.fingerprint + "\" and compare review code " + st.plan.reviewCode + " in the dialog." : "";
+    const sep = byId("separation");
+    sep.textContent = "";
+    for (const k of Object.keys(st.separation)) sep.append(el("li", k + ": " + st.separation[k]));
+  }
+
+  function scheduleUpdate() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(sendUpdate, UPDATE_DELAY_MS);
+  }
+
+  function sendUpdate() {
+    timer = null;
+    const args = nextReviewArguments(state);
+    if (!args) return;
+    dispatch({ type: "request-sent", revision: args.requestRevision });
+    app
+      .callServerTool({ name: "localization_update_review", arguments: args })
+      .then((res) => dispatch({ type: "server-result", revision: args.requestRevision, isError: !!(res && res.isError), structured: res && res.structuredContent }))
+      .catch((error) => dispatch({ type: "request-failed", revision: args.requestRevision, error: error && error.message ? error.message : String(error) }));
+  }
+
+  function dispatch(event) {
+    state = reduceReview(state, event);
+    render();
+    if ((state.dirty || state.refresh) && !state.inFlight) scheduleUpdate();
+    maybeFetchFallback();
+  }
+
+  function maybeFetchFallback() {
+    if (fallbackRequested || state.server || state.checks.fallback !== "pending" || !state.sessionId) return;
+    fallbackRequested = true;
+    const requestedSessionId = state.sessionId;
+    app
+      .callServerTool({ name: "localization_update_review", arguments: { reviewSessionId: requestedSessionId, requestRevision: 1 } })
+      .then((res) => dispatch({ type: "fallback-result", requestedSessionId, isError: !!(res && res.isError), structured: res && res.structuredContent }))
+      .catch(() => dispatch({ type: "fallback-result", requestedSessionId, isError: true, structured: null }));
+  }
+
+  function addTags() {
+    const r = addTagsFromInput(state.tags, byId("tag-input").value);
+    const message = r.rejected.length ? "Not added: " + r.rejected.map((x) => JSON.stringify(x.fragment) + " (" + x.reason + ")").join(", ") : r.added.length ? "" : "Nothing to add.";
+    dispatch({ type: "set-tags", tags: r.tags, message });
+    if (r.rejected.length === 0) byId("tag-input").value = "";
+  }
+
+  async function copyJson() {
+    const text = exportableJson(state);
+    if (!text) return;
+    let method = null;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); method = "clipboard API"; }
+    } catch (e) { method = null; }
+    if (!method) {
+      try { const area = byId("json"); area.focus(); area.select(); if (document.execCommand && document.execCommand("copy")) method = "selection copy"; } catch (e) { method = null; }
+    }
+    if (!method) { byId("json").focus(); byId("json").select(); }
+    dispatch({ type: "copy-result", method });
+  }
+
+  function confirmReview() {
+    const st = state.server;
+    if (!exportableJson(state) || !st || !st.plan) return;
+    dispatch({ type: "confirm-sent" });
+    app
+      .callServerTool({ name: "localization_confirm_review", arguments: { reviewSessionId: st.reviewSessionId, planId: st.plan.planId, expectedFingerprint: st.plan.fingerprint } })
+      .then((res) => dispatch({ type: "confirm-result", isError: !!(res && res.isError), structured: res && res.structuredContent, error: null }))
+      .catch((error) => dispatch({ type: "confirm-result", isError: true, structured: null, error: error && error.message ? error.message : String(error) }));
+  }
+
+  byId("select-all").addEventListener("change", () => dispatch({ type: "set-brands", ids: toggleAll(state.brands, state.server ? state.server.brands.map((b) => b.id) : []) }));
+  byId("tag-input").addEventListener("input", (ev) => dispatch({ type: "tag-draft", text: ev.target.value }));
+  byId("tag-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addTags(); } });
+  byId("tag-add").addEventListener("click", addTags);
+  byId("endpoint").addEventListener("input", (ev) => dispatch({ type: "endpoint-input", text: ev.target.value }));
+  byId("endpoint-reset").addEventListener("click", () => dispatch({ type: "endpoint-reset" }));
+  for (const radio of document.querySelectorAll("input[name=mode]")) radio.addEventListener("change", (ev) => dispatch({ type: "mode", mode: ev.target.value }));
+  byId("apply").addEventListener("click", () => { renderedServer = null; dispatch({ type: "apply-edits" }); });
+  byId("discard").addEventListener("click", () => { renderedServer = null; dispatch({ type: "discard-edits" }); });
+  byId("copy").addEventListener("click", () => { copyJson(); });
+  byId("confirm").addEventListener("click", confirmReview);
+
+  function applyTheme(context) {
+    const theme = context && context.theme;
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  }
+
+  const app = new AppClass({ name: "localization-mcp-review", version: "0.1.0" }, {});
+  app.ontoolresult = (params) => dispatch({ type: "native-result", params });
+  app.onhostcontextchanged = (params) => applyTheme(params);
+  render();
+  app
+    .connect()
+    .then(() => {
+      dispatch({ type: "connected" });
+      applyTheme(app.getHostContext());
+      setTimeout(() => dispatch({ type: "native-timeout" }), NATIVE_RESULT_WAIT_MS);
+    })
+    .catch((error) => dispatch({ type: "connect-failed", error: error && error.message ? error.message : String(error) }));
+})();
+`;

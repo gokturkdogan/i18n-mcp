@@ -72,11 +72,13 @@
 - Exit: validation and uniqueness matrix passes; a manual Cursor run shows the agent completing a translation task end-to-end on a fixture repo (read-only).
 
 ### PHASE 06 — Brand Registry & Localization API Integration
+- **Status (2026-12-08, PHASE 07 brief):** **technically approved by the owner**; ADR-066 and ADR-067 accepted (live transport stays disabled), ADR-068 accepted within its limitations, OD-041 foundation accepted.
 - **Status (2026-12-08):** implementation checkpoint reached — payload plans from validated drafts, exact JSON export, destination policy (OD-041 foundation), API client foundation with injected transport, conservative response classification, remote verification interface, execution gate (always BLOCKED); 3 read-only tools (28 total). No live execution; API blockers unchanged. Owner review pending.
 - Must reuse the PHASE 03.1 registry, payload builder, endpoint model and plan identity (no second implementation); adds the API client, endpoint authorization (OD-041), remote uniqueness / create-only verification and execution plan integration.
 - Exit: all 31 brand subsets tested; mock API outcomes tested; allowlist/redirect/HTTP/redaction tests pass; live client refuses construction while prerequisites are unmet. **No live request is made in this phase unless the owner separately approves a controlled test plan after BLK-001…006 are resolved.**
 
 ### PHASE 07 — Interactive Review & Human Approval
+- **Status (2026-12-08):** implementation checkpoint reached — real MCP Apps review from server-owned drafts (open / update / confirm; 31 tools), validated edits, narrowing, brands, tags, exact JSON export, endpoint levels, review-only host confirmation (ADR-069…071); verified with official SDK clients and the AppBridge harness only. Cursor GUI verification (BLK-007, OD-031) and owner review pending. Execution and replacement stay disabled.
 - Exit: approval tests pass (AC-010…AC-013); MCP Apps view and text fallback verified manually in Cursor; if no trusted channel works in the team's Cursor version, mutation stays disabled and this is reported (REQ-APR-006).
 
 ### PHASE 08 — Scoped Code Replacement

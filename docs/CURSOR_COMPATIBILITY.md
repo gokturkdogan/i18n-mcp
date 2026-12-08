@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 (PHASE 01.1) |
+| Last updated | 2026-12-08 (PHASE 07 review matrix §7; Cursor GUI not tested) |
 | Cursor version | 3.31.11 (macOS 27.2.1, arm64) — owner's machine; unchanged between PHASE 01 and PHASE 01.1 |
 | Owner GUI observations | PHASE 01 build: §4 (EVIDENCE-001…006). PHASE 01.1 build: owner-confirmed (§6). Negative confirmation paths and App-originated production confirmation: not verified. PHASE 02 build: pending (`MANUAL_SMOKE_TEST.md`) |
 
@@ -119,3 +119,22 @@ Owner retest of the PHASE 01.1 build showed PHASE 01 behavior (version 0.1.0 / `
 | — | — | — | PHASE 04.1 (0.4.1) | `MANUAL_SMOKE_TEST.md` PHASE 04.1 steps 1–9; owner-executable read-only Atlas verification (BLK-008d) | **Pending** (expected results verified with the SDK client on the compiled server, build `a8690264a883`, not in the Cursor GUI) | — |
 | — | — | — | PHASE 05 (0.5.0) | `MANUAL_SMOKE_TEST.md` PHASE 05 steps 1–12 | **Pending** (expected results verified with the SDK client on the compiled server, build `d11e73838478`, not in the Cursor GUI) | — |
 | — | — | — | PHASE 06 (0.6.0) | `MANUAL_SMOKE_TEST.md` PHASE 06 steps 1–7 | **Pending** (expected results verified with the SDK client on the compiled server, build `cb9188f32ce6`, not in the Cursor GUI) | — |
+| — | — | — | PHASE 07 (0.7.0) | `MANUAL_SMOKE_TEST.md` PHASE 07 steps 1–14 (real review, host confirmation) | **Pending** (expected results verified with the SDK client on the compiled server, build `ace51da26c70`, and with the official AppBridge/App harness — not in the Cursor GUI) | — |
+
+## 7. PHASE 07 review compatibility matrix (synthetic evidence only)
+
+Automated evidence proves our server and view logic with official SDK clients; it does **not** prove what Cursor displays. Every Cursor column is `NOT TESTED` until the owner runs `MANUAL_SMOKE_TEST.md` PHASE 07 with a restarted Cursor showing build `ace51da26c70`.
+
+| Path | Server/view handling | Automated evidence | Cursor 3.31.11 |
+|---|---|---|---|
+| Native structured initial result | View adopts `structuredContent` (validated, session-bound) | AppBridge/App test AC-071; view unit tests | NOT TESTED (PHASE 01.1 probe: PASS for the probe view) |
+| Text-only initial result | Exactly one `[localization-mcp review-session <uuid>]` marker → app-originated `localization_update_review {requestRevision: 1}` fetch; missing/multiple/foreign markers fail closed | View unit tests | NOT TESTED |
+| App-originated update calls | Strict schema, increasing request revisions, stale/foreign results discarded | AC-071, AC-065, view unit tests | NOT TESTED (PHASE 01.1: App→server call PASS for the probe) |
+| App-originated confirmation (host elicitation from an app call) | Same tool; dialog requested inside that call | AC-071 (test host answers) | NOT TESTED — S-8 suggests dialog placement may be unreliable (OD-031) |
+| Agent-visible fallback | Agent calls `localization_confirm_review` with the IDs shown in the view; the host dialog answers | AC-067…070 (agent-style calls) | NOT TESTED (PHASE 01: agent-initiated elicitation accept PASS, EVIDENCE-006) |
+| Elicitation unavailable | `unsupported`, no request sent | AC-068, raw-protocol compiled-server test | NOT TESTED |
+| Decline / cancel / unticked | `declined` / `cancelled` / `accepted_unconfirmed`; nothing confirmed, no retry | AC-068 | NOT TESTED (S-8: Cursor maps failed provider responses to `decline`) |
+| Timeout / disconnect | `timed_out` / `aborted` | AC-068 (timeout); unit mapping for closed connection and abort signal | NOT TESTED |
+| Late answer (review changed while open) | `stale`; answer discarded | AC-069 | NOT TESTED |
+
+BLK-007 stays open: a successful synthetic elicitation does not establish trusted confirmation behavior in Cursor.

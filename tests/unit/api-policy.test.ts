@@ -23,7 +23,7 @@ describe("REQ-API-014 destination levels: entered → syntax → allowlisted →
     const e = evaluateDestination(DEFAULT_LOCALIZATION_ENDPOINT, loadDestinationPolicy(dir()));
     expect(e).toMatchObject({ isDefault: true, allowlisted: true, allowlistSource: "COMPILED_IN_OWNER_DEFAULT", transport: "PLAIN_HTTP", transportAcceptable: false, approvedForLiveExecution: false, networkActivity: "none" });
     expect(e.blockers.join(" ")).toMatch(/BLK-005/);
-    expect(e.blockers.join(" ")).toMatch(/PHASE 07/);
+    expect(e.blockers.join(" ")).toMatch(/review confirmation never authorizes execution \(BLK-007\)/);
   });
 
   it("valid custom syntax is not authorization; unsupported protocols and embedded credentials are invalid", () => {

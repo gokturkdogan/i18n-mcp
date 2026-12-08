@@ -146,7 +146,7 @@ function requireNotInvalidated(ctx: ToolContext, d: DraftRevision): void {
 type Evidence = { extraction: ExtractionSnapshot; profile: RepositoryProfile; internals: ProfileInternals };
 
 /** FULL revalidation of the draft's evidence (scope, profile, extraction inputs). Caller holds a slot. */
-async function revalidateEvidence(ctx: ToolContext, config: Config, extractionId: string): Promise<{ ok: true; evidence: Evidence } | { ok: false; reasons: DraftReason2[] }> {
+export async function revalidateEvidence(ctx: ToolContext, config: Config, extractionId: string): Promise<{ ok: true; evidence: Evidence } | { ok: false; reasons: DraftReason2[] }> {
   const ex = ctx.extractionStore.lookup(extractionId);
   if (!ex.ok) return { ok: false, reasons: [{ code: "EXTRACTION_UNAVAILABLE", detail: `extraction ${ex.reason}` }] };
   const v = await validateExtractionFully(ctx, config, ex.extraction);
@@ -157,7 +157,7 @@ async function revalidateEvidence(ctx: ToolContext, config: Config, extractionId
 }
 
 /** Cheap post-operation check: extraction inputs re-hashed and profile cheap freshness (detects concurrent changes). */
-async function postCheck(ctx: ToolContext, config: Config, ev: Evidence): Promise<DraftReason2[]> {
+export async function postCheck(ctx: ToolContext, config: Config, ev: Evidence): Promise<DraftReason2[]> {
   const reasons: DraftReason2[] = [];
   const changed = await changedInputs(ev.extraction.repository.root, ev.extraction.inputs, config.scope.maxFileBytes);
   if (changed.length) reasons.push({ code: "SOURCE_CHANGED", detail: `${changed.length} source file(s) changed during the operation`, paths: changed.slice(0, 20) });

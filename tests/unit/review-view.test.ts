@@ -1,0 +1,202 @@
+import { execFileSync } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it } from "vitest";
+import { addTagsFromInput, removeTag } from "../../src/payload/tags.js";
+import { PAYLOAD_DEMO_HELPERS } from "../../src/ui/payload-demo-logic.js";
+import { selectAllState, toggleAll, toggleBrand } from "../../src/ui/probe-logic.js";
+import { buildReviewHtml } from "../../src/ui/review-html.js";
+import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, reduceReview, REVIEW_FUNCTIONS, type ReviewViewState } from "../../src/ui/review-logic.js";
+import { REVIEW_VIEW_SCRIPT } from "../../src/ui/review-view.js";
+import { makeTempDir } from "../helpers/temp-repo.js";
+
+const SID = "11111111-2222-4333-8444-555555555555";
+const BRANDS = [
+  { id: "beymen", displayName: "Beymen", tenantId: 1, storeId: 1 },
+  { id: "beymen-club", displayName: "Beymen Club", tenantId: 1, storeId: 2 },
+  { id: "beymen-beauty", displayName: "Beymen Beauty", tenantId: 1, storeId: 6 },
+  { id: "network", displayName: "Network", tenantId: 2, storeId: 3 },
+  { id: "divarese", displayName: "Divarese", tenantId: 2, storeId: 1 },
+];
+function serverState(over: Record<string, unknown> = {}) {
+  return {
+    kind: "localization-mcp/review",
+    reviewSessionId: SID,
+    serverRevision: 1,
+    appliedRequestRevision: 0,
+    build: { version: "0.7.0", phase: "PHASE 07", buildId: "x" },
+    repository: { name: "lumen-nuxt-shop", branch: "main" },
+    scope: { eligibleFiles: 2 },
+    extraction: { boundaryOccurrences: 3, selectedOccurrences: 3, coverage: "COMPLETE", partial: false },
+    warnings: [],
+    draft: { draftId: "d", revision: 2, status: "LOCALLY_VALIDATED", counts: {} },
+    entries: ["a", "b", "c"].map((id) => ({ candidateId: `c-${id}`, path: "app/X.vue", line: 1, column: 1, component: "X", purpose: "text (p)", element: "p", attribute: null, tr: `<img src=x onerror=alert(1)> ${id}`, key: `x.y.${id}`, en: "E", status: "LOCALLY_VALIDATED", reasons: [], review: [], trReview: [] })),
+    entriesTruncated: false,
+    excluded: [],
+    brands: BRANDS,
+    selection: { brandIds: [], tags: ["atlas"], workflowMode: "MANUAL_EXPORT", endpoint: "http://default.example.invalid/bulkupsert" },
+    defaults: { tags: ["atlas"], endpoint: "http://default.example.invalid/bulkupsert", method: "POST" },
+    plan: null,
+    planIssues: ["Select at least one brand."],
+    confirmation: null,
+    confirmationHistory: [],
+    separation: { reviewConfirmation: "NOT_CONFIRMED" },
+    directSubmission: { enabled: false, reasons: ["blocked"] },
+    sourceReplacement: { enabled: false, reason: "PHASE 08" },
+    ...over,
+  };
+}
+const plan = (brandIds: string[]) => ({ planId: "p1", fingerprint: "f".repeat(64), sha256: "s", json: '[{"key":"x"}]', counts: { logicalKeys: 3, brands: brandIds.length, records: 3 * brandIds.length, languageValues: 6 * brandIds.length }, brandIds, tags: ["atlas"], workflowMode: "MANUAL_EXPORT", destination: null, gate: { blockers: [] }, exportWarnings: [], reviewRequirements: [], reviewCode: "ABCD-1234" });
+const ready = (): ReviewViewState => reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState() } });
+function roundTrip(s: ReviewViewState, over: (args: Record<string, unknown>) => Record<string, unknown>): ReviewViewState {
+  const args = nextReviewArguments(s) as Record<string, unknown>;
+  const sent = reduceReview(s, { type: "request-sent", revision: args.requestRevision as number });
+  return reduceReview(sent, { type: "server-result", revision: args.requestRevision as number, isError: false, structured: serverState({ appliedRequestRevision: args.requestRevision, serverRevision: (args.requestRevision as number) + 1, ...over(args) }) });
+}
+
+describe("REQ-UI-010 review view state (server-owned, stale-safe)", () => {
+  it("adopts the native structured state; no brand selected; default tag and endpoint; nothing exportable yet", () => {
+    const s = ready();
+    expect(s).toMatchObject({ sessionId: SID, stateSource: "native", brands: [], tags: ["atlas"], mode: "MANUAL_EXPORT" });
+    expect(exportableJson(s)).toBeNull();
+  });
+
+  it("text-only initial result: correlation marker → fallback fetch; foreign or missing markers fail closed", () => {
+    const text = `Review opened\n[localization-mcp review-session ${SID}]`;
+    let s = reduceReview(initialReviewState(), { type: "native-result", params: { content: [{ type: "text", text }] } });
+    expect(s.checks.fallback).toBe("pending");
+    s = reduceReview(s, { type: "fallback-result", requestedSessionId: SID, isError: false, structured: serverState() });
+    expect(s.stateSource).toBe("fallback");
+    expect(extractReviewSessionId("no marker")).toBeNull();
+    expect(extractReviewSessionId(`[localization-mcp review-session ${SID}] [localization-mcp review-session 22222222-2222-4333-8444-555555555555]`)).toBeNull();
+    const foreign = reduceReview(reduceReview(initialReviewState(), { type: "native-result", params: { content: [{ type: "text", text }] } }), { type: "fallback-result", requestedSessionId: SID, isError: false, structured: serverState({ reviewSessionId: "33333333-2222-4333-8444-555555555555" }) });
+    expect(foreign.server).toBeNull();
+  });
+
+  it("five brands, Select All and partial selection; export only for the settled server payload", () => {
+    let s = ready();
+    s = reduceReview(s, { type: "set-brands", ids: toggleAll(s.brands, BRANDS.map((b) => b.id)) });
+    expect(s.brands).toHaveLength(5);
+    expect(selectAllState(s.brands.length, 5)).toBe("all");
+    s = reduceReview(s, { type: "set-brands", ids: toggleBrand(s.brands, "beymen-club", BRANDS.map((b) => b.id)) });
+    expect(selectAllState(s.brands.length, 5)).toBe("partial");
+    s = reduceReview(s, { type: "set-brands", ids: ["network", "beymen"] });
+    expect(s.brands).toEqual(["beymen", "network"]); // registry order
+    expect(nextReviewArguments(s)).toMatchObject({ reviewSessionId: SID, requestRevision: 1, brandIds: ["beymen", "network"], tags: ["atlas"], workflowMode: "MANUAL_EXPORT" });
+    expect(exportableJson(s)).toBeNull(); // pending
+    s = roundTrip(s, () => ({ selection: { brandIds: ["beymen", "network"], tags: ["atlas"], workflowMode: "MANUAL_EXPORT", endpoint: "http://default.example.invalid/bulkupsert" }, plan: plan(["beymen", "network"]), planIssues: [] }));
+    expect(exportableJson(s)).toBe('[{"key":"x"}]');
+    // A new local change immediately withdraws the export until the server answers.
+    const t = reduceReview(s, { type: "set-brands", ids: ["beymen"] });
+    expect(exportableJson(t)).toBeNull();
+  });
+
+  it("tags: comma/space input, chips removal, validation feedback; endpoint edit and reset", () => {
+    let s = ready();
+    const added = addTagsFromInput(s.tags, "cop_locales, extra tag");
+    s = reduceReview(s, { type: "set-tags", tags: added.tags, message: "" });
+    expect(s.tags).toEqual(["atlas", "cop_locales", "extra", "tag"]);
+    s = reduceReview(s, { type: "set-tags", tags: removeTag(removeTag(s.tags, "extra"), "tag"), message: "" });
+    expect(s.tags).toEqual(["atlas", "cop_locales"]);
+    expect(addTagsFromInput(s.tags, "bad\u200btag").rejected).toEqual([{ fragment: "bad\u200btag", reason: "CONTROL_OR_INVISIBLE_CHARACTER" }]);
+    s = reduceReview(s, { type: "endpoint-input", text: "https://l10n.example.invalid/x" });
+    expect(nextReviewArguments(s)).toMatchObject({ endpoint: "https://l10n.example.invalid/x" });
+    s = reduceReview(s, { type: "endpoint-reset" });
+    expect(s.endpoint).toBe("http://default.example.invalid/bulkupsert");
+  });
+
+  it("delayed, foreign and out-of-order results never overwrite newer state", () => {
+    let s = reduceReview(ready(), { type: "set-brands", ids: ["beymen"] });
+    s = reduceReview(s, { type: "request-sent", revision: 1 });
+    const late = reduceReview(s, { type: "server-result", revision: 7, isError: false, structured: serverState({ appliedRequestRevision: 7 }) });
+    expect(late.rejectedResults).toBe(1);
+    const wrongApplied = reduceReview(s, { type: "server-result", revision: 1, isError: false, structured: serverState({ appliedRequestRevision: 2 }) });
+    expect(wrongApplied.rejectedResults).toBe(1);
+    const foreign = reduceReview(s, { type: "server-result", revision: 1, isError: false, structured: serverState({ appliedRequestRevision: 1, reviewSessionId: "33333333-2222-4333-8444-555555555555" }) });
+    expect(foreign.rejectedResults).toBe(1);
+    const older = reduceReview(reduceReview(s, { type: "server-result", revision: 1, isError: false, structured: serverState({ appliedRequestRevision: 1, serverRevision: 5 }) }), { type: "set-brands", ids: ["beymen", "network"] });
+    const sent2 = reduceReview(older, { type: "request-sent", revision: 2 });
+    expect(reduceReview(sent2, { type: "server-result", revision: 2, isError: false, structured: serverState({ appliedRequestRevision: 2, serverRevision: 3 }) }).rejectedResults).toBe(1);
+    // While a request is in flight no second one is sent.
+    expect(nextReviewArguments(sent2)).toBeNull();
+  });
+
+  it("edits stay local until Apply; Apply sends only key/en with the expected draft revision; Turkish is never sent", () => {
+    let s = ready();
+    s = reduceReview(s, { type: "edit", candidateId: "c-a", field: "key", value: "x.y.new" });
+    s = reduceReview(s, { type: "edit", candidateId: "c-a", field: "en", value: "New" });
+    expect(nextReviewArguments(s)).toBeNull();
+    s = reduceReview(s, { type: "apply-edits" });
+    const args = nextReviewArguments(s) as Record<string, unknown>;
+    expect(args).toMatchObject({ expectedDraftRevision: 2, edits: [{ candidateId: "c-a", key: "x.y.new", en: "New" }] });
+    expect(JSON.stringify(args)).not.toMatch(/"tr"|onerror/);
+    expect(reduceReview(s, { type: "edit", candidateId: "c-unknown", field: "key", value: "z" }).edits).toEqual(s.edits);
+  });
+
+  it("narrowing stays inside the boundary, never empties the selection, and restores only excluded boundary occurrences", () => {
+    let s = reduceReview(ready(), { type: "toggle-candidate", candidateId: "c-b" });
+    expect(displayedSelection(s)).toEqual(["c-a", "c-c"]);
+    expect(nextReviewArguments(s)).toMatchObject({ keepCandidateIds: ["c-a", "c-c"] });
+    expect(reduceReview(s, { type: "toggle-candidate", candidateId: "c-invented" })).toBe(s);
+    s = roundTrip(s, () => ({ entries: serverState().entries.filter((e) => e.candidateId !== "c-b"), excluded: [{ candidateId: "c-b", path: "app/X.vue", line: 1, tr: "b" }] }));
+    s = reduceReview(s, { type: "toggle-candidate", candidateId: "c-b" });
+    expect(displayedSelection(s)).toEqual(["c-a", "c-c", "c-b"]);
+    let one = ready();
+    one = reduceReview(reduceReview(one, { type: "toggle-candidate", candidateId: "c-a" }), { type: "toggle-candidate", candidateId: "c-b" });
+    expect(reduceReview(one, { type: "toggle-candidate", candidateId: "c-c" }).message).toMatch(/At least one/);
+  });
+
+  it("honest clipboard status; a server rejection keeps the previous state and refreshes; confirmation results refresh", () => {
+    const s = ready();
+    expect(reduceReview(s, { type: "copy-result", method: null }).copy).toMatch(/not copied/);
+    expect(reduceReview(s, { type: "copy-result", method: "clipboard API" }).copy).toBe("copied (clipboard API)");
+    const sent = reduceReview(reduceReview(s, { type: "set-brands", ids: ["beymen"] }), { type: "request-sent", revision: 1 });
+    const rejected = reduceReview(sent, { type: "server-result", revision: 1, isError: true, structured: { message: "stale" } });
+    expect(rejected).toMatchObject({ refresh: true, server: s.server });
+    const confirmed = reduceReview(s, { type: "confirm-result", isError: false, structured: { outcome: "declined", detail: "The developer declined." }, error: null });
+    expect(confirmed).toMatchObject({ confirm: { status: "declined" }, refresh: true });
+  });
+});
+
+describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", () => {
+  const html = buildReviewHtml();
+
+  it("contains every section and control, embeds no repository data, loads nothing external, renders data as text only", () => {
+    expect(html).toContain("REVIEW ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS.");
+    for (const id of ["repo", "scope-counts", "entries", "apply", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "confirm", "review-code", "replace", "separation"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<button type="button" id="direct" disabled>/);
+    expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    expect(html).not.toMatch(/beymen\.com|Keşfet/);
+    expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<iframe/i);
+    expect(html.match(/<script/gi)).toHaveLength(1);
+    const own = [REVIEW_VIEW_SCRIPT, ...[...PAYLOAD_DEMO_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString())].join("\n");
+    expect(own).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|import\(|window\.open|location\.(href|assign)/);
+    // Repository-derived values are only ever assigned as text, never as markup.
+    expect(own).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
+  });
+
+  it("is a syntactically valid ES module (node --check)", () => {
+    const dir = makeTempDir("lmcp-review-html-");
+    try {
+      const file = join(dir, "review.mjs");
+      writeFileSync(file, /<script type="module">([\s\S]*)<\/script>/.exec(html)?.[1] ?? "");
+      expect(() => execFileSync(process.execPath, ["--check", file], { stdio: "pipe" })).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the inlined functions are self-contained and run in an isolated context exactly as in the page", () => {
+    const code = [...PAYLOAD_DEMO_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString()).join("\n");
+    const out = runInNewContext(
+      `${code}
+      let s = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: input } });
+      s = reduceReview(s, { type: "set-tags", tags: addTagsFromInput(s.tags, "cop_locales").tags, message: "" });
+      s = reduceReview(s, { type: "set-brands", ids: toggleAll(s.brands, s.server.brands.map((b) => b.id)) });
+      ({ next: nextReviewArguments(s), sas: selectAllState(s.brands.length, 5), tr: s.server.entries[0].tr });`,
+      { input: serverState() },
+    ) as { next: Record<string, unknown>; sas: string; tr: string };
+    expect(JSON.parse(JSON.stringify(out))).toEqual({ next: expect.objectContaining({ requestRevision: 1, tags: ["atlas", "cop_locales"], brandIds: BRANDS.map((b) => b.id) }) as unknown, sas: "all", tr: "<img src=x onerror=alert(1)> a" });
+  });
+});

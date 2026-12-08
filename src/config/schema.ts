@@ -105,6 +105,15 @@ export const ConfigSchema = z.strictObject({
       ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
     })
     .prefault({}),
+  /** Interactive review sessions and review confirmations (PHASE 07). In memory only. */
+  review: z
+    .strictObject({
+      maxSessions: z.int().min(1).max(32).default(8),
+      ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(60 * 60 * 1000),
+      confirmationTtlMs: z.int().min(60_000).max(4 * 60 * 60 * 1000).default(15 * 60 * 1000),
+      maxEntries: z.int().min(10).max(1_000).default(200),
+    })
+    .prefault({}),
   api: z
     .strictObject({
       /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */

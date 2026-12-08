@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-08 (PHASE 06 payload plan tools) |
+| Last updated | 2026-12-08 (PHASE 07 review tools) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -104,7 +104,21 @@ Model-visible, read-only/non-destructive, strict inputs, validated `structuredCo
 
 New error codes: `PLAN_NOT_FOUND`, `PLAN_NOT_READY`. Config `payloadPlans.*` (`maxPlans` 8, `ttlMs` 30 min). Tool count: **28**.
 
-The sections below describe the **future** localization tool surface (PHASE 07+), unchanged in direction; PHASE 05/06 implemented the translation-task and payload parts as the tools above.
+## 0g. Interactive review tools (PHASE 07) — read-only for the repository and the API
+
+Strict inputs, validated `structuredContent`, concise text; all bound to `ui://localization-mcp/review`. No tool sends a request, writes a file or runs a Git mutation. Semantics: `UI_SPECIFICATION.md` §2a, `ARCHITECTURE.md` §6.5a.
+
+| Tool | Visibility | Input | Output | Failures |
+|---|---|---|---|---|
+| `localization_open_review` | model, app | `{ draftId, draftRevision }` (current revision; full draft revalidation first) | review state (below); text ends with `[localization-mcp review-session <uuid>]` | `DRAFT_NOT_FOUND`, `DRAFT_STALE` (permanent), `STALE_REVISION`, `SCOPE_BUSY` |
+| `localization_update_review` | app (not a security boundary) | `{ reviewSessionId, requestRevision (strictly increasing), expectedDraftRevision?, edits?: [{candidateId, key, en}], keepCandidateIds? (⊆ original boundary, non-empty), brandIds? (registry ids), tags?, workflowMode?, endpoint? }` — no Turkish, paths, payloads or approval fields | review state | `REVIEW_SESSION_NOT_FOUND` (unknown/expired/malformed), `STALE_REVISION`, `DRAFT_PROPOSAL_REJECTED` (unknown/duplicate edit ids), `EXTRACTION_EXPANSION_REJECTED`, `INVALID_INPUT` (empty tags), `REVIEW_STALE` (evidence no longer valid; draft invalidated permanently), `SCOPE_BUSY` |
+| `localization_confirm_review` | model, app | `{ reviewSessionId, planId, expectedFingerprint }` — the answer is never an input | `{ outcome, confirmed, detail, reviewCode, confirmation, executionAuthorization: "NOT_GRANTED", apiRequestSent: false, repositoryModified: false, note }`; outcomes `accepted`, `accepted_unconfirmed`, `declined`, `cancelled`, `timed_out`, `aborted`, `unsupported`, `invalid`, `unknown`, `stale`, `already_confirmed`, `in_progress`, `no_current_plan` | `REVIEW_SESSION_NOT_FOUND` |
+
+Review state (`kind: "localization-mcp/review"`): `reviewSessionId`, `serverRevision`, `appliedRequestRevision`, `expiresAt`, `build`, `repository {name (basename), branch}`, `scope {eligibleFiles}`, `extraction {boundaryOccurrences, selectedOccurrences, coverage, partial}`, `warnings`, `draft`, `entries` (≤ `review.maxEntries`; candidate id, path, line, column, component, purpose, element, attribute, tr, key, en, status, reasons, review notes), `entriesTruncated`, `excluded`, `brands`, `selection`, `defaults {tags, endpoint, method POST}`, `tagLimits`, `plan` (planId, fingerprint, sha256, exact `json`, counts, brands, tags, mode, destination levels, gate BLOCKED, export warnings, review requirements, remote NOT_CHECKED, lastModifiedId, reviewCode) or null with `planIssues`, `confirmation`, `confirmationHistory`, `separation` (seven dimensions), `directSubmission {enabled: false, reasons}`, `sourceReplacement {enabled: false}`, `apiRequestSent: false`, `repositoryModified: false`.
+
+Plans built by the review are ordinary PHASE 06 plans (single builder, same fingerprint); a later `localization_prepare_payload_plan` for the same draft supersedes the review's plan and the review rebuilds its own on the next update. New error codes: `REVIEW_SESSION_NOT_FOUND`, `REVIEW_STALE`. Config `review.*` (`maxSessions` 8, `ttlMs` 60 min, `confirmationTtlMs` 15 min, `maxEntries` 200); the dialog timeout reuses `diagnostics.elicitationTimeoutMs`. Tool count: **31**.
+
+The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 
 ## 1. Design principles
 

@@ -139,7 +139,7 @@ function reviewRequirements(d: DraftRevision): string[] {
     for (const x of e.review) r.add(`${e.key ?? e.candidateId}: ${x}`);
     for (const x of (d.candidates[i] as DraftRevision["candidates"][number]).trReview) r.add(`${e.key ?? e.candidateId}: ${x}`);
   });
-  if (d.restrictions.partialExtraction) r.add("PARTIAL_EXTRACTION_ACKNOWLEDGEMENT_REQUIRED (future trusted review, PHASE 07)");
+  if (d.restrictions.partialExtraction) r.add("PARTIAL_EXTRACTION_ACKNOWLEDGEMENT_REQUIRED (in the host review confirmation dialog; it never makes PARTIAL complete)");
   return [...r].sort();
 }
 
@@ -178,6 +178,75 @@ function summaryLines(p: PayloadPlan, validity: string): string[] {
 /** Builds the exact payload of a draft through the single builder (deterministic). */
 function build(d: DraftRevision, brandIds: readonly string[], tags: readonly string[]): BuiltPayload | { ok: false; issues: Array<{ code: string; detail: string }> } {
   return buildBulkUpsertPayload({ entries: logicalEntries(d), brandIds, tags });
+}
+
+/**
+ * Builds and stores an immutable payload plan for a draft that the CALLER has fully revalidated (LOCALLY_VALIDATED,
+ * current revision). Shared by the plan tool and the review session (PHASE 07). Synchronous; reads only the owner
+ * destinations file for DIRECT mode.
+ */
+export function createPlanForDraft(ctx: ToolContext, start: DraftRevision, brandIds: readonly string[], tags: readonly string[], workflowMode: WorkflowMode, endpoint: string | undefined): { ok: true; plan: PayloadPlan } | { ok: false; issues: Array<{ code: string; detail: string }> } {
+  const built = build(start, brandIds, tags);
+  if (!built.ok) return { ok: false, issues: built.issues };
+  const mode: WorkflowMode = workflowMode;
+  const destination = mode === "DIRECT_API_SUBMISSION" ? evaluateDestination(endpoint ?? DEFAULT_LOCALIZATION_ENDPOINT, loadDestinationPolicy(configDir(ctx))) : null;
+  const targets = built.brands.map((b) => ({ tenantId: b.tenantId, storeId: b.storeId }));
+  const remote = notChecked(built.payload.map((r) => r.key).filter((k, i, a) => a.indexOf(k) === i), targets);
+  const warnings = [
+    "remote verification NOT_CHECKED: existing remote records with these keys cannot be excluded",
+    `lastModifiedId ${PROVISIONAL_LAST_MODIFIED_ID} is provisional (BLK-006); tag semantics are unconfirmed (OD-040)`,
+    "translations and key semantics still require human review (PHASE 07)",
+    ...(start.restrictions.partialExtraction ? ["the extraction was PARTIAL: this payload is not a complete localization of the change set"] : []),
+  ];
+  const evidence: PayloadPlanEvidence = {
+    repository: { ...start.repository },
+    draft: { draftId: start.draftId, revision: start.revision, fingerprint: start.fingerprint, status: start.status },
+    extraction: { extractionId: start.extraction.extractionId, fingerprint: start.extraction.fingerprint, coverage: start.extraction.coverage, consumptionMode: start.extraction.consumptionMode },
+    scope: { ...start.scope },
+    profile: { profileId: start.profile.profileId, fingerprint: start.profile.fingerprint },
+    workflowMode: mode,
+    brands: built.brands,
+    tags: built.tags,
+    entries: logicalEntries(start),
+    candidateIds: start.candidates.map((c) => c.candidateId),
+    json: built.json,
+    sha256: built.sha256,
+    payload: built.payload,
+    counts: built.counts,
+    destination,
+    endpointIgnored: mode === "MANUAL_EXPORT" && endpoint !== undefined ? endpoint.slice(0, 200) : null,
+    localValidation: { status: "LOCALLY_VALIDATED", detail: "every key passed the repository-local checks and holds a same-session reservation; this is not remote uniqueness or approval" },
+    remoteVerification: remote,
+    reviewRequirements: reviewRequirements(start),
+    exportInfo: { available: true, warnings },
+    gate: gateFor(mode, destination, remote, { planCurrent: true, evidenceValid: true, bodyVerified: true }),
+  };
+  const fingerprint = computePlanFingerprint({ workflowMode: mode, scopeId: start.scope.scopeId, profileId: start.profile.profileId, entries: evidence.entries, brandIds: built.brands.map((b) => b.id), tags: built.tags, payloadSha256: built.sha256, endpoint: destination?.canonical ?? null, sourcePatchId: null });
+  return { ok: true, plan: ctx.planStore.create(evidence, fingerprint) };
+}
+
+/** FULL plan validation (sticky invalidation, draft revision, full draft revalidation, rebuilt body, destination). Caller holds a slot. Does not invalidate. */
+export async function validatePlanFully(ctx: ToolContext, config: Config, p: PayloadPlan): Promise<PlanReason[]> {
+  const inv = ctx.planStore.invalidation(p.planId);
+  if (inv) return [{ code: "PREVIOUSLY_INVALIDATED", detail: `invalidated at ${inv.at}` }, ...inv.reasons];
+  const d = ctx.draftStore.lookup(p.draft.draftId);
+  if (!d.ok) return [{ code: "DRAFT_UNAVAILABLE", detail: `translation draft ${d.reason}` }];
+  const out: PlanReason[] = [];
+  if (d.draft.revision !== p.draft.revision || d.draft.fingerprint !== p.draft.fingerprint) out.push({ code: "DRAFT_REVISION_CHANGED", detail: `draft is at revision ${d.draft.revision}; the plan was built from revision ${p.draft.revision}` });
+  const problems = await fullDraftValidation(ctx, config, d.draft);
+  if (problems.length) {
+    ctx.draftStore.invalidate(d.draft.draftId, problems);
+    out.push(...problems.map((x) => ({ code: `DRAFT_${x.code}`, detail: x.detail, ...(x.paths ? { paths: x.paths } : {}) })));
+  }
+  if (out.length === 0) {
+    const rebuilt = build(d.draft, p.brands.map((b) => b.id), p.tags);
+    if (!rebuilt.ok || rebuilt.sha256 !== p.sha256 || rebuilt.json !== p.json) out.push({ code: "BODY_MISMATCH", detail: "the rebuilt request body differs from the plan body" });
+  }
+  if (p.destination) {
+    const now = evaluateDestination(p.destination.entered, loadDestinationPolicy(configDir(ctx)));
+    if (now.allowlisted !== p.destination.allowlisted || now.policy.digest !== p.destination.policy.digest || now.canonical !== p.destination.canonical) out.push({ code: "DESTINATION_POLICY_CHANGED", detail: "the destination assessment differs from the plan (owner destinations file or endpoint changed)" });
+  }
+  return out;
 }
 
 export function registerPayloadPlanTools(ctx: ToolContext): void {
@@ -220,43 +289,9 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
           }
           const d = ctx.draftStore.lookup(args.draftId);
           if (!d.ok || d.draft !== start || ctx.draftStore.invalidation(start.draftId)) throw new LocalizationMcpError("STALE_REVISION", "The draft changed during validation; retry with the current revision.");
-          const built = build(start, args.brandIds, args.tags);
-          if (!built.ok) throw new LocalizationMcpError("INVALID_INPUT", `The payload cannot be built: ${built.issues.map((i) => `${i.code} (${i.detail})`).join("; ")}`, { details: { issues: built.issues } });
-          const mode: WorkflowMode = args.workflowMode;
-          const destination = mode === "DIRECT_API_SUBMISSION" ? evaluateDestination(args.endpoint ?? DEFAULT_LOCALIZATION_ENDPOINT, loadDestinationPolicy(configDir(ctx))) : null;
-          const targets = built.brands.map((b) => ({ tenantId: b.tenantId, storeId: b.storeId }));
-          const remote = notChecked(built.payload.map((r) => r.key).filter((k, i, a) => a.indexOf(k) === i), targets);
-          const warnings = [
-            "remote verification NOT_CHECKED: existing remote records with these keys cannot be excluded",
-            `lastModifiedId ${PROVISIONAL_LAST_MODIFIED_ID} is provisional (BLK-006); tag semantics are unconfirmed (OD-040)`,
-            "translations and key semantics still require human review (PHASE 07)",
-            ...(start.restrictions.partialExtraction ? ["the extraction was PARTIAL: this payload is not a complete localization of the change set"] : []),
-          ];
-          const evidence: PayloadPlanEvidence = {
-            repository: { ...start.repository },
-            draft: { draftId: start.draftId, revision: start.revision, fingerprint: start.fingerprint, status: start.status },
-            extraction: { extractionId: start.extraction.extractionId, fingerprint: start.extraction.fingerprint, coverage: start.extraction.coverage, consumptionMode: start.extraction.consumptionMode },
-            scope: { ...start.scope },
-            profile: { profileId: start.profile.profileId, fingerprint: start.profile.fingerprint },
-            workflowMode: mode,
-            brands: built.brands,
-            tags: built.tags,
-            entries: logicalEntries(start),
-            candidateIds: start.candidates.map((c) => c.candidateId),
-            json: built.json,
-            sha256: built.sha256,
-            payload: built.payload,
-            counts: built.counts,
-            destination,
-            endpointIgnored: mode === "MANUAL_EXPORT" && args.endpoint !== undefined ? args.endpoint.slice(0, 200) : null,
-            localValidation: { status: "LOCALLY_VALIDATED", detail: "every key passed the repository-local checks and holds a same-session reservation; this is not remote uniqueness or approval" },
-            remoteVerification: remote,
-            reviewRequirements: reviewRequirements(start),
-            exportInfo: { available: true, warnings },
-            gate: gateFor(mode, destination, remote, { planCurrent: true, evidenceValid: true, bodyVerified: true }),
-          };
-          const fingerprint = computePlanFingerprint({ workflowMode: mode, scopeId: start.scope.scopeId, profileId: start.profile.profileId, entries: evidence.entries, brandIds: built.brands.map((b) => b.id), tags: built.tags, payloadSha256: built.sha256, endpoint: destination?.canonical ?? null, sourcePatchId: null });
-          const plan = ctx.planStore.create(evidence, fingerprint);
+          const created = createPlanForDraft(ctx, start, args.brandIds, args.tags, args.workflowMode, args.endpoint);
+          if (!created.ok) throw new LocalizationMcpError("INVALID_INPUT", `The payload cannot be built: ${created.issues.map((i) => `${i.code} (${i.detail})`).join("; ")}`, { details: { issues: created.issues } });
+          const plan = created.plan;
           ctx.logger.info("payload plan created", { planId: plan.planId, records: plan.counts.records });
           const text = [`Payload plan CREATED: ${plan.planId}`, ...summaryLines(plan, "VALID"), `Export the exact JSON with ${GET_PLAN_TOOL} section "export".`, EXPORT_NOTE, NOTICE].join("\n");
           return textAndStructured(text, { plan: summarize(plan, false), json: plan.json, missingApiEvidence: missingApiEvidence(), exportNote: EXPORT_NOTE, repositoryContentNotice: NOTICE, authorization: "none" });
@@ -335,28 +370,7 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
         if (args.expectedFingerprint !== undefined && args.expectedFingerprint !== p.fingerprint) {
           return textAndStructured(`Payload plan ${p.planId}: FINGERPRINT_MISMATCH (current ${p.fingerprint}).`, { ...base, status: "FINGERPRINT_MISMATCH", reasons: [{ code: "FINGERPRINT_MISMATCH", detail: `expected ${args.expectedFingerprint}` }], exportAvailable: false, gate: null });
         }
-        const reasons = await withSlot(ctx, config, async (): Promise<PlanReason[]> => {
-          const inv = ctx.planStore.invalidation(p.planId);
-          if (inv) return [{ code: "PREVIOUSLY_INVALIDATED", detail: `invalidated at ${inv.at}` }, ...inv.reasons];
-          const d = ctx.draftStore.lookup(p.draft.draftId);
-          if (!d.ok) return [{ code: "DRAFT_UNAVAILABLE", detail: `translation draft ${d.reason}` }];
-          const out: PlanReason[] = [];
-          if (d.draft.revision !== p.draft.revision || d.draft.fingerprint !== p.draft.fingerprint) out.push({ code: "DRAFT_REVISION_CHANGED", detail: `draft is at revision ${d.draft.revision}; the plan was built from revision ${p.draft.revision}` });
-          const problems = await fullDraftValidation(ctx, config, d.draft);
-          if (problems.length) {
-            ctx.draftStore.invalidate(d.draft.draftId, problems);
-            out.push(...problems.map((x) => ({ code: `DRAFT_${x.code}`, detail: x.detail, ...(x.paths ? { paths: x.paths } : {}) })));
-          }
-          if (out.length === 0) {
-            const rebuilt = build(d.draft, p.brands.map((b) => b.id), p.tags);
-            if (!rebuilt.ok || rebuilt.sha256 !== p.sha256 || rebuilt.json !== p.json) out.push({ code: "BODY_MISMATCH", detail: "the rebuilt request body differs from the plan body" });
-          }
-          if (p.destination) {
-            const now = evaluateDestination(p.destination.entered, loadDestinationPolicy(configDir(ctx)));
-            if (now.allowlisted !== p.destination.allowlisted || now.policy.digest !== p.destination.policy.digest || now.canonical !== p.destination.canonical) out.push({ code: "DESTINATION_POLICY_CHANGED", detail: "the destination assessment differs from the plan (owner destinations file or endpoint changed)" });
-          }
-          return out;
-        });
+        const reasons = await withSlot(ctx, config, () => validatePlanFully(ctx, config, p));
         if (reasons.length) {
           ctx.planStore.invalidate(p.planId, reasons);
           const superseded = reasons.some((r) => r.code === "SUPERSEDED_BY_NEWER_PLAN");

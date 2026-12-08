@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-08 |
-| Current phase | **PHASE 06 — Localization Payload & Optional API Integration foundation: implementation checkpoint reached (automated gates and compiled-server verification on synthetic projects); owner review and Cursor smoke test pending; live API execution blocked; actual Atlas verification deferred by the owner** |
-| Next phase | PHASE 07 — blocked until explicit owner approval (not started) |
+| Current phase | **PHASE 07 — Interactive Localization Review & Trusted Human Approval: implementation checkpoint reached (automated gates, compiled-server verification with the official SDK client, official AppBridge/App harness); owner review and Cursor smoke test pending; review confirmation is review-only; live API execution and source replacement stay disabled; actual Atlas verification deferred by the owner** |
+| Next phase | PHASE 08 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -19,8 +19,8 @@
 | 04 Framework-Aware Static Text Extraction | **Accepted within documented limitations** (ADR-049…054); the synthetic PHASE 04 Cursor smoke test is still a separate owner step | Owner, PHASE 04.1 brief, 2026-12-07 |
 | 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | **Technically approved**; actual Atlas verification explicitly deferred by the owner (BLK-008d open) | Owner, PHASE 05 brief, 2026-12-08 |
 | 05 Translation & Unique Key Generation | **Technically approved**; ADR-061…065 accepted within reported limitations | Owner, PHASE 06 brief, 2026-12-08 |
-| 06 Brand Registry & Localization API Integration | Implementation checkpoint (payload plans, export, API foundation; live execution blocked); owner review pending | — |
-| 07 Interactive Review & Human Approval | Not started | — |
+| 06 Brand Registry & Localization API Integration | **Technically approved**; ADR-066/067 accepted (live transport disabled), ADR-068 accepted within its limitations, OD-041 foundation accepted | Owner, PHASE 07 brief, 2026-12-08 |
+| 07 Interactive Review & Human Approval | Implementation checkpoint (real review, review-only host confirmation; Cursor GUI not verified); owner review pending | — |
 | 08 Scoped Code Replacement | Not started | — |
 | 09 Verification, Recovery & Execution Integrity | Not started | — |
 | 10 Security & End-to-End Testing | Not started | — |
@@ -369,3 +369,27 @@ Compiled server (official MCP SDK client over stdio) on the synthetic drafting f
 ### 11.4 Pending (owner)
 Owner review of PHASE 06 and ADR-066…068, OD-041 foundation, OD-051; the API evidence checklist (API_CONTRACT §8); Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 06); actual Atlas verification (deferred, BLK-008d). PHASE 07 is not started and requires explicit approval.
 
+## 12. PHASE 07 record (Interactive Localization Review & Trusted Human Approval)
+
+### 12.1 Baseline and owner decisions
+Approved baseline (PHASE 07 brief §2): version 0.6.0 / PHASE 06, build `cb9188f32ce6`, 28 tools, 523/523 tests in 39 files; PHASE 00…06 technically approved. Recorded: ADR-066 accepted; ADR-067 accepted (live transport stays disabled); ADR-068 accepted within its documented limitations; OD-041 endpoint configuration foundation accepted; OD-051 open; OD-040 provisional; BLK-001…007 open; BLK-008d deferred. A local destination configuration file is not a trusted human authorization mechanism.
+
+### 12.2 Implemented
+- `src/review/` (session store, confirmation, execution-authorization foundation), `src/tools/review.ts` (`localization_open_review`, `localization_update_review` (app), `localization_confirm_review`; 31 tools), `src/ui/review-logic.ts`, `review-view.ts`, `review-html.ts` (real review page `ui://localization-mcp/review`). Config `review.*`; error codes `REVIEW_SESSION_NOT_FOUND`, `REVIEW_STALE`. `revalidateEvidence` and `postCheck` are now exported from `src/tools/drafts.ts` for reuse (bodies unchanged). `createPlanForDraft` / `validatePlanFully` extracted from the PHASE 06 tools without behavior change. Version 0.7.0 / PHASE 07. No dependency added.
+- Wording corrections: the destination blocker, the draft "not meaning" list and the PARTIAL review requirement no longer say that approval "is PHASE 07"; they state that a review confirmation never authorizes execution (one existing assertion in `api-policy.test.ts` and one in `payload-plans.test.ts` updated to the new wording; nothing removed or weakened).
+- Documentation: UI_SPECIFICATION §2a, ARCHITECTURE §4.5/§4.11/§6.5a/§6.6, PROJECT_REQUIREMENTS (REQ-UI-010…012, REQ-APR-008…012, AC-064…071), SECURITY_POLICY §4.4g, MCP_TOOL_CONTRACTS §0g, CURSOR_COMPATIBILITY §7, DECISION_LOG (ADR-066…068 accepted; ADR-069…071 proposed), OPEN_DECISIONS (BLK-007, OD-031, OD-040, OD-041, OD-051), TEST_STRATEGY, MANUAL_SMOKE_TEST PHASE 07, IMPLEMENTATION_ROADMAP, README, CLAUDE.md.
+
+### 12.3 Quality gates (actual runs, 2026-12-08, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors or warnings |
+| `pnpm build` | 0 | ok |
+| `pnpm check` (typecheck → lint → build → test) | 0 | **550 passed** in 42 files (523 previous + 27 new), 0 failed, 0 skipped (the `test` step of `pnpm check` is the `pnpm test` run) |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client over stdio, test elicitation handler) on the synthetic drafting fixture (PHASE 05 §1 script) with synthetic proposals: `Localization MCP 0.7.0 (PHASE 07)`, build **`ace51da26c70`**, **31 tools**; review tools bound to `ui://localization-mcp/review` (open/confirm `["model","app"]`, update `["app"]`); review resource `text/html;profile=mcp-app` without external script/link. Open: no brand, tag `atlas`, no payload. Update to Beymen + Network and `atlas`, `cop_locales`: 3 keys × 2 brands = 6 records, 12 values, exact owner-format JSON. Confirm: declined → `DECLINED`; accepted → `ACCEPTED` (dialog text lists review code, entries, brands, tags, record count, body hash, mode); repeated → `ALREADY_CONFIRMED` without a dialog (2 dialogs in total). Direct mode + custom HTTPS endpoint: same body hash, different identity, not allowlisted, not approved; the confirmation moved to history as INVALIDATED; confirming the old plan → `STALE`; replayed request revision → `STALE_REVISION`. Fixture working files and `.git` unchanged; no request of any kind was sent (no transport exists). **This is not Cursor GUI evidence.**
+
+### 12.4 Pending (owner)
+Owner review of PHASE 07 and ADR-069…071; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 07: native vs fallback state delivery, clipboard, app- vs agent-originated dialog, decline/cancel) — BLK-007 and OD-031 stay open until then; API evidence checklist (BLK-001…006, OD-040, OD-051); actual Atlas verification (deferred, BLK-008d). PHASE 08 is not started and requires explicit approval.

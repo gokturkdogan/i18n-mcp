@@ -1,0 +1,343 @@
+/**
+ * Pure view logic of the interactive localization review (PHASE 07, UI_SPECIFICATION §2a).
+ *
+ * Inlined into the page via Function.prototype.toString() (like the PHASE 03.1 demo): the unit-tested code is the
+ * code the view runs. NO imports may be referenced by the functions in REVIEW_FUNCTIONS. The page is never
+ * authoritative: entries, validation results, payload, counts, destination assessment, review code and confirmation
+ * state all come from the server (localization_open_review / localization_update_review), correlated by the review
+ * session ID and a strictly increasing request revision. Stale, foreign or out-of-order results are rejected.
+ */
+
+export interface ReviewServerState {
+  reviewSessionId: string;
+  serverRevision: number;
+  appliedRequestRevision: number;
+  build: string;
+  repository: { name: string; branch: string | null };
+  eligibleFiles: number;
+  extraction: { boundaryOccurrences: number; selectedOccurrences: number; coverage: string; partial: boolean };
+  warnings: string[];
+  draft: { draftId: string; revision: number; status: string };
+  entries: Array<{ candidateId: string; path: string; line: number; column: number; component: string; purpose: string; tr: string; key: string | null; en: string | null; status: string; reasons: Array<{ code: string; detail: string }>; review: string[]; trReview: string[] }>;
+  entriesTruncated: boolean;
+  excluded: Array<{ candidateId: string; path: string; line: number; tr: string }>;
+  brands: Array<{ id: string; displayName: string; tenantId: number; storeId: number }>;
+  selection: { brandIds: string[]; tags: string[]; workflowMode: string; endpoint: string };
+  defaults: { tags: string[]; endpoint: string; method: string };
+  plan: null | {
+    planId: string;
+    fingerprint: string;
+    sha256: string;
+    json: string;
+    counts: { logicalKeys: number; brands: number; records: number; languageValues: number };
+    destination: null | { entered: string | null; canonical: string | null; syntaxStatus: string | null; allowlisted: boolean; allowlistSource: string | null; transport: string | null; blockers: string[] };
+    gate: { blockers: string[] };
+    exportWarnings: string[];
+    reviewRequirements: string[];
+    reviewCode: string;
+  };
+  planIssues: string[];
+  confirmation: null | { status: string; reviewCode: string; planFingerprint: string; confirmedAt: string; expiresAt: string; acknowledgements: { partialCoverageAcknowledged: boolean | null } };
+  confirmationHistory: Array<{ status: string; reviewCode: string; invalidatedReason: string | null }>;
+  separation: Record<string, string>;
+  directSubmissionReasons: string[];
+  sourceReplacementReason: string;
+}
+
+export interface ReviewViewState {
+  sessionId: string | null;
+  server: ReviewServerState | null;
+  stateSource: "none" | "native" | "fallback";
+  checks: { connect: string; native: string; fallback: string; readiness: string };
+  /** Local, not yet applied edits per candidate. */
+  edits: Record<string, { key: string; en: string }>;
+  /** Edits queued by "Apply" for the next request. */
+  queuedEdits: Array<{ candidateId: string; key: string; en: string }>;
+  /** Desired selection of candidate IDs when changed locally (null = unchanged). */
+  keep: string[] | null;
+  brands: string[];
+  tags: string[];
+  tagDraft: string;
+  tagMessage: string;
+  endpoint: string;
+  mode: string;
+  dirty: boolean;
+  refresh: boolean;
+  sentRevision: number;
+  inFlight: { revision: number; edits: string[] } | null;
+  rejectedResults: number;
+  copy: string;
+  confirm: { status: string; detail: string };
+  message: string;
+}
+
+export function reviewSessionMarkerPattern(): RegExp {
+  return /\[localization-mcp review-session ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\]/g;
+}
+
+export function extractReviewSessionId(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const ids = [...new Set([...text.matchAll(reviewSessionMarkerPattern())].map((m) => m[1]))];
+  return ids.length === 1 ? (ids[0] as string) : null;
+}
+
+function isReviewUuid(v: unknown): v is string {
+  return typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+}
+
+/** Validates a server snapshot (structuredContent of open/update). Unknown shapes are rejected, never guessed. */
+export function validateReviewState(value: unknown, expectedSessionId: string | null): { ok: true; state: ReviewServerState } | { ok: false; reason: string } {
+  const v = value as Record<string, unknown> | null;
+  if (!v || typeof v !== "object" || v.kind !== "localization-mcp/review") return { ok: false, reason: "not a review state" };
+  if (!isReviewUuid(v.reviewSessionId)) return { ok: false, reason: "missing review session id" };
+  if (expectedSessionId !== null && v.reviewSessionId !== expectedSessionId) return { ok: false, reason: "foreign review session" };
+  if (typeof v.serverRevision !== "number" || typeof v.appliedRequestRevision !== "number") return { ok: false, reason: "missing revisions" };
+  const entries = v.entries;
+  const brands = v.brands;
+  const selection = v.selection as Record<string, unknown> | undefined;
+  const draft = v.draft as Record<string, unknown> | undefined;
+  if (!Array.isArray(entries) || !Array.isArray(brands) || !selection || !draft || !Array.isArray(selection.brandIds) || !Array.isArray(selection.tags) || typeof selection.endpoint !== "string") return { ok: false, reason: "incomplete state" };
+  const plan = v.plan as Record<string, unknown> | null;
+  if (plan !== null && (typeof plan !== "object" || typeof plan.json !== "string" || typeof plan.planId !== "string" || typeof plan.fingerprint !== "string")) return { ok: false, reason: "malformed plan" };
+  const repo = (v.repository ?? {}) as Record<string, unknown>;
+  const ex = (v.extraction ?? {}) as Record<string, unknown>;
+  const sep = (v.separation ?? {}) as Record<string, string>;
+  const ds = (v.directSubmission ?? {}) as Record<string, unknown>;
+  const sr = (v.sourceReplacement ?? {}) as Record<string, unknown>;
+  const build = (v.build ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    state: {
+      reviewSessionId: v.reviewSessionId,
+      serverRevision: v.serverRevision,
+      appliedRequestRevision: v.appliedRequestRevision,
+      build: [build.version, build.phase, build.buildId].map(String).join(" · "),
+      repository: { name: typeof repo.name === "string" ? repo.name : "", branch: typeof repo.branch === "string" ? repo.branch : null },
+      eligibleFiles: Number((v.scope as Record<string, unknown> | undefined)?.eligibleFiles ?? 0),
+      extraction: { boundaryOccurrences: Number(ex.boundaryOccurrences ?? 0), selectedOccurrences: Number(ex.selectedOccurrences ?? 0), coverage: typeof ex.coverage === "string" ? ex.coverage : "", partial: ex.partial === true },
+      warnings: Array.isArray(v.warnings) ? v.warnings.map(String) : [],
+      draft: { draftId: String(draft.draftId), revision: Number(draft.revision), status: String(draft.status) },
+      entries: entries as ReviewServerState["entries"],
+      entriesTruncated: v.entriesTruncated === true,
+      excluded: Array.isArray(v.excluded) ? (v.excluded as ReviewServerState["excluded"]) : [],
+      brands: brands as ReviewServerState["brands"],
+      selection: { brandIds: (selection.brandIds as unknown[]).map(String), tags: (selection.tags as unknown[]).map(String), workflowMode: String(selection.workflowMode), endpoint: selection.endpoint },
+      defaults: (v.defaults ?? { tags: ["atlas"], endpoint: "", method: "POST" }) as ReviewServerState["defaults"],
+      plan: plan as ReviewServerState["plan"],
+      planIssues: Array.isArray(v.planIssues) ? v.planIssues.map(String) : [],
+      confirmation: (v.confirmation ?? null) as ReviewServerState["confirmation"],
+      confirmationHistory: Array.isArray(v.confirmationHistory) ? (v.confirmationHistory as ReviewServerState["confirmationHistory"]) : [],
+      separation: sep,
+      directSubmissionReasons: Array.isArray(ds.reasons) ? ds.reasons.map(String) : [],
+      sourceReplacementReason: typeof sr.reason === "string" ? sr.reason : "",
+    },
+  };
+}
+
+export function initialReviewState(): ReviewViewState {
+  return {
+    sessionId: null,
+    server: null,
+    stateSource: "none",
+    checks: { connect: "pending", native: "pending", fallback: "not-needed", readiness: "pending" },
+    edits: {},
+    queuedEdits: [],
+    keep: null,
+    brands: [],
+    tags: [],
+    tagDraft: "",
+    tagMessage: "",
+    endpoint: "",
+    mode: "MANUAL_EXPORT",
+    dirty: false,
+    refresh: false,
+    sentRevision: 0,
+    inFlight: null,
+    rejectedResults: 0,
+    copy: "idle",
+    confirm: { status: "idle", detail: "" },
+    message: "Connecting to host…",
+  };
+}
+
+function adoptServer(s: ReviewViewState, st: ReviewServerState, source: "native" | "fallback" | null): ReviewViewState {
+  const local = s.dirty
+    ? {}
+    : { brands: [...st.selection.brandIds], tags: [...st.selection.tags], endpoint: st.selection.endpoint, mode: st.selection.workflowMode, keep: null };
+  return {
+    ...s,
+    ...local,
+    server: st,
+    sessionId: st.reviewSessionId,
+    stateSource: source ?? s.stateSource,
+    checks: { ...s.checks, readiness: "ready", fallback: source === "fallback" ? "pass" : s.checks.fallback },
+    message: st.plan ? "Ready. The JSON below is the server's current payload." : "Ready. " + (st.planIssues[0] ?? ""),
+  };
+}
+
+export type ReviewEvent =
+  | { type: "connected" }
+  | { type: "connect-failed"; error: string }
+  | { type: "native-result"; params: unknown }
+  | { type: "native-timeout" }
+  | { type: "fallback-result"; requestedSessionId: string; isError: boolean; structured: unknown }
+  | { type: "edit"; candidateId: string; field: "key" | "en"; value: string }
+  | { type: "apply-edits" }
+  | { type: "discard-edits" }
+  | { type: "toggle-candidate"; candidateId: string }
+  | { type: "set-brands"; ids: string[] }
+  | { type: "tag-draft"; text: string }
+  | { type: "set-tags"; tags: string[]; message: string }
+  | { type: "endpoint-input"; text: string }
+  | { type: "endpoint-reset" }
+  | { type: "mode"; mode: string }
+  | { type: "request-sent"; revision: number }
+  | { type: "server-result"; revision: number; isError: boolean; structured: unknown }
+  | { type: "request-failed"; revision: number; error: string }
+  | { type: "copy-result"; method: string | null }
+  | { type: "confirm-sent" }
+  | { type: "confirm-result"; isError: boolean; structured: unknown; error: string | null };
+
+/** Arguments of the next localization_update_review request (null when nothing has to be sent). */
+export function nextReviewArguments(s: ReviewViewState): Record<string, unknown> | null {
+  if (!s.sessionId || !s.server || s.inFlight || (!s.dirty && !s.refresh) || s.checks.readiness !== "ready") return null;
+  const args: Record<string, unknown> = { reviewSessionId: s.sessionId, requestRevision: s.sentRevision + 1 };
+  if (!s.dirty) return args;
+  if (s.queuedEdits.length) {
+    args.edits = s.queuedEdits.map((e) => ({ ...e }));
+    args.expectedDraftRevision = s.server.draft.revision;
+  }
+  if (s.keep) args.keepCandidateIds = [...s.keep];
+  args.brandIds = [...s.brands];
+  if (s.tags.length) args.tags = [...s.tags];
+  args.workflowMode = s.mode;
+  args.endpoint = s.endpoint;
+  return args;
+}
+
+/** The JSON that may be copied: only the server's current payload for exactly the displayed, settled selection. */
+export function exportableJson(s: ReviewViewState): string | null {
+  const st = s.server;
+  if (!st || !st.plan || s.dirty || s.inFlight || s.refresh) return null;
+  if (s.keep || s.queuedEdits.length || Object.keys(s.edits).length) return null;
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (!same(s.brands, st.selection.brandIds) || !same(s.tags, st.selection.tags) || s.mode !== st.selection.workflowMode || s.endpoint !== st.selection.endpoint) return null;
+  return st.plan.json;
+}
+
+/** Selected candidate IDs as displayed (pending local narrowing included). */
+export function displayedSelection(s: ReviewViewState): string[] {
+  if (s.keep) return [...s.keep];
+  return s.server ? s.server.entries.map((e) => e.candidateId) : [];
+}
+
+export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewState {
+  const ready = s.checks.readiness === "ready" && s.server !== null;
+  const changed = (patch: Partial<ReviewViewState>): ReviewViewState => ({ ...s, ...patch, dirty: true, copy: "idle", confirm: { status: "idle", detail: "" } });
+  switch (e.type) {
+    case "connected":
+      return { ...s, checks: { ...s.checks, connect: "pass" }, message: "Connected. Waiting for the review state…" };
+    case "connect-failed":
+      return { ...s, checks: { ...s.checks, connect: "fail", readiness: "not-ready" }, message: "Host connection failed: " + e.error };
+    case "native-result": {
+      if (s.server) return s;
+      const p = (e.params ?? {}) as Record<string, unknown>;
+      if (p.structuredContent !== undefined && p.isError !== true) {
+        const v = validateReviewState(p.structuredContent, null);
+        if (v.ok) return adoptServer({ ...s, checks: { ...s.checks, native: "structured" } }, v.state, "native");
+        return { ...s, checks: { ...s.checks, native: "unexpected" }, message: "Invalid initial state: " + v.reason };
+      }
+      const text = Array.isArray(p.content) ? (p.content as Array<Record<string, unknown>>).map((c) => (c && c.type === "text" ? String(c.text) : "")).join("\n") : "";
+      const id = extractReviewSessionId(text);
+      if (id) return { ...s, sessionId: id, checks: { ...s.checks, native: "text-only", fallback: "pending" }, message: "Initial result without structured state; fetching the review from the server…" };
+      return { ...s, checks: { ...s.checks, native: "unexpected" }, message: "The initial result did not identify a review session." };
+    }
+    case "native-timeout":
+      if (s.server || s.sessionId) return s;
+      return { ...s, checks: { ...s.checks, native: "timeout", readiness: "not-ready" }, message: "No initial tool result arrived. Reopen the review with localization_open_review." };
+    case "fallback-result": {
+      if (s.server || e.requestedSessionId !== s.sessionId) return { ...s, rejectedResults: s.rejectedResults + 1 };
+      if (e.isError) return { ...s, checks: { ...s.checks, fallback: "fail", readiness: "not-ready" }, message: "The review session could not be loaded (expired or unknown)." };
+      const v = validateReviewState(e.structured, s.sessionId);
+      if (!v.ok) return { ...s, checks: { ...s.checks, fallback: "fail", readiness: "not-ready" }, message: "Invalid review state: " + v.reason };
+      return adoptServer({ ...s, sentRevision: Math.max(s.sentRevision, v.state.appliedRequestRevision) }, v.state, "fallback");
+    }
+    case "edit": {
+      if (!ready) return s;
+      const entry = s.server?.entries.find((x) => x.candidateId === e.candidateId);
+      if (!entry) return s;
+      const cur = s.edits[e.candidateId] ?? { key: entry.key ?? "", en: entry.en ?? "" };
+      const next = { ...cur, [e.field]: e.value };
+      const edits = { ...s.edits };
+      if (next.key === (entry.key ?? "") && next.en === (entry.en ?? "")) delete edits[e.candidateId];
+      else edits[e.candidateId] = next;
+      return { ...s, edits, copy: "idle" };
+    }
+    case "apply-edits": {
+      const ids = Object.keys(s.edits);
+      if (!ready || ids.length === 0) return s;
+      return changed({ queuedEdits: ids.map((id) => ({ candidateId: id, key: (s.edits[id] as { key: string }).key, en: (s.edits[id] as { en: string }).en })), message: "Validating edits on the server…" });
+    }
+    case "discard-edits":
+      return { ...s, edits: {} };
+    case "toggle-candidate": {
+      if (!ready || !s.server) return s;
+      const boundary = [...s.server.entries.map((x) => x.candidateId), ...s.server.excluded.map((x) => x.candidateId)];
+      if (!boundary.includes(e.candidateId)) return s;
+      const cur = displayedSelection(s);
+      const keep = cur.includes(e.candidateId) ? cur.filter((x) => x !== e.candidateId) : boundary.filter((x) => cur.includes(x) || x === e.candidateId);
+      if (keep.length === 0) return { ...s, message: "At least one occurrence must stay selected." };
+      return changed({ keep });
+    }
+    case "set-brands":
+      return ready ? changed({ brands: s.server ? s.server.brands.map((b) => b.id).filter((id) => e.ids.includes(id)) : [] }) : s;
+    case "tag-draft":
+      return ready ? { ...s, tagDraft: e.text } : s;
+    case "set-tags":
+      return ready ? changed({ tags: e.tags, tagMessage: e.message, tagDraft: e.message ? s.tagDraft : "" }) : s;
+    case "endpoint-input":
+      return ready ? changed({ endpoint: e.text }) : s;
+    case "endpoint-reset":
+      return ready && s.server ? changed({ endpoint: s.server.defaults.endpoint }) : s;
+    case "mode":
+      return ready && (e.mode === "MANUAL_EXPORT" || e.mode === "DIRECT_API_SUBMISSION") ? changed({ mode: e.mode }) : s;
+    case "request-sent":
+      return { ...s, sentRevision: e.revision, inFlight: { revision: e.revision, edits: s.queuedEdits.map((x) => x.candidateId) }, dirty: false, refresh: false, message: "Validating on the server…" };
+    case "server-result": {
+      if (!s.inFlight || e.revision !== s.inFlight.revision) return { ...s, rejectedResults: s.rejectedResults + 1 };
+      const sent = s.inFlight.edits;
+      const base = { ...s, inFlight: null, queuedEdits: s.queuedEdits.filter((x) => !sent.includes(x.candidateId)) };
+      if (e.isError) {
+        const msg = (e.structured as Record<string, unknown> | null)?.message;
+        return { ...base, dirty: false, keep: null, message: "Rejected by the server: " + (typeof msg === "string" ? msg : "error") + " — the previous server state stays displayed.", refresh: true };
+      }
+      const v = validateReviewState(e.structured, s.sessionId);
+      if (!v.ok || v.state.appliedRequestRevision !== e.revision || (s.server && v.state.serverRevision < s.server.serverRevision)) return { ...base, rejectedResults: s.rejectedResults + 1 };
+      const edits = { ...s.edits };
+      for (const id of sent) delete edits[id];
+      return adoptServer({ ...base, edits, keep: base.dirty ? base.keep : null }, v.state, null);
+    }
+    case "request-failed":
+      if (!s.inFlight || e.revision !== s.inFlight.revision) return s;
+      return { ...s, inFlight: null, refresh: true, message: "Request failed: " + e.error };
+    case "copy-result":
+      return { ...s, copy: e.method ? "copied (" + e.method + ")" : "not copied — select the JSON text manually" };
+    case "confirm-sent":
+      return { ...s, confirm: { status: "pending", detail: "Waiting for the host confirmation dialog…" } };
+    case "confirm-result": {
+      if (e.error) return { ...s, confirm: { status: "error", detail: e.error }, refresh: true };
+      const r = (e.structured ?? {}) as Record<string, unknown>;
+      return { ...s, confirm: { status: typeof r.outcome === "string" ? r.outcome : e.isError ? "error" : "unknown", detail: typeof r.detail === "string" ? r.detail : "" }, refresh: true };
+    }
+    default:
+      return s;
+  }
+}
+
+export function reviewCountsLine(st: ReviewServerState | null): string {
+  if (!st || !st.plan) return "—";
+  const c = st.plan.counts;
+  return `${c.logicalKeys} logical key(s) × ${c.brands} brand(s) = ${c.records} records · ${c.languageValues} language values`;
+}
+
+export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, displayedSelection, reduceReview, reviewCountsLine];

@@ -249,7 +249,7 @@ describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => 
     const r2 = await call(h, "localization_propose_translations", { draftId: p2.sc.draft?.draftId, expectedRevision: 1, proposals: (p2.sc.candidates ?? []).map((c) => ({ candidateId: c.candidateId, key: keys[c.tr]?.[0], en: keys[c.tr]?.[1] })) });
     expect(r2.sc.draft?.status, r2.text).toBe("LOCALLY_VALIDATED");
     const plan = (await prepare(h, { draftId: p2.sc.draft?.draftId, draftRevision: 2, brandIds: ["beymen"] })).sc.plan as Plan;
-    expect(plan.reviewRequirements).toContain("PARTIAL_EXTRACTION_ACKNOWLEDGEMENT_REQUIRED (future trusted review, PHASE 07)");
+    expect(plan.reviewRequirements).toContain("PARTIAL_EXTRACTION_ACKNOWLEDGEMENT_REQUIRED (in the host review confirmation dialog; it never makes PARTIAL complete)");
     expect(plan.reviewRequirements.some((r) => r.includes("TRANSLATION_SEMANTIC_REVIEW_REQUIRED"))).toBe(true);
     expect(plan.export.warnings.join(" ")).toMatch(/PARTIAL/);
   });

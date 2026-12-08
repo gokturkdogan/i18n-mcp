@@ -149,9 +149,9 @@ describe("PHASE 03.1 payload export demo tools", () => {
     for (const t of tools) {
       expect(t.name).not.toMatch(/http|request|fetch|send|post|upload|submit/i);
       const props = Object.keys((t.inputSchema as { properties?: Record<string, unknown> }).properties ?? {});
-      // PHASE 06: the payload plan takes an optional endpoint to ASSESS (syntax, allowlist); it executes nothing. No other
+      // PHASE 06/07: the payload plan and the review take an optional endpoint to ASSESS (syntax, allowlist); they execute nothing. No other
       // tool may take a URL, host or header, and no tool has a request-like name (checked above).
-      expect(props.filter((p) => /url|endpoint|host|header/i.test(p)), t.name).toEqual(["localization_payload_demo_update", "localization_prepare_payload_plan"].includes(t.name) ? ["endpoint"] : []);
+      expect(props.filter((p) => /url|endpoint|host|header/i.test(p)), t.name).toEqual(["localization_payload_demo_update", "localization_prepare_payload_plan", "localization_update_review"].includes(t.name) ? ["endpoint"] : []);
     }
     const res = await h.client.readResource({ uri: "ui://localization-mcp/payload-export-demo" });
     const html = (res.contents[0] as { text: string }).text;

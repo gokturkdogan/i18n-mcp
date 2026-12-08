@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-08 (PHASE 06 components) |
+| Last updated | 2026-12-08 (PHASE 07 review and review confirmation) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -89,6 +89,8 @@ Principles retained from PHASE 00: discovery is read-only and bounded; locations
 
 **Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots.
 
+**Implemented in PHASE 07:** `src/review/` — `session-store.ts` (bounded, expiring, server-owned review sessions: eligibility boundary, current extraction/draft/plan, selection, request/server revisions, confirmation), `confirmation.ts` (binding digest, review code, host form elicitation and outcome mapping), `authorization.ts` (single-use future execution authorization store; no production caller); `src/tools/review.ts` (open / update / confirm); `src/ui/review-logic.ts`, `review-view.ts`, `review-html.ts` (the real review page, ADR-024 construction). `createPlanForDraft` and `validatePlanFully` were extracted from the PHASE 06 tools without behavior change and are reused; narrowing reuses the PHASE 04 extraction narrowing and the PHASE 05 draft lifecycle (sticky invalidation releases reservations).
+
 **Implemented in PHASE 06:** `src/payload/plan-store.ts` + `src/tools/payload-plan.ts` (immutable payload plans from validated drafts, exact JSON export, revalidation), `src/api/` — `contract.ts` (evidence table, execution gate P1…P9), `destination.ts` (destination levels, owner destinations file), `client.ts` (request construction and conservative classification over an injected transport), `remote.ts` (remote key verification interface). No network transport and no execution tool exist (ADR-067); the PHASE 03.1 builder and execution-plan identity are reused unchanged.
 
 **Implemented in PHASE 05:** `src/draft/` — `evidence.ts` (bounded candidate context, applicable rules, HEAD-version key evidence through hardened `cat-file`), `validate.ts` (pure deterministic proposal validation reusing `checkKey` and the payload builder), `store.ts` (immutable revisioned drafts, sticky invalidation, same-session reservations), `model.ts`; `src/tools/drafts.ts` (prepare / propose / get / validate). The Cursor Agent is the semantic layer (key names, English); the server is the deterministic authority (`KEY_TRANSLATION_POLICY.md` §1). No AI-provider, translation or HTTP client exists.
@@ -155,7 +157,8 @@ The approved post-image for every file is computed **before** approval and shown
 
 ### 4.11 Review UI and Reporter
 
-- MCP Apps view (React, bundled into a single HTML resource with a restrictive CSP and no network access — `connect-src 'none'`). Communicates only through the host bridge. See `UI_SPECIFICATION.md`.
+- **Current build (PHASE 07):** dependency-free inline module page `ui://localization-mcp/review` built from the same pure functions that are unit-tested (Function.prototype.toString inlining, ADR-024); text rendering only; no network, no navigation. Server state arrives as `structuredContent` or via the session-marker fallback. See `UI_SPECIFICATION.md` §2a.
+- Target design: MCP Apps view (React, bundled into a single HTML resource with a restrictive CSP and no network access — `connect-src 'none'`). Communicates only through the host bridge. See `UI_SPECIFICATION.md`.
 - Text reporter produces the equivalent Markdown review and final report for the fallback path and for the model-visible `content` of every tool result.
 
 ## 5. Core data model
@@ -248,13 +251,19 @@ If native MCP Apps prove unreliable in Cursor, a local browser-based review serv
 
 No browser server is implemented in PHASE 01.
 
+### 6.5a Implemented in PHASE 07 — review confirmation (review-only) and the execution authorization foundation
+
+PHASE 07 implements §6.2 steps 1–6 for a **review confirmation**, not for execution: `localization_confirm_review` (visible to agent and app; the answer never comes from its input) fully revalidates the review's current plan, freezes it (binding digest over session, server revision, repository, scope, profile, extraction, draft revision, candidate IDs, keys, Turkish and English values, brands with tenant/store, tags, body hash, mode, destination and policy digest, coverage and review requirements; review code = first 8 hex characters), asks the host for a form elicitation that shows the review code and the reviewed content, and records a confirmation only for `accept` with every required box ticked (plus the PARTIAL acknowledgement when coverage is PARTIAL), when the review has not changed while the dialog was open and a second full revalidation succeeds. Outcomes: `accepted`, `accepted_unconfirmed`, `declined`, `cancelled`, `timed_out`, `aborted`, `unsupported`, `invalid`, `unknown`, plus `stale`, `already_confirmed`, `in_progress`, `no_current_plan`. Nothing is retried automatically. Any review change (keys, English, selection, brands, tags, mode, endpoint) increments the server revision and invalidates the confirmation (kept in a bounded history with the reason); confirmations expire (`review.confirmationTtlMs`) and live only in memory.
+
+A review confirmation **never** authorizes an API request, a source replacement or another plan; `executionAuthorization` is always `NOT_GRANTED`. `src/review/authorization.ts` fixes the future single-use semantics (grant only with a READY gate — a state the current gate type cannot reach — and an exact source patch identity; consume once; binding/expiry/revocation checks) but has no production caller. The §6.6 agent-mediated fallback is implemented as the same tool: the view shows the IDs; the agent may call it; the host dialog produces the answer. Whether Cursor displays the dialog for app-originated and agent-originated calls is **not verified** (BLK-007, OD-031; synthetic protocol tests only).
+
 ### 6.5 Approval properties (future phases)
 
 - Stored server-side as `{ planHash, approvedAt, channel, consumed: false }` in memory and journal.
 - Single use: consumed atomically on transition to `API_SUBMITTING`.
 - Invalidated by: any plan change (new hash), scope revalidation failure, session timeout (configurable, provisional 15 min), server restart (approvals are not restored from disk).
 
-### 6.6 Fallback if App-initiated confirmation is unreliable in Cursor (proposed, not implemented — OD-031)
+### 6.6 Fallback if App-initiated confirmation is unreliable in Cursor (implemented for review confirmation in PHASE 07 via `localization_confirm_review`; Cursor behavior unverified — OD-031)
 
 PHASE 01 evidence: Cursor shows a real dialog for **agent-initiated** elicitation (EVIDENCE-006). Static reading suggests Cursor routes dialogs via the current agent tool-call context (CURSOR_COMPATIBILITY S-8), so **app-initiated** elicitation may not display reliably. If RETEST-06 confirms that, the proposed fallback is:
 
@@ -360,7 +369,7 @@ test/            unit + integration (temp git repos, mock API)
 | TS/JSX parsing | TypeScript compiler API (parser only) | Decided PHASE 03 (ADR-040); used for key analysis and Vue `<script>` literal detection; no JSX extraction adapter yet |
 | HTML parsing | parse5 8.1.1 | Decided PHASE 04 (ADR-049) |
 | Vue SFC / template parsing | `@vue/compiler-dom` 3.5.47 (`parse` only) | Decided PHASE 04.1 (ADR-055) |
-| Final review UI | Framework decision deferred to PHASE 07 (PHASE 01 probe uses no UI framework) | [PROVISIONAL] |
+| Final review UI | PHASE 07: no UI framework — dependency-free inline module page built from unit-tested pure functions (ADR-069) | [PROVISIONAL] |
 
 Exact versions are pinned in `package.json` and `pnpm-lock.yaml`.
 

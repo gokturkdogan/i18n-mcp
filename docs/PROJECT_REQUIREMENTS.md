@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-08 (PHASE 06 requirements added) |
+| Last updated | 2026-12-08 (PHASE 07 requirements added: REQ-UI-010…012, REQ-APR-008…012, AC-064…071) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -219,6 +219,9 @@ Format: `ID — statement — label — detailed in`.
 | REQ-UI-007 | Final result distinguishes verified records, failures, unknown outcomes, applied replacements and unresolved replacements; no misleading success state. | [OWNER] | UI_SPECIFICATION §3.8 |
 | REQ-UI-008 | Light and dark themes where the host permits. | [OWNER] | UI_SPECIFICATION §5 |
 | REQ-UI-009 | A safe fallback review workflow exists when the host does not render MCP Apps. A text-only fallback serves compatibility and diagnostics; it does **not** by itself satisfy the interactive review requirement (REQ-UI-001…007). If native MCP Apps are unreliable, a safe interactive alternative must be proposed for owner approval. | [OWNER] (COR-005) | UI_SPECIFICATION §6 |
+| REQ-UI-010 | The review view holds no authoritative state: it renders server state delivered as `structuredContent` or fetched by an unambiguous session marker; every change goes through a validated server operation with a strictly increasing request revision; stale, foreign or out-of-order results never overwrite newer state; export is withdrawn while any change is pending. | [OWNER] (PHASE 07 brief §5, §8) | UI_SPECIFICATION §2a |
+| REQ-UI-011 | The review page embeds no repository data, loads no external resources, uses no network API or navigation and renders every repository-derived value as text. | [OWNER] (PHASE 07 brief §15) | UI_SPECIFICATION §2a, SECURITY_POLICY §4.4g |
+| REQ-UI-012 | The real review (PHASE 07) shows sections A–G of UI_SPECIFICATION §2a from the CURRENT revision of a fully revalidated translation draft: read-only Turkish values, explicit Apply for key/English edits (PHASE 05 validation), narrowing only inside the original eligibility boundary, five brands with Select All and no default, dynamic tags, the exact server JSON with honest copy status, the endpoint with reset and destination levels, Manual Export as the primary workflow and Direct API Submission visibly blocked. | [OWNER] (PHASE 07 brief §5–§10) | UI_SPECIFICATION §2a |
 
 ### 5.10 Approval and execution integrity (REQ-APR)
 
@@ -231,6 +234,11 @@ Format: `ID — statement — label — detailed in`.
 | REQ-APR-005 | Duplicate execution and concurrent operations on the same plan or repository are prevented. | [OWNER] | ARCHITECTURE §8 |
 | REQ-APR-006 | If no trusted human approval mechanism is available in the host, mutation tools remain disabled (fail closed) and the limitation is reported. | [OWNER] | OPEN_DECISIONS OD-003 / BLK-007 |
 | REQ-APR-007 | Not accepted as approval: `approved=true`-style arguments, agent-generated approval strings, unverified UI-origin claims, client-side approval flags, tokens the agent can obtain or generate, a successful tool invocation, or MCP Apps tool visibility. The human confirmation response must be associated with the exact pending request and plan; unsupported, denied, cancelled, timed-out, malformed or otherwise unverified confirmation fails closed. | [OWNER] (COR-004) | ARCHITECTURE §6 |
+| REQ-APR-008 | A review confirmation is obtained only through a host-mediated form elicitation issued by the server for the frozen, fully revalidated current plan; only `accept` with every required confirmation ticked counts; the answer is never taken from tool input, app metadata or visibility; nothing is retried automatically. | [OWNER] (PHASE 07 brief §11) | ARCHITECTURE §6.5a |
+| REQ-APR-009 | A review confirmation is bound to the binding digest (session, server revision, repository, scope, profile, extraction, draft revision, candidates, keys, Turkish/English values, brands, tags, body hash, mode, destination, coverage and acknowledgements), expires, lives in memory only, and is invalidated by any change including endpoint-only changes; late, cross-plan, cross-session and stale-evidence confirmations are discarded. | [OWNER] (PHASE 07 brief §12) | ARCHITECTURE §6.5a |
+| REQ-APR-010 | A review confirmation is review-only: it never authorizes an API request, a source replacement or a later plan; PARTIAL coverage requires an explicit acknowledgement that never makes coverage complete. | [OWNER] (PHASE 07 brief §11, §13) | ARCHITECTURE §6.5a |
+| REQ-APR-011 | Review sessions are server-generated correlation handles bound to one repository and draft lineage; unknown, malformed, expired and evicted sessions fail closed; there is no "latest session" fallback. | [OWNER] (PHASE 07 brief §8) | MCP_TOOL_CONTRACTS §0g |
+| REQ-APR-012 | A future execution authorization is single-use, bound to the plan, the binding digest, an exact source patch and the API evidence, and can only be granted for a READY execution gate; no production path grants one before PHASE 08 and the API blockers are resolved. | [OWNER] (PHASE 07 brief §12) | ARCHITECTURE §6.5a |
 
 ### 5.11 Scoped code replacement (REQ-REP)
 
@@ -357,5 +365,13 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-061 | Unknown/stale drafts, wrong revisions, unresolved local conflicts, translation changes and source changes prevent or invalidate plans permanently. | REQ-API-017 |
 | AC-062 | PARTIAL extractions and semantic review requirements remain visible in plans and exports. | REQ-API-017, REQ-EXT-017 |
 | AC-063 | With synthetic transports the client sends exactly the plan bytes with the owner headers once and classifies success, conflicts, partial success, authentication failure, rate limiting, server failure, timeouts, malformed, oversized, redirected and substituted responses conservatively, never retrying; no success is verified without an established contract. | REQ-API-008, REQ-API-009, REQ-API-011…013 |
+| AC-064 | The review opens only from the current revision of a fully revalidated draft; it shows read-only Turkish values, no default brand, the default tag and endpoint and no absolute paths; stale/unknown drafts and sessions, malformed IDs and caller-supplied Turkish, payload or approval fields are rejected. | REQ-UI-012, REQ-APR-011 |
+| AC-065 | Brands, tags and endpoint produce exactly the single-builder JSON and counts; the endpoint changes the plan identity (Direct mode) but never the body; replayed request revisions are rejected; empty brand selection yields no payload. | REQ-UI-010, REQ-UI-012, REQ-PAY-* |
+| AC-066 | Edits are validated with PHASE 05 rules (existing keys, duplicates, dynamic overlap); Turkish stays unchanged; narrowing creates a new draft from the narrowed root extraction, carries proposals and never expands beyond the original boundary. | REQ-UI-012, REQ-TR-*, REQ-KEY-* |
+| AC-067 | An accepted host dialog records a review-only confirmation bound to the review code; a repeated request does not re-prompt; draft, brand, tag and endpoint changes invalidate it; superseded plans are stale; execution and replacement stay disabled. | REQ-APR-008…010 |
+| AC-068 | Declined, cancelled, unticked, unsupported and timed-out dialogs confirm nothing and are not retried; caller-supplied confirmation fields and app-origin metadata are rejected or ignored. | REQ-APR-007, REQ-APR-008 |
+| AC-069 | Late (review changed while the dialog was open), cross-session and stale-evidence confirmations are discarded. | REQ-APR-009 |
+| AC-070 | PARTIAL coverage adds a required acknowledgement; the acknowledgement is recorded and coverage stays PARTIAL. | REQ-APR-010, REQ-EXT-017 |
+| AC-071 | With the official AppBridge host, the native structured result reaches the view and app-originated update and confirmation calls work (protocol model, not Cursor GUI evidence). | REQ-UI-010, REQ-APR-008 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

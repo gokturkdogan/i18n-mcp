@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Required sections and behaviors **[OWNER]**; layout and interaction details **[PROVISIONAL]** |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-08 (PHASE 07: §2a implemented review) |
 | Delivery | MCP Apps view (`ui://localization-mcp/review`) where the Cursor host renders it; text fallback otherwise (§6) |
 
 ## 1. Principles
@@ -33,6 +33,28 @@
 ├ [ Approve, Bulk Push & Replace ]   plan code 3f9a1c0e7b2d          │
 └ Final result (after execution) ───────────────────────────────────┘
 ```
+
+## 2a. Implemented review (PHASE 07) — authoritative for the current build
+
+The PHASE 07 view `ui://localization-mcp/review` implements the sections below **without** diff preview, execution or a final-result section (PHASE 08+). Where this section and the PHASE 00 target (§2–§6) differ, this section describes the current build; the target remains the long-term design.
+
+**Tools** (MCP_TOOL_CONTRACTS §0g): `localization_open_review` (agent + app) opens a review session from the CURRENT revision of a fully revalidated server-owned translation draft; `localization_update_review` (app; visibility is no security boundary) applies validated changes; `localization_confirm_review` (agent + app) asks the host for the review confirmation. The page embeds no data: it receives the server state as the tool result (native `structuredContent`) or, if a host delivers only text, fetches it by the session marker `[localization-mcp review-session <uuid>]` (one marker required; foreign or missing markers fail closed).
+
+| Section | Contents and behavior |
+|---|---|
+| A. Repository context | Repository name (basename only — no absolute paths), branch, eligible changed files, boundary and selected occurrence counts, coverage (`COMPLETE`/`PARTIAL`) and warnings (PARTIAL extraction, incomplete key index, remote uniqueness NOT_CHECKED). |
+| B. Entries | Per occurrence: candidate ID, path:line:column, component/purpose, **read-only Turkish** (never sent back), editable key and English, status (`LOCALLY_VALIDATED`/`REJECTED`/`UNRESOLVED`/`AWAITING_PROPOSAL`), reasons and review notes. Edits stay local until **Apply edits** (or are discarded); Apply sends only `candidateId`, `key`, `en` with the expected draft revision; the server validates them with the PHASE 05 validator (existing keys, duplicates, reservations, dynamic overlap, naming rules). A selection checkbox per occurrence narrows the review; excluded occurrences are listed and can be re-selected **only** from the review's original boundary; the selection can never be empty. |
+| C. Brands | Five registry checkboxes (display name, `tenantId/storeId`) with tri-state **Select All**; no default brand. |
+| D. Tags | Default chip `atlas`; input + **Add**/Enter; spaces/commas split; removable chips; rejected fragments listed with reasons (nothing rewritten). |
+| E. Payload | Counts (keys × brands = records, language values), the exact server-built JSON (`plan.json`, not truncated, never generated in the view) and **Copy JSON Payload**. Copy and the JSON are withdrawn while any local change, edit or request is pending, so the visible body is always the settled server body. Copy reports success only when the clipboard API or a selection copy actually succeeded; otherwise the read-only text is selected for manual copying. |
+| F. Endpoint | Below the JSON: URL input (default endpoint), method `POST`, **Reset to Default**, and status lines distinguishing entered value, syntax, allowlisting, "approved for live execution: no" and blockers. Optional in Manual Export (not part of the plan identity); in Direct API Submission it changes the plan fingerprint, never the body. |
+| G. Workflow and confirmation | Manual Export (primary) vs Direct API Submission (selectable for review, **visibly blocked** with reasons — no transport, BLK-001…007). Review code (derived from the binding digest), **Confirm review in host dialog**, outcome line, agent fallback hint, a permanently disabled source-replacement button, and the seven separated dimensions (structural validity, local key validation, translation semantic review, coverage acknowledgement, remote verification, review confirmation, execution authorization — always `NOT_GRANTED`). |
+
+**Request discipline.** Every update carries a strictly increasing `requestRevision`; the server rejects stale or replayed revisions, and the view discards results whose session, applied revision or server revision do not match the newest request (counted as "rejected results"). After a server rejection the view keeps the last valid state and refreshes it.
+
+**Confirmation flow** (ARCHITECTURE §6.6): validate fully → freeze (binding digest + review code) → host form elicitation listing the review code, entries, brands, tags, record count, body hash, mode/endpoint and PARTIAL warning → only `accept` with every required box ticked confirms → late/changed reviews and stale evidence are discarded → revalidate → record a review-only confirmation (bounded lifetime). Declined, cancelled, timed-out, aborted, unsupported or unticked answers confirm nothing and are never retried automatically. If the view cannot reach the host dialog, the agent may call `localization_confirm_review` with the IDs shown in the view; the answer still comes only from the host dialog.
+
+**Rendering safety.** All repository-derived strings are assigned as text (`textContent`/`value`); the page contains one inline module script, no external resources, no network APIs and no navigation (UI tests enforce this).
 
 ## 3. Sections
 

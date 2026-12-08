@@ -1,3 +1,35 @@
+# Manual Cursor Smoke Test — PHASE 07 (Interactive review & review confirmation)
+
+Purpose: verify in Cursor the real MCP Apps review on the synthetic drafting fixture, the exact JSON and copy behavior, the endpoint field, and the review confirmation in Cursor's own dialog. Synthetic project only; nothing is sent anywhere (no network transport exists) and nothing is written to the repository. Duration ≈ 15 minutes. Expected results come from the compiled server (build `ace51da26c70`) driven by the official MCP SDK client with a test elicitation handler and from the official AppBridge/App harness (Claude Code, 2026-12-08); **the Cursor GUI, Cursor's dialogs and the clipboard are not yet verified.** Record results in `CURSOR_COMPATIBILITY.md` §6/§7.
+
+1. **Runtime and build** — run PHASE 05 §0 (expect `pnpm check` exit 0 with **550 tests**; build `ace51da26c70`), quit Cursor completely (⌘Q), `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen.
+   > Call `localization_health` and quote the first two lines.
+
+   Expected: `Localization MCP 0.7.0 (PHASE 07)`, build `ace51da26c70`, `31 tools registered`, no `staleProcess` warning.
+2. **Valid draft** — PHASE 05 §1 fixture (`~/lmcp-draft-smoke`), then PHASE 05 prompts 1–3 and 8 (or 4–8) until the draft is `LOCALLY_VALIDATED`; note draftId and revision.
+3. **Open the review**
+   > Call `localization_open_review` with the draftId and its current revision as draftRevision.
+
+   Expected: the review view renders (notice "REVIEW ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS."); repository `lmcp-draft-smoke @ main`, 2 eligible files, `3 selected of 3`; no brand ticked; tag chip `atlas`; JSON area empty with "Select at least one brand." Note whether the status line says `state source: native` or `fallback`.
+4. **Candidates and Turkish** — three rows: «Keşfet» (CampaignBanner), «Ücretsiz Kargo» and «Keşfet» (ProductDetail) with path:line:column; the Turkish cells are not editable.
+5. **Edit key and English** — in the CampaignBanner row set key `campaign.cta.explore` and English `Explore`, click **Apply edits**. Expected: the row stays `LOCALLY_VALIDATED`; the status line shows a new server revision.
+6. **Existing key rejected** — set that row's key to `productDetail.info.title`, Apply. Expected: `REJECTED` with `EXISTING_KEY_CONFLICT`; no payload ("The draft is VALIDATION_FAILED…"). Set it back to `campaign.cta.explore` and Apply.
+7. **Brands** — tick Beymen and Network (Select All shows the partial state). Expected counts: `3 key(s) × 2 brand(s) = 6 records, 12 language values`.
+8. **Tags** — type `cop_locales` and press Enter. Expected chips `atlas`, `cop_locales`.
+9. **JSON and copy** — the JSON shows 6 objects (`key, storeId, tenantId, lastModifiedId, tag, values`; storeId 1/tenantId 1 and storeId 3/tenantId 2). Click **Copy JSON Payload** and paste into a scratch editor. Report the copy status text exactly (`copied (clipboard API)`, `copied (selection copy)` or "not copied … select manually").
+10. **Endpoint** — in Manual Export the status says "the URL is not used". Select **Direct API Submission**, replace the URL with `https://l10n.example.invalid/api/bulkupsert`. Expected: `Entered`, `Syntax: VALID_SYNTAX`, `Allowlisted destination: no · transport HTTPS`, `Approved live destination: no`, blockers; the JSON body is unchanged. Click **Reset to Default** (default URL, allowlisted, plain HTTP, still not approved), then select **Manual Export** again.
+11. **Host confirmation** — note the review code in the view, click **Confirm review (host dialog)**. Expected: Cursor shows its own dialog with the same review code, the three entries, brands, tags and record count, and two checkboxes. Tick both and accept. Expected: `Last confirmation request: ACCEPTED …`, `Server confirmation state: CONFIRMED (review code …)`, `Execution authorization: NOT_GRANTED`. If no dialog appears, ask the agent:
+    > Call `localization_confirm_review` with the reviewSessionId, planId and expectedFingerprint shown in the review.
+
+    Record which path produced the dialog (app-originated or agent-originated).
+12. **Invalidation** — remove the `cop_locales` chip. Expected: the confirmation is gone (history entry INVALIDATED, reason "the review changed…") and the review code changes.
+13. **Decline / cancel** — confirm again and **decline**; then again and **close/cancel** the dialog. Expected: `declined` / `cancelled`, nothing confirmed, no automatic new dialog.
+14. **Execution and replacement stay disabled** — **Send to API (blocked)** stays disabled with reasons (no live transport, BLK-001…006, BLK-007); **Replace source text (not available)** stays disabled; `cd ~/lmcp-draft-smoke && git status --short` still shows only the two fixture changes.
+
+Evidence to record: Cursor version, build line, state source (native/fallback), copy status text, which confirmation path showed Cursor's dialog, the outcome texts of steps 11 and 13, and whether the agent saw structured data. Delete the fixture afterwards: `rm -rf ~/lmcp-draft-smoke`.
+
+---
+
 # Manual Cursor Smoke Test — PHASE 06 (Payload plan & independent JSON export)
 
 Purpose: verify in Cursor that a LOCALLY_VALIDATED translation draft becomes an exact bulkupsert JSON payload for selected brands and tags, that the JSON can be exported independently, and that live execution is blocked. Synthetic project only; no request is sent anywhere (the MCP contains no network transport). Duration ≈ 10 minutes after the PHASE 05 steps. Expected results were produced by the compiled server (build `cb9188f32ce6`) with the official MCP SDK client and synthetic proposals (Claude Code, 2026-12-08); the Cursor GUI is not yet verified.

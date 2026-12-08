@@ -118,7 +118,7 @@ export interface DraftRevision extends DraftEvidence {
 export const NOT_MEANING: readonly string[] = Object.freeze([
   "not remotely unique (the localization API / BFF was not checked)",
   "not API-approved and no request was sent",
-  "not human-approved (the trusted review is PHASE 07)",
+  "not human-reviewed (a review confirmation happens only in the host dialog of localization_confirm_review, and is review-only)",
   "translation quality not guaranteed (structural checks only)",
   "not safe to replace source (replacement is PHASE 08)",
   "localization of the change set is not complete when the extraction is PARTIAL",

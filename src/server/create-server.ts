@@ -14,6 +14,8 @@ import { createDraftStore } from "../draft/store.js";
 import { registerDraftTools } from "../tools/drafts.js";
 import { createPlanStore } from "../payload/plan-store.js";
 import { registerPayloadPlanTools } from "../tools/payload-plan.js";
+import { createReviewSessionStore } from "../review/session-store.js";
+import { registerReviewTools } from "../tools/review.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
 import { registerAppProbe } from "../tools/app-probe.js";
@@ -77,6 +79,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
     scopeStore: createScopeStore({ maxScopes: scopeConfig.maxScopes, ttlMs: scopeConfig.ttlMs }),
     profileStore: createProfileStore({ maxProfiles: effectiveConfig.intel.maxProfiles, ttlMs: effectiveConfig.intel.ttlMs }),
     extractionStore: createExtractionStore({ maxExtractions: effectiveConfig.extraction.maxExtractions, ttlMs: effectiveConfig.extraction.ttlMs }),
+    reviewSessions: createReviewSessionStore({ maxSessions: effectiveConfig.review.maxSessions, ttlMs: effectiveConfig.review.ttlMs }),
     planStore: createPlanStore({ maxPlans: effectiveConfig.payloadPlans.maxPlans, ttlMs: effectiveConfig.payloadPlans.ttlMs }),
     draftStore: createDraftStore({ maxDrafts: effectiveConfig.translation.maxDrafts, ttlMs: effectiveConfig.translation.ttlMs, maxReservations: effectiveConfig.translation.maxReservations }),
     registeredTools,
@@ -99,6 +102,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
   registerExtractionTools(ctx);
   registerDraftTools(ctx);
   registerPayloadPlanTools(ctx);
+  registerReviewTools(ctx);
 
   return { server, observations };
 }

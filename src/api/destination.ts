@@ -118,7 +118,7 @@ export function evaluateDestination(entered: string | null, policy: DestinationP
   else if (canonical === null) blockers.push(`destination syntax invalid: ${syntax?.status === "INVALID" ? syntax.reasons.join("; ") : "empty"}`);
   else if (!allowlistSource) blockers.push(`destination is not allowlisted (compiled-in owner default or the owner destinations file ${policy.fileStatus === "REJECTED" ? `— file REJECTED: ${policy.problems.join("; ")}` : policy.fileStatus === "ABSENT" ? "— file absent" : ""})`.trim());
   if (transport === "PLAIN_HTTP") blockers.push("plain HTTP transport: blocked until the owner/security confirmation of BLK-005 (request contents would travel unencrypted)");
-  blockers.push("live execution is never approved in PHASE 06: trusted human approval bound to the exact plan and destination is PHASE 07 (BLK-007)");
+  blockers.push("live execution is never approved: no live transport exists (ADR-067) and a review confirmation never authorizes execution (BLK-007)");
   return {
     entered,
     syntax,

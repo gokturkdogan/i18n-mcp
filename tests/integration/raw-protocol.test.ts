@@ -276,6 +276,41 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
+  it("PHASE 07: interactive review open/update/confirm through the compiled server; no elicitation capability → unsupported (AC-064, AC-068)", async () => {
+    const repo = nuxtDraftRepo();
+    try {
+      applyDraftChangeSet(repo);
+      const scopeId = ((await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false })).structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extractionId = ((await call("localization_extract_static_texts", { scopeId, profileId })).structuredContent as { extraction: { extractionId: string } }).extraction.extractionId;
+      const prepared = (await call("localization_prepare_translation_draft", { extractionId })).structuredContent as { draft: { draftId: string }; candidates: Array<{ candidateId: string; tr: string; context: { component: string } }> };
+      const id = (tr: string, component: string) => prepared.candidates.find((c) => c.tr === tr && c.context.component === component)?.candidateId as string;
+      await call("localization_propose_translations", {
+        draftId: prepared.draft.draftId,
+        expectedRevision: 1,
+        proposals: [
+          { candidateId: id("Keşfet", "CampaignBanner"), key: "campaign.cta.discover", en: "Discover" },
+          { candidateId: id("Keşfet", "ProductDetail"), key: "productDetail.actions.discover", en: "Discover" },
+          { candidateId: id("Ücretsiz Kargo", "ProductDetail"), key: "productDetail.shipping.freeShipping", en: "Free Shipping" },
+        ],
+      });
+      const open = await call("localization_open_review", { draftId: prepared.draft.draftId, draftRevision: 2 });
+      const sid = (open.structuredContent as { reviewSessionId: string }).reviewSessionId;
+      expect(open.content.map((c) => c.text).join("\n")).toContain(`[localization-mcp review-session ${sid}]`);
+      expect(open.structuredContent).toMatchObject({ selection: { brandIds: [], tags: ["atlas"] }, plan: null });
+      const updated = (await call("localization_update_review", { reviewSessionId: sid, requestRevision: 1, brandIds: ["beymen"] })).structuredContent as { plan: { planId: string; fingerprint: string; json: string; counts: { records: number } } };
+      expect(updated.plan.counts.records).toBe(3);
+      expect((JSON.parse(updated.plan.json) as unknown[]).length).toBe(3);
+      const before = server.rawLines.length;
+      const confirmed = await call("localization_confirm_review", { reviewSessionId: sid, planId: updated.plan.planId, expectedFingerprint: updated.plan.fingerprint });
+      expect(confirmed.structuredContent).toMatchObject({ outcome: "unsupported", confirmed: false, executionAuthorization: "NOT_GRANTED", apiRequestSent: false });
+      // No elicitation request was written to stdout for a client without the capability.
+      expect(server.rawLines.slice(before).some((l) => l.includes("elicitation/create"))).toBe(false);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   it("errors are structured too", async () => {
     const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
     expect(r.isError).toBe(true);

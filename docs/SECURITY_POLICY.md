@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-08 (§4.4f PHASE 06) |
+| Last updated | 2026-12-08 (§4.4g PHASE 07) |
 
 ## 1. Assets
 
@@ -126,6 +126,13 @@
 - Production code contains no network transport (static guard unchanged); the client foundation uses an injected transport and is exercised only with synthetic transports. No Beymen host, BFF or localization API is contacted; synthetic responses never establish API behavior.
 - The owner destinations file is read from the user config directory only (regular file, owner-only, ≤ 16 KiB, strict schema, fail closed); it narrows destinations but is never trusted approval (the agent can edit files). Plain HTTP stays blocked (BLK-005). Exact-URL matching only.
 - Exports state that remote verification is NOT_CHECKED and that exporting authorizes nothing.
+
+### 4.4g Interactive review and review confirmation (PHASE 07)
+- The review consumes only server-owned state (draft at its current revision, its extraction, scope and profile, all fully revalidated). Update inputs accept candidate IDs with key/English edits, candidate IDs to keep (inside the original boundary only), registry brand IDs, tags, a workflow mode and an endpoint to assess — never Turkish values, paths, ranges, payloads, headers or approval fields (strict schemas reject unknown properties).
+- Review sessions are server-generated UUIDs, bounded (`review.maxSessions`), expiring (`review.ttlMs`), in memory only; unknown, malformed, expired or evicted sessions fail closed; no "latest session" fallback. Request revisions must increase strictly.
+- The review confirmation is produced only by the host's elicitation dialog for a frozen, fully revalidated plan; tool input, app metadata, tool visibility and the destinations file never confirm anything. It is review-only (`executionAuthorization: NOT_GRANTED`), bound to a binding digest, invalidated by any change and expires (`review.confirmationTtlMs`). Late, cross-plan, cross-session and stale-evidence answers are discarded; nothing is retried automatically. Residual risk: an agent may trigger the dialog without being asked; the answer still comes from the host UI, and the dialog shows the review code and content.
+- The page embeds no repository data, renders untrusted values as text only (no `innerHTML`, `eval`, `Function`, `document.write`), loads no external script/style/font, uses no `fetch`/XHR/WebSocket/beacon/EventSource and does not navigate; the host's CSP/sandbox stays in force (no CSP relaxation requested).
+- No network transport, execution tool, source write or Git mutation was added; the static side-effect guards are unchanged apart from allowing the endpoint property on `localization_update_review`.
 
 ### 4.5 Secrets
 
