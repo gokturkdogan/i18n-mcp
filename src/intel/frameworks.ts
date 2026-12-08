@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import type { NuxtAppContext } from "./nuxt.js";
 import { sanitizeExcerpt } from "./rules.js";
 
 /**
@@ -45,11 +46,11 @@ export const MECHANISMS: Array<{ id: MechanismId; packages: string[]; support: M
   { id: "ngx-translate", packages: ["@ngx-translate/core"], support: "KEY_RECOGNITION_PARTIAL" },
   { id: "transloco", packages: ["@jsverse/transloco", "@ngneat/transloco"], support: "DETECTED_ONLY" },
   { id: "angular-localize", packages: ["@angular/localize"], support: "DETECTED_ONLY" },
-  { id: "vue-i18n", packages: ["vue-i18n", "@intlify/core-base"], support: "DETECTED_ONLY" },
+  { id: "vue-i18n", packages: ["vue-i18n", "@intlify/core-base"], support: "KEY_RECOGNITION_PARTIAL" },
   { id: "react-intl", packages: ["react-intl", "@formatjs/intl"], support: "DETECTED_ONLY" },
   { id: "lingui", packages: ["@lingui/core", "@lingui/react", "@lingui/macro"], support: "DETECTED_ONLY" },
   { id: "svelte-i18n", packages: ["svelte-i18n"], support: "DETECTED_ONLY" },
-  { id: "nuxt-i18n", packages: ["@nuxtjs/i18n"], support: "DETECTED_ONLY" },
+  { id: "nuxt-i18n", packages: ["@nuxtjs/i18n"], support: "KEY_RECOGNITION_PARTIAL" },
   { id: "polyglot", packages: ["node-polyglot"], support: "DETECTED_ONLY" },
 ];
 
@@ -68,6 +69,12 @@ export function packageOf(specifier: string): string | null {
   if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.startsWith("node:")) return null;
   const parts = specifier.split("/");
   return specifier.startsWith("@") ? (parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null) : (parts[0] ?? null);
+}
+
+/** Declared dependency ranges of a package.json (JSON data; empty when malformed). */
+export function manifestDependencies(text: string): Map<string, string> {
+  const m = parseManifest({ path: "package.json", text });
+  return new Map([...m.deps.entries()].map(([k, v]) => [k, v.version]));
 }
 
 export interface ManifestInput {
@@ -96,7 +103,10 @@ export interface FrameworkReport {
   applications: ApplicationReport[];
   configFiles: Array<{ path: string; indicates: string }>;
   installedVersionsVerified: false;
-  extractionSupport: "NOT_IMPLEMENTED (PHASE 04)";
+  /** Extraction adapters by file type (detection never implies extraction support beyond these). */
+  extractionSupport: string;
+  /** Nuxt applications: srcDir, aliases, @nuxtjs/i18n registration and auto-import evidence (static, data only). */
+  nuxt: NuxtAppContext[];
   /** Mechanisms detected anywhere (declared or imported). */
   mechanisms: Array<{ id: MechanismId; support: MechanismSupport; applications: string[] }>;
 }
@@ -235,7 +245,8 @@ export function detectFrameworks(manifests: readonly ManifestInput[], configPath
     applications,
     configFiles,
     installedVersionsVerified: false,
-    extractionSupport: "NOT_IMPLEMENTED (PHASE 04)",
+    extractionSupport: "html@1 (.html, .htm); vue-sfc@1 (.vue templates). Other detected frameworks have no extraction adapter (BLK-008).",
+    nuxt: [],
     mechanisms: [...mechanisms.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.id < b.id ? -1 : 1)),
   };
 }

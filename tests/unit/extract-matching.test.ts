@@ -90,6 +90,12 @@ describe("REQ-GIT-006 / REQ-GIT-011 occurrence-aware matching (EXTRACTION_POLICY
     expect(view(fresh)).toEqual(["Eski Sayfa:MOVED_UNCHANGED", "Yepyeni:ADDED"]);
   });
 
+  it("ADR-059 a weak positional MODIFIED whose new value equals an unchanged identical sibling is AMBIGUOUS (PHASE 04.1)", () => {
+    const m = match("<ul>\n<li>Aynı</li>\n<li>Başka</li>\n</ul>\n", "<ul>\n<li>Aynı</li>\n<li>Aynı</li>\n</ul>\n");
+    resolved(["a.html", m]);
+    expect(m.current.filter((c) => c.occurrence.status === "CANDIDATE_CONTEXT").map((c) => `${c.classification}:${c.reason ?? ""}`)).toEqual(["UNCHANGED:", "AMBIGUOUS:REPEATED_IDENTICAL_SIBLINGS"]);
+  });
+
   it("Case I / ambiguity: identical repeated siblings and more additions than deletions are AMBIGUOUS", () => {
     const m = match("<ul>\n<li>Aynı</li>\n<li>Aynı</li>\n</ul>\n", "<ul>\n<li>Aynı</li>\n<li>Aynı</li>\n<li>Aynı</li>\n</ul>\n");
     resolved(["a.html", m]);

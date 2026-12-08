@@ -404,7 +404,8 @@ describe("REQ-KEY-013 coverage states (absence of a key is not proof it is unuse
     ["PARSE_ERRORS", [ok, file("src/broken.ts", "const = ;")], {}],
     ["MALFORMED_RESOURCES", [ok, file("locales/tr.json", "{", "resource")], {}],
     ["UNSUPPORTED_RESOURCE_FORMATS", [ok, file("locales/tr.yaml", "a: b", "unsupported-resource")], {}],
-    ["UNANALYZED_SOURCE_FORMATS", [ok, file("src/App.vue", "<template>{{ $t('x') }}</template>", "template-source")], {}],
+    // PHASE 04.1: .vue is analysed by the vue-sfc key analysis; Svelte remains an unanalysed source format.
+    ["UNANALYZED_SOURCE_FORMATS", [ok, file("src/App.svelte", "<p>{$_('x')}</p>", "template-source")], {}],
     ["EXCLUDED_RELEVANT_FILES", [ok], { excludedRelevant: [{ path: "locales/big.json", reason: "FILE_TOO_LARGE" }] }],
     ["UNSUPPORTED_LOCALIZATION_MECHANISMS", [ok], { unsupportedMechanisms: () => ["react-intl"] }],
     ["HEURISTIC_LOCALIZATION_CALLS", [ok, file("src/h.ts", 'import { translate } from "./lang";\ntranslate("x.y");\n')], {}],

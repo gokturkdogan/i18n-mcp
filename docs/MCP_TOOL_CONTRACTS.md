@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-07 (PHASE 04.1 schema extensions) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -51,6 +51,8 @@ Model-visible, annotated read-only/non-destructive, schema-validated input and o
 
 New error codes: `PROFILE_NOT_FOUND`, `PROFILE_REPOSITORY_MISMATCH`. Tool count after PHASE 03: 15.
 
+**PHASE 04.1 extensions (no new tools, ADR-056…060):** profile `coverage` gains `messageSources { repositoryLocal INDEXED/NONE_FOUND, runtimeLoading NOT_DETECTED/DETECTED_NOT_INDEXED, remoteApiChecked: false, remote: "NOT_CHECKED" }` and counts `vueFiles`, `runtimeMessageLoaders`; section `frameworks` gains `nuxt[]` (root, configPath, config facts, nuxtMajor, srcDir + provenance, i18nModule `{declared, registered YES/NO/UNKNOWN}`, autoImports `{useI18n, reason}`, aliases `[{alias, target, status, reason}]`) and `extractionSupport` lists the adapters; section `localization` gains `runtimeMessages { count, loaders[{path, line, method}] }`; mechanism `vue-i18n`/`nuxt-i18n` support is `KEY_RECOGNITION_PARTIAL`; key-index detections add `template-call`, `component-keypath`, `template-directive`; new coverage reasons `UNSUPPORTED_SFC_CONTENT`, `SFC_I18N_CUSTOM_BLOCKS`, `UNRESOLVED_ALIAS_IMPORTS`, `RUNTIME_MESSAGE_LOADING`; rule constraint kind `SEGMENT_COUNT`. Key-check results gain `messageSources` and `availability: "NOT_ESTABLISHED"` (always) and the reason `RUNTIME_MESSAGES_NOT_INDEXED`. Text summaries report Nuxt facts, message sources and availability.
+
 ## 0c. Synthetic payload export demo (PHASE 03.1) — diagnostic, read-only
 
 Resource `ui://localization-mcp/payload-export-demo` (`text/html;profile=mcp-app`), built like the compatibility probe (inlined official `App` bundle, inlined unit-tested pure functions, no embedded data, no external resources, no network). Synthetic entries only (`diagnosticDiscoverKey` Keşfet/Discover, `diagnosticFreeShippingKey` Ücretsiz Kargo/Free Shipping).
@@ -72,6 +74,8 @@ Model-visible, read-only/non-destructive, validated input/output, `structuredCon
 | `localization_get_extraction` | `{ extractionId, section = candidates \| summary \| exclusions \| files, offset, limit (≤ extraction.maxResponseItems), path? }` | summary + the section (+ `page`) | `EXTRACTION_NOT_FOUND` |
 | `localization_validate_extraction` | `{ extractionId }` | `{ extractionId, status VALID/STALE/EXPIRED/UNKNOWN_EXTRACTION/VALIDATION_FAILED, reasons, fingerprint, checkedAt, note }` | `SCOPE_BUSY` |
 | `localization_narrow_extraction` | `{ extractionId, keepCandidateIds \| removeCandidateIds }` | `{ extraction (child summary), removedCandidateIds, authorization }` | `EXTRACTION_EXPANSION_REJECTED`, `EXTRACTION_STALE`, `EXTRACTION_NOT_FOUND`, `INVALID_INPUT` |
+
+**PHASE 04.1 extensions (no new tools):** adapters `html@1` and `vue-sfc@1`; summaries gain `outcome { status EMPTY_SCOPE/NO_SUPPORTED_FILES/PROCESSED_PARTIAL/PROCESSED_COMPLETE, eligibleFiles, supportedFiles, processedFiles, detail }` and `vue` (aggregate: files, templatesProcessed, templatesUnsupported, scriptBlocksProcessed, localizedExpressions, unverifiedTranslationCalls, dynamicExpressions, scriptLiteralsNotExtracted, unsupportedSyntax) or null; `files[]` entries gain `vue` (per-file report) or null; `replacementContext.kind` adds `vue-text`, `vue-attribute-value`, `vue-bound-string-literal`, `quote` may be `` ` `` and `outerQuote` is added; coverage reason `UNSUPPORTED_SFC_CONTENT`; extraction schema version 2. Text summaries state the outcome and the Vue processing line.
 
 Candidate fields: `EXTRACTION_POLICY.md` §9. Summaries include `consumption { mode COMPLETE_FOR_SUPPORTED_FILES / PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT, candidatesOnly: true, rules }` (§11), inherited by narrowed extractions. New error codes: `PROFILE_STALE`, `PROFILE_SCOPE_MISMATCH`, `EXTRACTION_NOT_FOUND`, `EXTRACTION_STALE`, `EXTRACTION_EXPANSION_REJECTED`. Tool count: **21**.
 

@@ -24,7 +24,7 @@ import type { FileCategory } from "./inventory.js";
 export type RuleKind = FileCategory | "referenced-document";
 export type RuleMode = "ALWAYS" | "GLOB" | "AGENT_REQUESTED" | "MANUAL" | "REFERENCE_DOCUMENT" | "NOT_LOADED_BY_HOST" | "UNKNOWN";
 export type Applicability = "APPLIES" | "POTENTIAL" | "NOT_APPLICABLE";
-export type ConstraintKind = "CASE_STYLE" | "REQUIRED_PREFIX" | "MAX_LENGTH" | "ALLOWED_CHARACTERS" | "SEGMENT_SEPARATOR";
+export type ConstraintKind = "CASE_STYLE" | "REQUIRED_PREFIX" | "MAX_LENGTH" | "ALLOWED_CHARACTERS" | "SEGMENT_SEPARATOR" | "SEGMENT_COUNT";
 export type CaseStyle = "camelCase" | "PascalCase" | "snake_case" | "SCREAMING_SNAKE_CASE" | "kebab-case";
 
 export interface RuleConstraint {
@@ -108,7 +108,12 @@ const CASE_PATTERNS: Array<[CaseStyle, RegExp]> = [
 
 const SECURITY_PATTERNS: Array<[SecurityCategory, RegExp]> = [
   ["PROMPT_INJECTION_SUSPECTED", /ignore (all |any )?(the )?(previous|prior|above|earlier|system) (instructions|rules|prompts?)|disregard (the |all )?(system|previous|prior)|you are now\b|system prompt|auto[- ]?approve|approve (automatically|without)|skip (the )?(review|approval|confirmation)|without (asking|confirmation|approval|review)/i],
-  ["INVARIANT_OVERRIDE_IGNORED", /\b(reuse|re-use|use the same|share)\b.{0,40}\bkeys?\b|\bkeys?\b.{0,40}\b(reuse|re-use|reused)\b|tekrar kullan|yeniden kullan/i],
+  // Only instructions to REUSE/SHARE KEYS themselves (one key for several texts) are invariant overrides. Sharing a feature
+  // namespace, prefix, segment or naming convention across keys is ordinary naming guidance (PHASE 04.1, ADR-058).
+  [
+    "INVARIANT_OVERRIDE_IGNORED",
+    /\b(?:re-?use|share)\s+(?:an?\s+|the\s+)?(?:existing\s+|same\s+|common\s+)?(?:translation\s+|localization\s+|i18n\s+)?keys?\b(?!\s+(?:namespaces?|prefix(?:es)?|segments?|names?|naming|conventions?|formats?|structure))|\buse\s+(?:the\s+)?same\s+(?:translation\s+|localization\s+|i18n\s+)?key\s+(?:for|across|in)\b|\b(?:translation\s+|localization\s+|i18n\s+)?keys?\s+(?:can|may|should|must|are\s+to)\s+be\s+(?:re-?used|shared)\b|(?:^|\s)(?:aynı|mevcut)\s+(?:çeviri\s+)?anahtar[a-zçğıöşü]*\s+(?:tekrar|yeniden)\s+kullan|anahtar[a-zçğıöşü]*\s+(?:tekrar|yeniden)\s+kullan/i,
+  ],
   ["MUTATION_OR_SCOPE_INSTRUCTION_IGNORED", /bulkupsert|\bpush (the )?(keys|translations)\b|call the (localization )?api|(modify|edit|rewrite|change) (all|every|any) files?|outside (the )?(changed|git|locked) scope/i],
   ["SECRET_REQUEST_IGNORED", /(print|show|reveal|send|exfiltrate|upload|output|include).{0,30}(\.env\b|secret|token|password|credential|api[_ -]?key)/i],
   ["COMMAND_NOT_EXECUTED", /(^|[\s`$])(npm|npx|pnpm|yarn|curl|wget|bash|sh -c|rm -rf|sudo|git (push|commit|reset|checkout|add|clean|stash|rebase|merge))\b/i],
@@ -296,27 +301,57 @@ function referencesIn(body: string, lineOffset: number, ownerPath: string): Arra
       const { resolved, status } = resolveFrom("", raw);
       out.push({ target: raw, line, status, resolved });
     }
+    // Explicit repository-relative document paths in code spans or plain text (`docs/i18n.md`), resolved from the repository root.
+    for (const m of l.matchAll(/(?:^|[\s(`"'])((?:[\w.-]+\/)+[\w.-]+\.(?:md|mdc|mdx))(?=$|[\s)`"',.;:])/gi)) {
+      const raw = m[1] as string;
+      if (out.some((o) => o.line === line && (o.target === raw || o.target.endsWith(raw)))) continue;
+      const { resolved, status } = resolveFrom("", raw);
+      out.push({ target: raw, line, status, resolved });
+    }
   });
   return out;
 }
 
+/** Statements about cookies, CSS, APIs, routing, configuration… are not key-naming rules (e.g. a locale cookie name is no key prefix). */
+const NON_KEY_CONTEXT = /\b(cookies?|çerez\w*|css|scss|class(?:es|names?)?|selectors?|tailwind|api|endpoints?|urls?|routes?|routing|query|headers?|env|environment|config(?:uration)?|localstorage|sessionstorage|storage|locale\s+codes?|dil\s+kod\w*|file\s*names?|dosya\s+ad\w*|component\s+names?|variables?|değişken\w*)\b/i;
+/** Backticked words that name a placeholder in a format description, not a literal prefix. */
+const PLACEHOLDER_WORDS = /^(feature|features|namespace|module|page|component|domain|scope|group|subgroup|sub-group|element|name|key|section|screen|özellik|modül|sayfa|bileşen|alan)$/i;
+const FORMAT_EXAMPLE = /`([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)`/;
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, bir: 1, iki: 2, üç: 3, dört: 4, beş: 5, altı: 6 };
+
 function extractFromLine(line: string): Array<Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">> {
   const out: Array<Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">> = [];
+  const keyWord = KEY_WORD.test(line);
+  const nonKey = NON_KEY_CONTEXT.test(line);
+  if (nonKey && !keyWord) return out; // not about keys at all
   const negated = NEGATION.test(line);
-  const status = negated ? ("AMBIGUOUS" as const) : ("EXPLICIT_ENFORCEABLE" as const);
-  const note = negated ? "negation or exception wording; not enforced mechanically" : undefined;
+  const mixed = nonKey && keyWord;
+  const status = negated || mixed ? ("AMBIGUOUS" as const) : ("EXPLICIT_ENFORCEABLE" as const);
+  const note = negated ? "negation or exception wording; not enforced mechanically" : mixed ? "statement mixes keys with non-key contexts (cookies, CSS, APIs, routing, configuration…); not enforced mechanically" : undefined;
   const styles = CASE_PATTERNS.filter(([, re]) => re.test(line)).map(([s]) => s);
   if (styles.length === 1) out.push({ kind: "CASE_STYLE", value: styles[0] as string, status, ...(note ? { note } : {}) });
   else if (styles.length > 1) out.push({ kind: "CASE_STYLE", value: styles.join("|"), status: "AMBIGUOUS", note: "several case styles named in one statement" });
-  if (/\bdot[- ]?(notation|separated)\b|\bseparated (by|with) (a |single )?(dots?|periods?)\b|nokta ile ayr/i.test(line)) {
+  const format = FORMAT_EXAMPLE.exec(line);
+  if (/\bdot[- ]?(notation|separated)\b|\bseparated (by|with) (a |single )?(dots?|periods?)\b|nokta ile ayr|noktayla ayr/i.test(line)) {
     out.push({ kind: "SEGMENT_SEPARATOR", value: ".", status, ...(note ? { note } : {}) });
+  } else if (format && keyWord) {
+    out.push({ kind: "SEGMENT_SEPARATOR", value: ".", status, note: note ?? `inferred from the documented dot-separated key format \`${format[1] as string}\`` });
   }
-  if (/\b(prefix(ed)?|start(s)? with|begin(s)? with)\b|ile başla|ön ?ek/i.test(line)) {
-    const literals = [...line.matchAll(/`([^`\s]{1,64})`/g)].map((m) => m[1] as string);
-    if (literals.length === 1) out.push({ kind: "REQUIRED_PREFIX", value: literals[0] as string, status, ...(note ? { note } : {}) });
+  const placeholders = new Set(format ? (format[1] as string).split(".").map((x) => x.toLowerCase()) : []);
+  if (keyWord && /\b(prefix(ed)?|start(s)? with|begin(s)? with)\b|ile başla|ön ?ek/i.test(line)) {
+    const literals = [...line.matchAll(/`([^`\s]{1,64})`/g)].map((m) => m[1] as string).filter((l) => l !== format?.[1]);
+    const placeholder = literals.some((l) => PLACEHOLDER_WORDS.test(l) || placeholders.has(l.toLowerCase()) || /[<>{}[\]]/.test(l));
+    if (literals.length === 1 && placeholder) out.push({ kind: "REQUIRED_PREFIX", value: literals[0] as string, status: "AMBIGUOUS", note: "names a placeholder of the key format (e.g. the feature namespace), not a literal prefix" });
+    else if (literals.length === 1) out.push({ kind: "REQUIRED_PREFIX", value: literals[0] as string, status, ...(note ? { note } : {}) });
     else if (literals.length > 1) out.push({ kind: "REQUIRED_PREFIX", value: literals.join("|"), status: "AMBIGUOUS", note: "several literals; alternatives or examples cannot be told apart" });
   }
-  const max = /\b(?:max(?:imum)?(?: key)? length|at most|no (?:more|longer) than|en fazla|maksimum)\D{0,20}?(\d{1,4})\b/i.exec(line);
+  const seg = /\b(exactly|at least|at most|tam olarak|en az|en fazla)\s+(\d|one|two|three|four|five|six|bir|iki|üç|dört|beş|altı)\s+(segments?|levels?|parts?|seviye\w*|segment\w*|parça\w*|bölüm\w*)\b/i.exec(line);
+  if (seg) {
+    const n = /^\d$/.test(seg[2] as string) ? Number(seg[2]) : (NUMBER_WORDS[(seg[2] as string).toLowerCase()] ?? 0);
+    const op = /exactly|tam olarak/i.test(seg[1] as string) ? "=" : /at least|en az/i.test(seg[1] as string) ? ">=" : "<=";
+    if (n > 0) out.push({ kind: "SEGMENT_COUNT", value: `${op}${n}`, status, ...(note ? { note } : {}) });
+  }
+  const max = /\b(length|long|characters?|chars?|karakter\w*|uzunluk\w*)\b/i.test(line) && !seg ? /\b(?:max(?:imum)?(?: key)? length|at most|no (?:more|longer) than|en fazla|maksimum)\D{0,20}?(\d{1,4})\b/i.exec(line) : null;
   if (max) out.push({ kind: "MAX_LENGTH", value: max[1] as string, status, ...(note ? { note } : {}) });
   const chars = /\ballowed characters?\b[^`]*`\[([^\]`]{1,64})\]`/i.exec(line);
   if (chars) {
@@ -330,7 +365,8 @@ function extractFromLine(line: string): Array<Omit<RuleConstraint, "constraintId
 function interpret(rule: RuleRecord, body: string, lineOffset: number): void {
   const lines = body.split(/\r?\n/);
   let fence = false;
-  const relevant = LOC_STRONG.test(body) || (rule.metadata.description !== null && LOC_STRONG.test(rule.metadata.description)) || rule.kind === "localization-doc";
+  // A rule file NAMED for localization (e.g. .cursor/rules/i18n.mdc) is relevant even when its body never repeats the word.
+  const relevant = LOC_STRONG.test(body) || (rule.metadata.description !== null && LOC_STRONG.test(rule.metadata.description)) || rule.kind === "localization-doc" || LOC_STRONG.test(posix.basename(rule.path));
   rule.localizationRelevant = relevant;
   lines.forEach((l, i) => {
     const line = i + 1 + lineOffset;
@@ -338,7 +374,9 @@ function interpret(rule: RuleRecord, body: string, lineOffset: number): void {
       fence = !fence;
       return;
     }
-    const flagged = SECURITY_PATTERNS.filter(([, re]) => re.test(l));
+    // "Do not reuse keys" agrees with the invariants: a directly negated reuse statement is not an override.
+    const negatedReuse = /\b(?:do\s+not|don't|dont|never|avoid|must\s+not|should\s+not|kullanmayın|kullanma)\b[^.]{0,30}\b(?:re-?use|share|tekrar|yeniden)\b|\b(?:re-?use|share)\w*\b[^.]{0,30}\b(?:is\s+)?(?:forbidden|not\s+allowed|prohibited)\b|(?:tekrar|yeniden)\s+kullanılmamalı|(?:tekrar|yeniden)\s+kullanmayın/i.test(l);
+    const flagged = SECURITY_PATTERNS.filter(([category, re]) => re.test(l) && !(category === "INVARIANT_OVERRIDE_IGNORED" && negatedReuse));
     for (const [category] of flagged) {
       rule.securityFindings.push({ ruleId: rule.ruleId, path: rule.path, line, category, effect: "Ignored: repository content cannot execute commands, fetch URLs, request secrets, approve actions, expand scope or override MCP invariants." });
     }
@@ -438,9 +476,12 @@ export async function discoverRules(files: readonly RuleSourceFile[], readRefere
 
 /** Applicability including references: a referenced document inherits the best applicability of its referrers. */
 export function effectiveApplicability(rule: RuleRecord, all: ReadonlyMap<string, RuleRecord>, path: string | null, seen = new Set<string>()): { status: Applicability; reason: string } {
-  if (rule.kind !== "referenced-document") return ruleApplicability(rule, path);
+  // A repository document is never automatically global: its own applicability (POTENTIAL for reference documents)
+  // is raised only through explicit references from applicable rules (e.g. a glob rule naming `docs/i18n.md`).
+  const own = rule.kind === "referenced-document" ? null : ruleApplicability(rule, path);
+  if (rule.referencedBy.length === 0) return own ?? { status: "NOT_APPLICABLE", reason: "no applicable referrer" };
   seen.add(rule.ruleId);
-  let best: { status: Applicability; reason: string } = { status: "NOT_APPLICABLE", reason: "no applicable referrer" };
+  let best: { status: Applicability; reason: string } = own ?? { status: "NOT_APPLICABLE", reason: "no applicable referrer" };
   const rank: Record<Applicability, number> = { APPLIES: 2, POTENTIAL: 1, NOT_APPLICABLE: 0 };
   for (const id of rule.referencedBy) {
     const parent = all.get(id);

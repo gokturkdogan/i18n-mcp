@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-07 (PHASE 04.1 requirements added) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -111,6 +111,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-RULE-010 | Distinguish explicit enforceable, explicit semantic, inferred, ambiguous, conflicting and unknown rule evidence; never infer a mandatory rule from examples; report conflicts (including explicit vs inferred) instead of selecting silently. | [OWNER] (PHASE 03 brief §8–§9, §16) | REPOSITORY_INTELLIGENCE §4.5 |
 | REQ-RULE-011 | Follow referenced rule documents only inside the repository inventory, with bounded depth and cycle detection; never follow URLs or paths outside the repository. | [OWNER] (PHASE 03 brief §8) | REPOSITORY_INTELLIGENCE §4.4 |
 | REQ-RULE-012 | Detect frameworks and localization mechanisms from static evidence only (manifests as data, configuration file names, extensions, imports), per application root; never execute configuration or scripts; detection never implies extraction support. | [OWNER] (PHASE 03 brief §10–§11) | REPOSITORY_INTELLIGENCE §5–§6 |
+| REQ-RULE-013 | Rule interpretation distinguishes key reuse (an invariant override) from shared naming conventions (feature namespaces, prefixes); documented dot-separated formats imply the separator, segment counts only when explicitly stated; statements about cookies, CSS, APIs, routing or configuration never yield key constraints; repository documents apply only through explicit references; no project-specific rule is hard-coded. | [OWNER] (PHASE 04.1 brief) | REPOSITORY_INTELLIGENCE §4, ADR-058 |
 
 ### 5.4 Existing key index and uniqueness (REQ-KEY)
 
@@ -132,6 +133,9 @@ Format: `ID — statement — label — detailed in`.
 | REQ-KEY-014 | The diagnostic key checker separates existing-key, namespace, rule, dynamic and coverage outcomes; `NOT_FOUND_IN_REPOSITORY_INDEX` is never global uniqueness; remote API state is `NOT_CHECKED`. | [OWNER] (PHASE 03 brief §15) | REPOSITORY_INTELLIGENCE §9 |
 | REQ-KEY-015 | Repository profiles never expand, restore or override a Git scope; narrowing a scope never narrows the repository-wide key index; a profile never validates keys for another repository. | [OWNER] (PHASE 03 brief §4.4, §18) | REPOSITORY_INTELLIGENCE §2 |
 | REQ-KEY-016 | Profiles are server-owned, immutable and bounded; freshness is checked cheaply before key checks and fully on validation; a stale profile never becomes valid again; refresh creates a new profile identity. | [OWNER] (PHASE 03 brief §17, §19) | REPOSITORY_INTELLIGENCE §11–§12 |
+| REQ-KEY-017 | vue-i18n / @nuxtjs/i18n usages are recognized in scripts and Vue SFCs (script blocks and templates: `t()`, `$t()`, `$i18n.t()`, `<i18n-t keypath>`, `v-t`, constants), with explicit imports or Nuxt auto-imports ONLY when the application evidences @nuxtjs/i18n; shadowing and unrelated `t` functions are respected; dynamic keys stay uncertain with prefix/suffix. | [OWNER] (PHASE 04.1 brief) | REPOSITORY_INTELLIGENCE §6a, ADR-056 |
+| REQ-KEY-018 | Repository-local message coverage is distinguished from runtime/remote message sources: runtime loading is detected as code and never executed or fetched; remote availability is NOT_CHECKED; a local NOT_FOUND never establishes availability and bulkupsert is never an existence check. | [OWNER] (PHASE 04.1 brief) | REPOSITORY_INTELLIGENCE §9, ADR-060 |
+| REQ-KEY-019 | Nuxt aliases (`~`, `@`, `~~`, `@@`, evidence-gated `#shared`) resolve only to Git-enumerated files inside the repository from static evidence; virtual/generated modules are never resolved; `nuxt.config` and tsconfig are never executed and `.nuxt` is never generated or read. | [OWNER] (PHASE 04.1 brief) | REPOSITORY_INTELLIGENCE §5a, ADR-057 |
 
 ### 5.5 Static text extraction (REQ-EXT)
 
@@ -151,6 +155,9 @@ Format: `ID — statement — label — detailed in`.
 | REQ-EXT-012 | Language classification labels candidates for review and never removes structurally user-facing text. | [OWNER] (PHASE 04 brief §10) | EXTRACTION_POLICY §5 |
 | REQ-EXT-013 | Coverage distinguishes complete processing from unsupported adapters, framework syntax, parse errors, ambiguity, limits and incomplete move evidence; a zero-candidate result is not proof that nothing needs localization. | [OWNER] (PHASE 04 brief §16) | EXTRACTION_POLICY §10 |
 | REQ-EXT-014 | Source text, comments and attributes are untrusted data; extraction executes nothing and modifies nothing. | [OWNER] (PHASE 04 brief §18) | EXTRACTION_POLICY §3 |
+| REQ-EXT-015 | Vue 3 single-file components are processed by the `vue-sfc@1` adapter using official Vue parser APIs only (no compilation or execution): template static text, static user-facing attributes and provably static bound string literals, with exact full-file coordinates (UTF-16 offsets, bytes, BOM, line/column). | [OWNER] (PHASE 04.1 brief) | EXTRACTION_POLICY §3a, ADR-055 |
+| REQ-EXT-016 | Existing localized Vue expressions (`t()`, `$t()`, `<i18n-t>`, `v-t`) are never candidates; interpolation-split text, literals inside expressions, `v-pre`/`v-html`/`v-text` content and component properties are explicitly excluded (UNSUPPORTED/UNCERTAIN). | [OWNER] (PHASE 04.1 brief) | EXTRACTION_POLICY §3a |
+| REQ-EXT-017 | `<script>` content is never an extraction source; changes in unanalysed SFC content make coverage PARTIAL; an extraction states whether the scope was empty, had no supported files, or was processed completely or partially. | [OWNER] (PHASE 04.1 brief) | EXTRACTION_POLICY §3a, §10, ADR-060 |
 
 ### 5.6 Translation and key proposal (REQ-TR)
 
@@ -318,5 +325,11 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-041 | Wrong-repository or wrong-family profiles, stale scopes, stale profiles and changed sources are refused; stale extractions stay stale; narrowing cannot add candidates. | REQ-EXT-008, REQ-EXT-011 |
 | AC-042 | Unsupported adapters, framework syntax, parse errors and limits are reported as PARTIAL/BLOCKED, never as complete. | REQ-EXT-013 |
 | AC-043 | (Final review) A unique-id or attribute-signature anchored modification is MODIFIED while an identical old value added elsewhere is ADDED; reordering yields no candidate; existing text moved into a slot that held different text, or removed from a changed unsupported/unreadable source file, is never a candidate; technical aria-* attributes, template-expression attribute values and identifier-shaped exclusions never apply to legitimate visible text; PARTIAL coverage and consumption mode survive narrowing. | REQ-EXT-009…013 |
+| AC-044 | On the synthetic Nuxt project, only the new template text, the bound placeholder literal and the v-for text are candidates (exact byte ranges); a localized `t()` expression, text moved from an HTML file into a Vue file, interpolation-split text and a script literal are excluded; coverage is PARTIAL and the repository is byte-identical. | REQ-EXT-015…017 |
+| AC-045 | The profile reports Nuxt srcDir/aliases/module evidence, vue-i18n keys from templates, script setup, composables (auto-import) and alias-imported constants, runtime message loading with remote NOT_CHECKED; key checks report CONFLICT for existing keys, INVALID_RULE for `ProductDetailFreeShipping`, `product_detail_free_shipping`, `product.Detail.FreeShipping`, and UNCERTAIN with `availability: NOT_ESTABLISHED` for a new valid key. | REQ-KEY-017…019, REQ-RULE-013 |
+| AC-046 | An empty scope reports `EMPTY_SCOPE`, a scope without supported files `NO_SUPPORTED_FILES`, and changes inside an unsupported Vue template language PARTIAL — never complete processing. | REQ-EXT-017 |
+| AC-047 | Vue occurrences get the PHASE 04 protections: cross-file moves are MOVED_UNCHANGED, id-anchored modifications are MODIFIED, text moved from a script block is AMBIGUOUS, identical siblings are AMBIGUOUS. | REQ-EXT-010, REQ-EXT-015 |
+| AC-048 | `nuxt.config` and SFC scripts with side effects are never executed; no file is created, nothing changes, no network access occurs. | REQ-EXT-014, REQ-KEY-019 |
+| AC-049 | Feature-namespace sharing is not an invariant override while key reuse still is; a documented `feature.subGroup.element` camelCase format accepts `product.detail.freeShipping` and rejects the three invalid forms; cookie/CSS/API literals never become prefixes; a referenced `docs/i18n.md` inherits applicability and brace globs match. | REQ-RULE-013 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

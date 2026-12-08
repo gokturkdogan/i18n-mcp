@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Document status | Implemented in PHASE 04 (automated evidence); owner review pending |
-| Last updated | 2026-12-06 (final acceptance review corrections, ADR-054) |
-| Requirements | REQ-GIT-005…007, REQ-GIT-011, REQ-EXT-001…007, REQ-EXT-008…014, AC-005, AC-037…AC-042 |
-| Decisions | ADR-049…ADR-053; open: OD-044…OD-047, BLK-008 |
+| Document status | PHASE 04 accepted within limitations (owner, 2026-12-07); PHASE 04.1 Vue SFC adapter implemented (automated evidence on synthetic fixtures); owner review pending |
+| Last updated | 2026-12-07 (PHASE 04.1: `vue-sfc@1`, outcome distinctions, ADR-055/059/060) |
+| Requirements | REQ-GIT-005…007, REQ-GIT-011, REQ-EXT-001…017, AC-005, AC-037…AC-044, AC-046, AC-047 |
+| Decisions | ADR-049…ADR-055, ADR-059, ADR-060; open: OD-045…OD-048, BLK-008d |
 
 Authoritative semantics of PHASE 04 extraction. Tool shapes: `MCP_TOOL_CONTRACTS.md` §0d. Git scope semantics: `GIT_SCOPE_POLICY.md`; repository profile: `REPOSITORY_INTELLIGENCE.md`.
 
@@ -18,7 +18,7 @@ Extracts **newly added or modified user-facing static text occurrences** from th
 - Required: a `scopeId` and a `profileId` of the **same canonical repository** and the **same scope family** (`rootScopeId`); otherwise `PROFILE_REPOSITORY_MISMATCH` / `PROFILE_SCOPE_MISMATCH`.
 - Before extraction both are **fully** revalidated: scope revalidation (fresh collection) and full profile validation (re-enumeration and re-hash). Quick freshness checks are never sufficient (`SCOPE_STALE` / `PROFILE_STALE`).
 - Candidate sources: only **eligible scope files**, with their current content hash equal to the scope snapshot (else `STALE_SOURCE`). PHASE 02 exclusions are never targets (`AMBIGUOUS_RENAME`, `RANGES_UNRESOLVED`, unsafe/unsupported/ignored/deleted files, pure renames, hidden-flag blocks).
-- Context evidence (never candidates): other HTML files of the **original** scope — deleted files (baseline at the scope's HEAD), narrowed-out files, ambiguous-rename destinations and unresolved-range files — are read through the same path guard and hardened `cat-file` (no filters, no textconv) to detect moves and copies. A narrowed scope therefore cannot hide move evidence.
+- Context evidence (never candidates): other HTML and Vue files of the **original** scope — deleted files (baseline at the scope's HEAD), narrowed-out files, ambiguous-rename destinations and unresolved-range files — are read through the same path guard and hardened `cat-file` (no filters, no textconv) to detect moves and copies. A narrowed scope therefore cannot hide move evidence.
 - No caller-supplied file, content, offset or range is accepted.
 
 ## 3. Adapters (REQ-EXT-002, ADR-049, ADR-052)
@@ -26,9 +26,44 @@ Extracts **newly added or modified user-facing static text occurrences** from th
 | Adapter | Formats | Status |
 |---|---|---|
 | `html@1` (parse5 8.1.1, WHATWG tokenizer and tree builder, source locations) | `.html`, `.htm` | Implemented; synthetic fixtures only |
-| JSX/TSX, Vue SFC, Svelte, Angular template semantics, server templates | — | **Not implemented** (BLK-008, OD-044): changed files of these types are `UNSUPPORTED_ADAPTER`; coverage `PARTIAL` |
+| `vue-sfc@1` (`@vue/compiler-dom` 3.5.47 `parse`, `parseMode: "sfc"`; §3a) | `.vue` | Implemented (PHASE 04.1); synthetic fixtures only — actual Atlas verification pending (BLK-008d) |
+| JSX/TSX, Svelte, Angular template semantics, server templates | — | **Not implemented** (BLK-008): changed files of these types are `UNSUPPORTED_ADAPTER`; coverage `PARTIAL` |
 
 Separation: parsing (`html-adapter.ts`) → occurrence discovery and context classification (adapter) → baseline/current matching (`matching.ts`) → Git range eligibility and candidate creation (`engine.ts`) → snapshot (`store.ts`). Nothing is executed (no scripts, templates, expressions, DOM, configuration or dependencies). Generic HTML parsing of a framework template is **not** framework support: any framework syntax found in a node makes that node `UNSUPPORTED` and the file `PROCESSED_PARTIAL` (`FRAMEWORK_TEMPLATE_SYNTAX`); candidates from such files carry a warning.
+
+## 3a. Vue single-file components — `vue-sfc@1` (REQ-EXT-015…017, ADR-055)
+
+**Parsing.** The decoded text (BOM removed) is parsed by the official Vue parser in SFC mode; template expressions are parsed into syntax trees by the Vue parser and inspected as data. Nothing is compiled, transformed, rendered, bundled or executed; `<script>` is never evaluated. Vue offsets are UTF-16 offsets into the given text, i.e. full-file offsets (§6 applies unchanged: lines, columns, bytes with the BOM prefix).
+
+**Blocks.** Exactly one `<template>` without `lang` (or `lang="html"`), without `src` and without block directives is analysed. Other template forms (`lang="pug"`, external `src`, several template blocks, an SFC the parser cannot read) are **unsupported regions**: no occurrence is produced and any changed range inside them adds `UNSUPPORTED_SFC_CONTENT` (coverage PARTIAL). `<script>`/`<script setup>` content is never an extraction source; string literals that look like visible text (TypeScript parser; keys of `t()`/`useI18n`, imports, types, property names and comparisons excluded) become `UNSUPPORTED (SCRIPT_STRING_LITERAL_NOT_EXTRACTED)` occurrences, reported when a changed range touches them; script parse errors make the block an unsupported region. Script, style and custom-block content (incl. `<i18n>`) is plain-text **move evidence** (`POSSIBLE_MOVE_FROM_UNSUPPORTED_SOURCE`).
+
+**Candidate contexts (template only).**
+
+| Context | Example | Editable span / `replacementContext.kind` |
+|---|---|---|
+| Static text | `<p>Ücretsiz Kargo</p>` | trimmed text / `vue-text` |
+| Static user-facing attribute (HTML allowlist §4; `title`, `aria-label`, `aria-description`, `aria-placeholder`, `aria-roledescription`, `aria-valuetext` also on components) | `aria-label="Kapat"` | value without quotes / `vue-attribute-value` |
+| Provably static bound literal: `:attr` / `v-bind:attr` whose expression is exactly one string literal or substitution-free template literal, without escapes or entities | `:placeholder="'Ürün Ara'"` | literal content without its quotes / `vue-bound-string-literal` (`quote` = literal quote, `outerQuote` = attribute quote) |
+
+A `v-for` body is one source occurrence. Component slot text is a candidate (like custom elements in HTML).
+
+**Never candidates.**
+
+| Construct | Classification |
+|---|---|
+| `{{ t('…') }}`, `{{ $t('…') }}`, `:aria-label="t('…')"`, `$i18n.t()`, `v-t`, `<i18n-t>` | `ALREADY_LOCALIZED (VUE_I18N_EXPRESSION)` with vue-i18n/@nuxtjs/i18n evidence, else `UNCERTAIN`; an unbound `t()` (no `useI18n` destructuring in the SFC) is `UNCERTAIN (UNVERIFIED_TRANSLATION_FUNCTION)`; template-scope shadowing (`v-for`, slot props) is respected |
+| Text split by an interpolation (`Toplam {{ n }} ürün`) | `UNSUPPORTED (MIXED_INTERPOLATION)` |
+| Text split by elements or text-bearing components | `UNSUPPORTED (MIXED_INLINE_CONTENT)` |
+| Visible-looking literals inside expressions (ternaries, concatenation, arguments, `v-text`/`v-html`) and event handlers | `UNSUPPORTED (STRING_LITERAL_IN_EXPRESSION / …_IN_EVENT_HANDLER)` |
+| Bound literals with escapes or entities | `UNSUPPORTED (BOUND_LITERAL_ESCAPES / ENTITY_IN_BOUND_EXPRESSION)` |
+| `<i18n-t>` slot content, `v-pre` content, content replaced by `v-html`/`v-text` | `UNSUPPORTED (I18N_T_SLOT_CONTENT / V_PRE_RAW_CONTENT / CONTENT_REPLACED_BY_DIRECTIVE)` |
+| Other component properties (static or bound literal) | `UNCERTAIN (UNKNOWN_COMPONENT_PROPERTY)` (OD-046) |
+| `input value` with a bound `type` | `UNCERTAIN (DYNAMIC_INPUT_TYPE)` |
+| Dynamic expressions without literals | not occurrences (counted as `dynamicExpressions`) |
+
+**Matching.** Vue occurrences use the §7 engine unchanged: unchanged-line mapping, id/structural anchors, LCS, whitespace rule, scope-wide move pool — including HTML↔Vue cross-format moves (attribute names are normalized, so `placeholder="x"` and `:placeholder="'x'"` match). ADR-059 extends the identical-sibling rule to MODIFIED.
+
+**Reporting.** Per file `vue { blocks, templateProcessed, templateProblem, scriptBlocksProcessed, localizedExpressions, unverifiedTranslationCalls, dynamicExpressions, scriptLiteralsNotExtracted, unsupportedSyntax }`; per extraction the aggregate `vue` summary.
 
 ## 4. User-facing contexts and exclusions (REQ-EXT-003/004)
 
@@ -82,7 +117,9 @@ Narrowing: subset of a VALID parent's candidates only; IDs, ranges and relations
 
 ## 10. Coverage and limits
 
-Coverage `COMPLETE` only if every eligible file was processed by an adapter without parse errors, framework syntax, unsupported occurrences, limits, range mismatches or incomplete move evidence, and no changed source/UI file of the scope was excluded; otherwise `PARTIAL` with reasons (`UNSUPPORTED_ADAPTER_FILES`, `FRAMEWORK_TEMPLATE_SYNTAX`, `PARSE_ERRORS`, `UNSUPPORTED_OCCURRENCES`, `FILE_LIMIT_EXCEEDED`, `RANGE_MISMATCH`, `MOVE_EVIDENCE_INCOMPLETE`, `MATCHING_LIMIT_EXCEEDED`, `SCOPE_EXCLUDED_CHANGED_FILES` — e.g. `AMBIGUOUS_RENAME`, `RANGES_UNRESOLVED`, `TRACKED_BUT_IGNORED`, `FILE_TOO_LARGE`, `BINARY`, encoding, symlink, type change of changed source/UI files). `requiresReview` is set by any reason (incl. `AMBIGUOUS_OCCURRENCES`, `UNCERTAIN_LOCALIZATION_OR_COMPONENT`) or language review. A COMPLETE result with zero candidates means "no new text in supported files", never "nothing to localize anywhere".
+Coverage `COMPLETE` only if every eligible file was processed by an adapter without parse errors, framework syntax, unsupported occurrences, limits, range mismatches or incomplete move evidence, and no changed source/UI file of the scope was excluded; otherwise `PARTIAL` with reasons (`UNSUPPORTED_ADAPTER_FILES`, `FRAMEWORK_TEMPLATE_SYNTAX`, `PARSE_ERRORS`, `UNSUPPORTED_OCCURRENCES`, `FILE_LIMIT_EXCEEDED`, `RANGE_MISMATCH`, `MOVE_EVIDENCE_INCOMPLETE`, `MATCHING_LIMIT_EXCEEDED`, `UNSUPPORTED_SFC_CONTENT`, `SCOPE_EXCLUDED_CHANGED_FILES` — e.g. `AMBIGUOUS_RENAME`, `RANGES_UNRESOLVED`, `TRACKED_BUT_IGNORED`, `FILE_TOO_LARGE`, `BINARY`, encoding, symlink, type change of changed source/UI files). `requiresReview` is set by any reason (incl. `AMBIGUOUS_OCCURRENCES`, `UNCERTAIN_LOCALIZATION_OR_COMPONENT`) or language review. A COMPLETE result with zero candidates means "no new text in supported files", never "nothing to localize anywhere".
+
+**Outcome (ADR-060).** Every extraction states `outcome.status`: `EMPTY_SCOPE` (no eligible file — nothing was exercised; a clean working tree is never evidence that extraction works), `NO_SUPPORTED_FILES` (eligible files exist but none has an adapter), `PROCESSED_PARTIAL`, or `PROCESSED_COMPLETE`, with eligible/supported/processed file counts.
 
 | Limit (`extraction.*`, plus `scope.maxFileBytes`/`maxEditDistance`) | Default | Exceeded ⇒ |
 |---|---|---|
@@ -111,4 +148,4 @@ A plain-HTML extraction may proceed independently of unsupported framework capab
 
 ## 12. Remaining company-specific requirements (BLK-008)
 
-The Atlas framework, template syntax and custom localization implementation are unknown. Needed: framework(s) of changed UI files, a sanitized representative snippet of static text and of an existing localized expression, and the localization helper/import pattern. See the optional owner diagnostic in `MANUAL_SMOKE_TEST.md`. Synthetic fixtures do not establish company support.
+PHASE 04.1 implemented the Vue SFC adapter from the owner's Atlas evidence (BLK-008a/b/c, see `OPEN_DECISIONS.md`). **BLK-008d — actual Atlas verification — remains open**: the owner-run read-only verification prompt in `MANUAL_SMOKE_TEST.md` §2 must show the adapter processing real Atlas changes (a clean working tree reports `EMPTY_SCOPE` and verifies nothing). Synthetic fixtures do not establish Atlas production readiness. JSX/TSX, Svelte and Angular remain without adapters.

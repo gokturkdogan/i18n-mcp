@@ -7,7 +7,9 @@ import { relativePathProblem, safeReadRepoFile } from "../scope/path-policy.js";
 import type { ScopeExclusion, ScopeFile } from "../scope/scope-engine.js";
 import type { ScopeSnapshot } from "../scope/scope-store.js";
 import { decodeSource, sha256, type DecodedSource } from "../scope/source-text.js";
-import { analyzeHtml, HTML_ADAPTER, type AdapterResult, type Occurrence } from "./html-adapter.js";
+import type * as TS from "typescript";
+import { analyzeHtml, HTML_ADAPTER, type AdapterResult, type Occurrence, type VueFileReport } from "./html-adapter.js";
+import { analyzeVueSfc, VUE_SFC_ADAPTER } from "./vue-adapter.js";
 import type { LanguageClass } from "./language.js";
 import { lineStarts, matchFile, resolveMoves, type Classification, type FileMatch } from "./matching.js";
 
@@ -21,7 +23,7 @@ import { lineStarts, matchFile, resolveMoves, type Classification, type FileMatc
  * move/copy evidence. Read-only; nothing is generated, translated or replaced.
  */
 
-export const EXTRACTION_SCHEMA_VERSION = 1;
+export const EXTRACTION_SCHEMA_VERSION = 2;
 
 export interface ExtractionLimits {
   maxFileBytes: number;
@@ -75,7 +77,15 @@ export interface Candidate {
   languageReview: boolean;
   ruleRefs: Array<{ ruleId: string; status: string }>;
   localizationEvidence: { mechanisms: string[]; frameworks: string[] };
-  replacementContext: { kind: "html-text" | "html-attribute-value"; element: string; attribute: string | null; quote: '"' | "'" | null };
+  replacementContext: {
+    kind: "html-text" | "html-attribute-value" | "vue-text" | "vue-attribute-value" | "vue-bound-string-literal";
+    element: string;
+    attribute: string | null;
+    /** Quote delimiting the editable span (attribute value quote, or the string-literal quote of a bound literal). */
+    quote: '"' | "'" | "`" | null;
+    /** Vue bound literal only: the attribute quote around the whole expression. */
+    outerQuote: '"' | "'" | null;
+  };
   warnings: string[];
 }
 
@@ -105,6 +115,8 @@ export interface FileSummary {
   frameworkSyntax: boolean;
   counts: Record<string, number>;
   notes: string[];
+  /** vue-sfc@1 processing report of the current file (null for other adapters). */
+  vue: VueFileReport | null;
 }
 
 export type CoverageReason =
@@ -118,7 +130,22 @@ export type CoverageReason =
   | "RANGE_MISMATCH"
   | "MOVE_EVIDENCE_INCOMPLETE"
   | "MATCHING_LIMIT_EXCEEDED"
-  | "SCOPE_EXCLUDED_CHANGED_FILES";
+  | "SCOPE_EXCLUDED_CHANGED_FILES"
+  | "UNSUPPORTED_SFC_CONTENT";
+
+export type ExtractionOutcome = "EMPTY_SCOPE" | "NO_SUPPORTED_FILES" | "PROCESSED_COMPLETE" | "PROCESSED_PARTIAL";
+
+export interface VueSummary {
+  files: number;
+  templatesProcessed: number;
+  templatesUnsupported: number;
+  scriptBlocksProcessed: number;
+  localizedExpressions: number;
+  unverifiedTranslationCalls: number;
+  dynamicExpressions: number;
+  scriptLiteralsNotExtracted: number;
+  unsupportedSyntax: Record<string, number>;
+}
 
 export interface ExtractionEvidence {
   repository: { root: string; commonDir: string };
@@ -138,6 +165,10 @@ export interface ExtractionEvidence {
   warnings: string[];
   /** Binding rules for later phases (EXTRACTION_POLICY §11). Inherited unchanged by narrowed extractions. */
   consumption: { mode: "COMPLETE_FOR_SUPPORTED_FILES" | "PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT"; candidatesOnly: true; rules: string[] };
+  /** What was actually exercised: an empty scope or a scope without supported files is never "complete processing". */
+  outcome: { status: ExtractionOutcome; eligibleFiles: number; supportedFiles: number; processedFiles: number; detail: string };
+  /** Aggregated vue-sfc@1 report over eligible files (null when no Vue file was eligible). */
+  vue: VueSummary | null;
 }
 
 export const CONSUMPTION_RULES: readonly string[] = Object.freeze([
@@ -170,10 +201,16 @@ function countOf(haystack: string, needle: string): number {
   return n;
 }
 
-function adapterFor(path: string): typeof HTML_ADAPTER | null {
+type Adapter = typeof HTML_ADAPTER | typeof VUE_SFC_ADAPTER;
+export const ADAPTERS: readonly Adapter[] = Object.freeze([HTML_ADAPTER, VUE_SFC_ADAPTER]);
+const SUPPORTED_FORMATS = ADAPTERS.flatMap((a) => a.formats);
+
+export function adapterFor(path: string): Adapter | null {
   const ext = posix.extname(path).toLowerCase();
-  return HTML_ADAPTER.formats.includes(ext) ? HTML_ADAPTER : null;
+  return ADAPTERS.find((a) => (a.formats as readonly string[]).includes(ext)) ?? null;
 }
+
+const adapterLabel = (a: Adapter): string => `${a.id}@${a.version}`;
 
 function rangeOf(text: string, bom: boolean, starts: readonly number[], start: number, end: number): SourceRange {
   const line = (o: number): number => {
@@ -224,7 +261,7 @@ function adapterContext(profile: RepositoryProfile, path: string, maxNodes: numb
   return { mechanisms, frameworks, maxNodes };
 }
 
-export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, profile: RepositoryProfile, limits: ExtractionLimits): Promise<ExtractionEvidence> {
+export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, profile: RepositoryProfile, limits: ExtractionLimits, ts?: typeof TS): Promise<ExtractionEvidence> {
   const root = scope.repository.root;
   const headOid = scope.baseline.headOid;
   const loaded: Loaded[] = [];
@@ -232,7 +269,8 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
   const parse = (path: string, d: DecodedSource): AdapterResult => {
     parsedBytes += d.byteSize;
     if (parsedBytes > limits.maxTotalParsedBytes) throw new ExtractionBlocked("LIMIT_EXCEEDED", `Parsed sources exceed extraction.maxTotalParsedBytes (${limits.maxTotalParsedBytes}); no partial extraction is produced.`);
-    return analyzeHtml(d.text, adapterContext(profile, path, limits.maxNodesPerFile));
+    const ctx = { ...adapterContext(profile, path, limits.maxNodesPerFile), ...(ts ? { ts } : {}) };
+    return adapterFor(path) === VUE_SFC_ADAPTER ? analyzeVueSfc(d.text, ctx) : analyzeHtml(d.text, ctx);
   };
   const readCurrent = async (path: string): Promise<DecodedSource | null> => {
     const r = await safeReadRepoFile(root, path, limits.maxFileBytes);
@@ -253,7 +291,7 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
     loaded.push(entry);
     if (!adapter) {
       entry.status = "UNSUPPORTED_ADAPTER";
-      entry.notes.push(`no extraction adapter for ${posix.extname(f.path) || "files without extension"} (only ${HTML_ADAPTER.formats.join(", ")}; BLK-008)`);
+      entry.notes.push(`no extraction adapter for ${posix.extname(f.path) || "files without extension"} (supported: ${SUPPORTED_FORMATS.join(", ")}; BLK-008)`);
       continue;
     }
     entry.current = await readCurrent(f.path);
@@ -345,8 +383,13 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
     if ((e.reason !== "DELETED" && !cur) || (basePath && !base)) unavailableSources.push(e.path);
     else plainSources.push({ path: e.path, base: base?.text ?? null, cur: cur?.text ?? null });
   }
+  // Vue script/style/custom blocks (and unsupported template content) are never parsed into occurrences: plain-text evidence only.
+  const opaqueSources: Array<{ path: string; base: string | null; cur: string | null }> = [];
+  for (const l of loaded) {
+    if (l.baselineAnalysis?.opaqueText) opaqueSources.push({ path: `${l.path} (non-template SFC content)`, base: l.baselineAnalysis.opaqueText, cur: l.analysis?.opaqueText ?? "" });
+  }
   const removedFromPlainSource = (o: Occurrence): string | null => {
-    for (const src of plainSources) {
+    for (const src of [...plainSources, ...opaqueSources]) {
       if (src.base === null) continue;
       for (const needle of new Set([o.display, o.value])) {
         if (needle.length >= 2 && /\p{L}/u.test(needle) && countOf(src.base, needle) > countOf(src.cur ?? "", needle)) return src.path;
@@ -376,7 +419,7 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
       path: l.path,
       role: l.role,
       scopeClassification: l.scopeClassification,
-      adapter: adapterFor(l.path) ? `${HTML_ADAPTER.id}@${HTML_ADAPTER.version}` : null,
+      adapter: adapterFor(l.path) ? adapterLabel(adapterFor(l.path) as Adapter) : null,
       status: l.status,
       currentSha256: l.current?.sha256 ?? null,
       baselineSha256: l.baseline?.sha256 ?? null,
@@ -384,6 +427,7 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
       frameworkSyntax: l.analysis?.frameworkSyntax ?? false,
       counts: fileCounts,
       notes: [...l.notes],
+      vue: l.role === "eligible" ? (l.analysis?.vue ?? null) : null,
     };
     files.push(summary);
     if (l.role === "context") {
@@ -407,6 +451,15 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
     bump("processedFiles");
     if (summary.parseErrors.length) addReason("PARSE_ERRORS", `${l.path} (${summary.parseErrors.slice(0, 3).join(", ")})`);
     if (summary.frameworkSyntax) addReason("FRAMEWORK_TEMPLATE_SYNTAX", l.path);
+    // Changed lines inside content the adapter could not analyse (e.g. <template lang="pug">, script parse errors).
+    let regionHit = false;
+    for (const region of l.analysis?.unsupportedRegions ?? []) {
+      const hit = (l.scopeFile as ScopeFile).ranges.some((r) => r.startOffset < Math.max(region.end, region.start + 1) && region.start < Math.max(r.endOffset, r.startOffset + 1));
+      if (hit) {
+        regionHit = true;
+        addReason("UNSUPPORTED_SFC_CONTENT", `${l.path} (${region.reason})`);
+      }
+    }
     if (l.match?.cellsExceeded) addReason("MATCHING_LIMIT_EXCEEDED", l.path);
     counts.deletedOccurrences = (counts.deletedOccurrences ?? 0) + (l.match?.deleted.length ?? 0);
     const current = l.current as DecodedSource;
@@ -442,11 +495,11 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
       }
       const range = rangeOf(current.text, current.bom, starts, o.start, o.end);
       const auth = authorizing as ScopeFile["ranges"][number];
-      const quote = o.kind === "attribute" ? ((current.text[o.start - 1] === '"' || current.text[o.start - 1] === "'" ? current.text[o.start - 1] : null) as '"' | "'" | null) : null;
+      const quote = o.replacement ? o.replacement.quote : o.kind === "attribute" ? ((current.text[o.start - 1] === '"' || current.text[o.start - 1] === "'" ? current.text[o.start - 1] : null) as '"' | "'" | null) : null;
       const sf = l.scopeFile as ScopeFile;
       const evidence = {
         path: l.path,
-        adapter: `${HTML_ADAPTER.id}@${HTML_ADAPTER.version}`,
+        adapter: adapterLabel(adapterFor(l.path) as Adapter),
         classification: cls,
         kind: o.kind,
         element: o.tag,
@@ -485,26 +538,56 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
         languageReview: o.language !== "LIKELY_TURKISH" || o.hints.length > 0,
         ruleRefs,
         localizationEvidence: { mechanisms: [...ctx.mechanisms].sort(), frameworks: [...ctx.frameworks].sort() },
-        replacementContext: { kind: o.kind === "text" ? "html-text" : "html-attribute-value", element: o.tag, attribute: o.attrName, quote },
-        warnings: [...(summary.frameworkSyntax ? ["FILE_CONTAINS_FRAMEWORK_TEMPLATE_SYNTAX (generic HTML adapter only)"] : []), ...(o.language !== "LIKELY_TURKISH" ? [`LANGUAGE_${o.language as string}`] : []), ...o.hints],
+        replacementContext: { kind: o.replacement?.kind ?? (o.kind === "text" ? "html-text" : "html-attribute-value"), element: o.tag, attribute: o.attrName, quote, outerQuote: o.replacement?.outerQuote ?? null },
+        warnings: [...(summary.frameworkSyntax ? ["FILE_CONTAINS_FRAMEWORK_TEMPLATE_SYNTAX (generic HTML adapter only)"] : []), ...(regionHit ? ["FILE_HAS_CHANGES_IN_UNANALYSED_SFC_CONTENT"] : []), ...(o.language !== "LIKELY_TURKISH" ? [`LANGUAGE_${o.language as string}`] : []), ...o.hints],
       });
       bump(cls === "ADDED" ? "added" : "modified");
       if (candidates.length > limits.maxCandidates) throw new ExtractionBlocked("LIMIT_EXCEEDED", `More than extraction.maxCandidates (${limits.maxCandidates}) candidates; no partial extraction is produced.`);
     }
-    if (Object.keys(fileCounts).some((k) => k === "UNSUPPORTED" || k === "AMBIGUOUS") || summary.parseErrors.length || summary.frameworkSyntax) summary.status = "PROCESSED_PARTIAL";
+    if (Object.keys(fileCounts).some((k) => k === "UNSUPPORTED" || k === "AMBIGUOUS") || summary.parseErrors.length || summary.frameworkSyntax || regionHit) summary.status = "PROCESSED_PARTIAL";
   }
   counts.candidates = candidates.length;
   const reasonList = [...reasons.entries()].map(([code, ex]) => ({ code, count: ex.length, examples: [...new Set(ex)].slice(0, 5) })).sort((a, b) => (a.code < b.code ? -1 : 1));
   const processingIncomplete = reasonList.some((r) =>
-    ["UNSUPPORTED_ADAPTER_FILES", "FRAMEWORK_TEMPLATE_SYNTAX", "PARSE_ERRORS", "FILE_LIMIT_EXCEEDED", "RANGE_MISMATCH", "MOVE_EVIDENCE_INCOMPLETE", "MATCHING_LIMIT_EXCEEDED", "UNSUPPORTED_OCCURRENCES", "SCOPE_EXCLUDED_CHANGED_FILES"].includes(r.code),
+    ["UNSUPPORTED_ADAPTER_FILES", "FRAMEWORK_TEMPLATE_SYNTAX", "PARSE_ERRORS", "FILE_LIMIT_EXCEEDED", "RANGE_MISMATCH", "MOVE_EVIDENCE_INCOMPLETE", "MATCHING_LIMIT_EXCEEDED", "UNSUPPORTED_OCCURRENCES", "SCOPE_EXCLUDED_CHANGED_FILES", "UNSUPPORTED_SFC_CONTENT"].includes(r.code),
   );
   const requiresReview = reasonList.length > 0 || candidates.some((c) => c.languageReview);
+  const eligible = files.filter((f) => f.role === "eligible");
+  const supported = eligible.filter((f) => f.adapter !== null);
+  const outcomeStatus: ExtractionOutcome =
+    eligible.length === 0 ? "EMPTY_SCOPE" : supported.length === 0 ? "NO_SUPPORTED_FILES" : processingIncomplete ? "PROCESSED_PARTIAL" : "PROCESSED_COMPLETE";
+  const outcomeDetail = {
+    EMPTY_SCOPE: "The Git scope has no eligible files: nothing was extracted or exercised (a clean working tree is not evidence that extraction works).",
+    NO_SUPPORTED_FILES: `No eligible file has an extraction adapter (supported: ${SUPPORTED_FORMATS.join(", ")}); nothing was extracted.`,
+    PROCESSED_PARTIAL: "Supported files were processed with limitations (see coverage.reasons).",
+    PROCESSED_COMPLETE: "Every eligible file was processed by a supported adapter without recorded limitations.",
+  }[outcomeStatus];
+  const vueFiles = eligible.filter((f) => f.vue !== null);
+  const vue: VueSummary | null =
+    vueFiles.length === 0
+      ? null
+      : vueFiles.reduce<VueSummary>(
+          (acc, f) => {
+            const r = f.vue as VueFileReport;
+            acc.files += 1;
+            if (r.templateProcessed) acc.templatesProcessed += 1;
+            if (r.templateProblem) acc.templatesUnsupported += 1;
+            acc.scriptBlocksProcessed += r.scriptBlocksProcessed;
+            acc.localizedExpressions += r.localizedExpressions;
+            acc.unverifiedTranslationCalls += r.unverifiedTranslationCalls;
+            acc.dynamicExpressions += r.dynamicExpressions;
+            acc.scriptLiteralsNotExtracted += r.scriptLiteralsNotExtracted;
+            for (const [k, v] of Object.entries(r.unsupportedSyntax)) acc.unsupportedSyntax[k] = (acc.unsupportedSyntax[k] ?? 0) + v;
+            return acc;
+          },
+          { files: 0, templatesProcessed: 0, templatesUnsupported: 0, scriptBlocksProcessed: 0, localizedExpressions: 0, unverifiedTranslationCalls: 0, dynamicExpressions: 0, scriptLiteralsNotExtracted: 0, unsupportedSyntax: {} },
+        );
   return {
     repository: { root, commonDir: scope.repository.commonDir },
     baseline: { headOid, branch: scope.baseline.branch },
     scope: { scopeId: scope.scopeId, rootScopeId: scope.rootScopeId, fingerprint: scope.fingerprint },
     profile: { profileId: profile.profileId, fingerprint: profile.fingerprint, inputsDigest: sha256(JSON.stringify(profile.inputs.map((i) => [i.path, i.sha256]))) },
-    adapters: [{ id: HTML_ADAPTER.id, version: HTML_ADAPTER.version }],
+    adapters: ADAPTERS.map((a) => ({ id: a.id, version: a.version })),
     files,
     candidates,
     exclusions,
@@ -522,6 +605,8 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
       .sort((a, b) => (a.path < b.path ? -1 : 1)),
     warnings: scope.narrowing ? ["Narrowed Git scope: other files of the original scope were read as move/copy evidence only."] : [],
     consumption: { mode: !processingIncomplete && !requiresReview ? "COMPLETE_FOR_SUPPORTED_FILES" : "PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT", candidatesOnly: true, rules: [...CONSUMPTION_RULES] },
+    outcome: { status: outcomeStatus, eligibleFiles: eligible.length, supportedFiles: supported.length, processedFiles: counts.processedFiles ?? 0, detail: outcomeDetail },
+    vue,
   };
 }
 

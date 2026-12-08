@@ -1,4 +1,219 @@
-# Manual Cursor Smoke Test — PHASE 04 (Static Text Extraction)
+# Manual Cursor Smoke Test — PHASE 04.1 (Vue 3 / Nuxt 4 / vue-i18n compatibility)
+
+Purpose: verify the `vue-sfc@1` adapter, Vue/Nuxt key recognition, message-source coverage and the corrected rule interpretation in Cursor on a **synthetic** Nuxt project. No company repository, no API request, no repository change by the MCP. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected texts below were produced by the compiled server (build `a8690264a883`) with the official MCP SDK client on this exact fixture (Claude Code, 2026-12-08); Cursor GUI behavior is not yet verified. IDs and hashes differ per run.
+
+## 0. Rebuild and restart
+
+```bash
+cd /Users/gokturk.dogan/Desktop/Projects/i18n-mcp
+pnpm install --frozen-lockfile
+pnpm check                                   # expect exit 0
+node --input-type=module -e "import { computeBuildId } from './dist/build-info.js'; console.log(computeBuildId('dist'))"
+```
+
+Quit Cursor completely (⌘Q), check `pgrep -fl "i18n-mcp/dist/index.js"` prints nothing, reopen Cursor.
+
+## 1. Create the synthetic fixture ("Lumen Nuxt Shop", identical to `tests/helpers/vue-fixture.ts`)
+
+```bash
+rm -rf ~/lmcp-vue-smoke && mkdir -p ~/lmcp-vue-smoke && cd ~/lmcp-vue-smoke
+git init -q -b main
+mkdir -p app/services app/plugins app/constants app/composables app/components/product public/legacy .cursor/rules docs
+cat > package.json <<'EOF'
+{
+  "name": "lumen-nuxt-shop",
+  "private": true,
+  "dependencies": {
+    "nuxt": "^4.3.0",
+    "vue": "^3.5.27",
+    "@nuxtjs/i18n": "^10.2.1"
+  }
+}
+EOF
+cat > nuxt.config.ts <<'EOF'
+export default defineNuxtConfig({
+  modules: ['@nuxtjs/i18n'],
+  i18n: { defaultLocale: 'tr', detectBrowserLanguage: false, strategy: 'prefix_except_default' },
+})
+EOF
+cat > app/app.vue <<'EOF'
+<template>
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
+</template>
+EOF
+cat > app/services/messages.ts <<'EOF'
+// Synthetic loader: in a real project this would call a remote service. Never executed by the MCP.
+export async function fetchShopMessages(locale: string): Promise<Record<string, unknown>> {
+  return { locale };
+}
+EOF
+cat > app/plugins/i18n.ts <<'EOF'
+import { fetchShopMessages } from '~/services/messages'
+
+export default defineNuxtPlugin(async (nuxtApp) => {
+  const messages = await fetchShopMessages('tr')
+  nuxtApp.$i18n.setLocaleMessage('tr', messages)
+})
+EOF
+cat > app/constants/productKeys.ts <<'EOF'
+export const PRODUCT_KEYS = {
+  addToCart: 'productDetail.actions.addToCart',
+} as const
+EOF
+cat > app/composables/useCartLabels.ts <<'EOF'
+export function useCartLabels() {
+  const { t } = useI18n()
+  return { empty: t('cart.summary.emptyTitle') }
+}
+EOF
+cat > app/components/product/ProductDetail.vue <<'EOF'
+<template>
+  <section class="product-detail">
+    <h2>{{ t('productDetail.info.title') }}</h2>
+    <p>Ürün Açıklaması</p>
+    <button :aria-label="t('productDetail.actions.close')">×</button>
+    <button>{{ t(PRODUCT_KEYS.addToCart) }}</button>
+    <i18n-t keypath="productDetail.info.terms" tag="p" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { PRODUCT_KEYS } from '~/constants/productKeys'
+
+const { t } = useI18n()
+</script>
+EOF
+cat > public/legacy/promo.html <<'EOF'
+<div class="promo">
+  <p>Kampanya Detayları</p>
+  <p>Sınırlı Stok</p>
+</div>
+EOF
+cat > .cursor/rules/i18n.mdc <<'EOF'
+---
+description: Localization rules
+globs: app/**/*.{vue,ts}
+---
+- i18n anahtarları `feature.subGroup.element` formatında olmalı; her segment camelCase.
+- Aynı özelliğe ait anahtarlar aynı feature namespace'ini paylaşır.
+- Locale cookie `i18n_redirected` seçilen dili saklar.
+- Ayrıntılar için `docs/i18n.md` dosyasına bakın.
+EOF
+cat > docs/i18n.md <<'EOF'
+# i18n
+
+Keys are dot-separated; each segment is camelCase.
+EOF
+git add -A && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -qm baseline
+cat > app/components/product/ProductDetail.vue <<'EOF'
+<template>
+  <section class="product-detail">
+    <h2>{{ t('productDetail.info.title') }}</h2>
+    <p>Ürün Açıklaması</p>
+    <p>Ücretsiz Kargo</p>
+    <input :placeholder="'Ürün Ara'" />
+    <span>{{ t('productDetail.info.price') }}</span>
+    <p>Toplam {{ count }} ürün</p>
+    <li v-for="size in sizes" :key="size">Beden Seç</li>
+    <button :aria-label="t('productDetail.actions.close')">×</button>
+    <button>{{ t(PRODUCT_KEYS.addToCart) }}</button>
+    <i18n-t keypath="productDetail.info.terms" tag="p" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { PRODUCT_KEYS } from '~/constants/productKeys'
+
+const { t } = useI18n()
+const toastText = 'Sepete eklendi'
+</script>
+EOF
+cat > app/components/product/ProductBadge.vue <<'EOF'
+<template>
+  <span class="badge">Yeni Sezon</span>
+  <p>Kampanya Detayları</p>
+</template>
+EOF
+cat > public/legacy/promo.html <<'EOF'
+<div class="promo">
+  <p>Sınırlı Stok</p>
+</div>
+EOF
+```
+
+Open `~/lmcp-vue-smoke` in Cursor as the only folder of the window. (Nothing in it is ever executed: no `pnpm install`, no `nuxt prepare`.)
+
+## 2. Prompts (copy-paste, one at a time)
+
+1. **Runtime identity**
+   > Call `localization_health` from `localization-mcp` and quote the text verbatim.
+
+   Expected: `Localization MCP 0.4.1 (PHASE 04.1) — ready`, `Build: <ID from step 0> (compiled)` — `a8690264a883` for the delivered build —, `21 tools registered`, no `STALE PROCESS`, mutations `DISABLED`.
+2. **Scan**
+   > Call `localization_scan_git_scope` with `workspacePath` = the absolute path of the folder open in this window. Quote the text and tell me the scopeId.
+
+   Expected: `Changed paths 3 · eligible files 3`; `+ app/components/product/ProductBadge.vue [untracked] L1–4 added`, `+ app/components/product/ProductDetail.vue [modified] L5–9 added, L20 added`, `+ public/legacy/promo.html [modified] no changed lines`.
+3. **Discover**
+   > Call `localization_discover_repository` with that scopeId. Quote the lines starting with `Applications`, `Localization mechanisms`, `Rules`, `Key index`, `Nuxt`, `Message sources`, `Coverage` and the reason lines.
+
+   Expected: `(root): vue [DECLARED], nuxt [DECLARED]; localization: nuxt-i18n [KEY_RECOGNITION_PARTIAL]`; `Localization mechanisms recognized in code: vue-i18n · … heuristic call groups: 0`; `Rules: 2 found, 2 localization-relevant, 4 enforceable constraint(s), 5 statement(s) needing semantic review, 0 unsafe statement(s) ignored`; `Key index: 6 keys (0 definitions, 6 usages, 1 constants) · … heuristic calls 0`; `Nuxt (root): major 4 · srcDir app (NUXT4_APP_DIRECTORY) · @nuxtjs/i18n declared yes, registered YES · useI18n auto-import recognized (…) · aliases ~→app, @→app, ~~→(root), @@→(root)`; `Message sources: repository-local NONE_FOUND · runtime loading DETECTED_NOT_INDEXED (1 loader call(s), never executed) · remote NOT_CHECKED (remoteApiChecked false)`; `Coverage: PARTIAL` with `RUNTIME_MESSAGE_LOADING: 1 (e.g. app/plugins/i18n.ts:5 (setLocaleMessage))` and `UNANALYZED_SOURCE_FORMATS: 1 (e.g. public/legacy/promo.html)`.
+4. **Rules**
+   > Call `localization_get_repository_profile` with the profileId and section `rules`. For `.cursor/rules/i18n.mdc` list its constraints (kind, value, status), references and security findings.
+
+   Expected: `CASE_STYLE camelCase EXPLICIT_ENFORCEABLE`, `SEGMENT_SEPARATOR . EXPLICIT_ENFORCEABLE`; reference `docs/i18n.md` line 8 `FOLLOWED`; **no** security findings (the feature-namespace line is not an override) and **no** `REQUIRED_PREFIX` (the `i18n_redirected` cookie line yields nothing).
+5. **Extract**
+   > Call `localization_extract_static_texts` with the scopeId and profileId. Quote the text verbatim.
+
+   Expected: `Outcome: PROCESSED_PARTIAL`; `Files: 3 eligible · 3 processed (adapters html@1, vue-sfc@1)…`; `Vue SFC: 2 file(s) · templates processed 2 (unsupported 0) · script blocks scanned 1 · localized expressions 5 · unverified t() 0 · dynamic expressions 1 · script literals not extracted 1 · unsupported syntax MIXED_INTERPOLATION 2`; `Candidates: 4 (added 4, modified 0) · excluded in changed code: MOVED_UNCHANGED 1, ALREADY_LOCALIZED 1, UNSUPPORTED 3`; `Coverage: PARTIAL · REQUIRES REVIEW · consumption PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT`; exactly these candidates: `ProductBadge.vue:2:23 ADDED <span> text «Yeni Sezon»`, `ProductDetail.vue:5:8 ADDED <p> text «Ücretsiz Kargo»`, `ProductDetail.vue:6:27 ADDED <input> placeholder «Ürün Ara»`, `ProductDetail.vue:9:43 ADDED <li> text «Beden Seç»`.
+6. **Exclusions**
+   > Call `localization_get_extraction` with the extractionId and section `exclusions`; quote the list.
+
+   Expected: `ProductBadge.vue:3:6 MOVED_UNCHANGED (SAME_TEXT_REMOVED_ELSEWHERE_IN_SCOPE) <p> «Kampanya Detayları»` (moved from the HTML file into a Vue file), `ProductDetail.vue:7:14 ALREADY_LOCALIZED (VUE_I18N_EXPRESSION) <span> «t('productDetail.info.price')»`, `ProductDetail.vue:8:8 … (MIXED_INTERPOLATION) «Toplam»`, `8:27 … «ürün»`, `ProductDetail.vue:20:20 UNSUPPORTED (SCRIPT_STRING_LITERAL_NOT_EXTRACTED) <script> «Sepete eklendi»`.
+7. **Candidate detail**
+   > Call `localization_get_extraction` with section `candidates`; for «Ürün Ara» report `adapter`, `replacementContext` and `range` (byteStart, byteEnd).
+
+   Expected: `vue-sfc@1`, `{ kind: "vue-bound-string-literal", element: "input", attribute: "placeholder", quote: "'", outerQuote: "\"" }`, bytes `180–190`.
+8. **Key checks**
+   > Call `localization_check_existing_keys` with the profileId and keys `productDetail.info.title`, `productDetail.info.freeShipping`, `ProductDetailFreeShipping`, `product_detail_free_shipping`, `product.Detail.FreeShipping`, each with sourcePath `app/components/product/ProductDetail.vue`. Quote the text.
+
+   Expected: `CONFLICT 1 · UNCERTAIN 1 · INVALID_RULE 3`; the new valid key is `UNCERTAIN — RUNTIME_MESSAGES_NOT_INDEXED; INDEX_COVERAGE PARTIAL`; every line ends with `availability NOT_ESTABLISHED · remote API NOT_CHECKED (runtime-loaded messages not indexed)`.
+9. **Empty scope** — in the terminal: `cd ~/lmcp-vue-smoke && git stash -u -q` (this is your own synthetic fixture).
+   > Scan again, discover with the new scopeId, extract, and quote the `Outcome` line.
+
+   Expected: `Outcome: EMPTY_SCOPE — The Git scope has no eligible files: nothing was extracted or exercised (a clean working tree is not evidence that extraction works).` Restore with `git stash pop -q` if you want to repeat.
+
+## 3. Evidence checklist (PHASE 04.1)
+
+- Cursor version; step 1 text (build ID); texts of steps 3, 5, 6, 8, 9; step 4 and 7 answers; whether the agent saw structured data or only text.
+
+Delete the fixture afterwards: `rm -rf ~/lmcp-vue-smoke`.
+
+---
+
+# Owner-executable read-only Atlas verification (PHASE 04.1; BLK-008d) — separate decision
+
+**Precondition:** the Atlas working tree must contain your own uncommitted changes to `.vue` files with some new visible template text (and ideally a bound placeholder, a `t()` usage and a script string). **A clean tree yields `EMPTY_SCOPE` and verifies nothing** — it is not evidence that extraction works on Atlas. Do not let the agent create or revert changes; prepare the working tree yourself. Open a Cursor window whose only folder is Atlas, after the restart in §0.
+
+> Using ONLY the `localization-mcp` tools — no other tools, no terminal, no file reads or edits, no network, no package scripts, no `nuxt` commands, do not call or open `getAtlasTranslations`, do not download messages — do the following and report ONLY the items listed.
+> A. `localization_health`: version/phase line and the Build line.
+> B. `localization_scan_git_scope` (workspacePath = this folder): the counts line and, per eligible `.vue`/`.ts` file, path + classification + ranges (paths may be shortened to the last two segments).
+> C. `localization_discover_repository` with the scopeId: the `Applications`, `Localization mechanisms`, `Rules`, `Key index`, `Nuxt`, `Message sources` and `Coverage` lines plus the reason codes with counts (no examples).
+> D. `localization_get_repository_profile` section `rules`: for `.cursor/rules/i18n.mdc` and `docs/i18n.md` only — constraint kinds/values/statuses, reference statuses, number and categories of security findings. Section `applicability`: the status of each rule for one changed `.vue` file.
+> E. `localization_extract_static_texts` with both IDs: the `Outcome`, `Files`, `Vue SFC`, `Candidates` and `Coverage` lines and the reason codes with counts. Then `localization_get_extraction` section `files`: per changed file `adapter`, `status`, `vue.templateProblem`, `vue.unsupportedSyntax` (codes only).
+> F. Candidates: their count by classification and by `replacementContext.kind`; ONE sanitized candidate example (≤ 2 lines, text replaced by a neutral placeholder, syntax preserved). Exclusions: counts by classification and reason only.
+> G. `localization_check_existing_keys` with the profileId and keys `sampleFeature.sampleGroup.sampleElement` and `SampleFeatureSampleElement` (sourcePath = one changed `.vue` file): per key `status`, `ruleCompliance.status`, `availability`, `messageSources`, reason codes.
+> H. `localization_validate_extraction` with the extractionId: status.
+> Do not quote any other source text, rule text, key, translation value or file content.
+
+This contacts no API and changes nothing (the MCP is read-only). Share only what you are comfortable sharing; Claude Code does not access the repository. Until this report exists, Atlas support is **not verified** (BLK-008d).
+
+---
+
+# Optional regression — PHASE 04 (Static Text Extraction, HTML adapter)
+
+Note (PHASE 04.1): the server now reports `Localization MCP 0.4.1 (PHASE 04.1)`; the extraction texts additionally show `Outcome:` and `adapters html@1, vue-sfc@1`. All other expected results below are unchanged. The former optional Atlas diagnostic of this section is superseded by the read-only Atlas verification above.
 
 Purpose: verify extraction in Cursor on a **synthetic** repository. No company repository, no API request, no change except the one manual edit in step 9. Duration ≈ 10 minutes. Record results in `CURSOR_COMPATIBILITY.md` §6. The expected results below were produced by the compiled server with the official MCP SDK client on this exact fixture (Claude Code, 2026-12-06); Cursor GUI behavior is not yet verified.
 
@@ -103,22 +318,9 @@ Open `~/lmcp-extract-smoke` in Cursor as the only folder of the window.
 
    Expected: `STALE` (`ASSOCIATED_SCOPE_STALE: STALE: FILE_CONTENT_CHANGED`); the second call adds `PREVIOUSLY_INVALIDATED`.
 
-## 3. Optional owner-controlled Atlas diagnostic (read-only; separate decision)
+## 3. (Superseded) Atlas diagnostic
 
-Only after the synthetic test, in a Cursor window whose only folder is the Atlas repository, with some new UI text in the working tree:
-
-> Using only the `localization-mcp` tools (no other tools, no terminal, no file edits): call `localization_scan_git_scope` (workspacePath = this folder), `localization_discover_repository` with the scopeId, `localization_extract_static_texts` with both IDs, then `localization_get_repository_profile` (sections `frameworks`, `localization`, `coverage`) and `localization_get_extraction` (section `files`). Report ONLY:
-> 1. the actual frontend framework(s) per application root and the template/component file types of the changed UI files;
-> 2. the localization library or custom mechanism, and the helper/pipe/directive used in templates;
-> 3. one sanitized example of a changed static UI text and one sanitized example of an existing localized text, each at most 3 lines, with texts, keys and identifiers replaced by neutral placeholders but the exact syntax (tags, attributes, bindings, pipes, function calls) preserved;
-> 4. user-facing attributes or component properties used for labels/placeholders in those files (names only);
-> 5. the observed localization key naming convention (shape only, e.g. `featureName.elementName`), from the repository profile's inferred conventions;
-> 6. per changed UI file: extraction status (PROCESSED / PROCESSED_PARTIAL / UNSUPPORTED_ADAPTER) and coverage reason codes;
-> 7. whether html@1 processed the changed UI files, and if not which adapter would be required (e.g. Angular template, JSX/TSX, Vue SFC);
-> 8. the key-index coverage status and reason codes (to judge whether indexing is complete enough for PHASE 05).
-> Do not quote any other source, rule text, translation value or file content.
-
-This identifies the adapter needed for BLK-008/OD-044. It contacts no API. Share only what you are comfortable sharing; Claude Code does not access the repository.
+Replaced by the owner-executable read-only Atlas verification (PHASE 04.1) above. The owner's earlier diagnostic result is recorded in `PHASE_STATUS.md` §9 as framework evidence only — it is not evidence that this synthetic PHASE 04 test was executed.
 
 ## 4. Evidence checklist
 

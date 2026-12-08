@@ -17,6 +17,7 @@
 | 03 | Repository Intelligence & Existing Key Index | Rule discovery, Localization Profile, key index | OD-013 |
 | 03.1 | Dynamic Tags, Payload Export & Configurable API Endpoint (owner-authorized) | Dynamic tag model, single brand registry, pure payload builder, manual JSON export foundation, endpoint model, plan identity, synthetic MCP Apps demo, workflow documentation | OD-006, OD-040…043 |
 | 04 | Framework-Aware Static Text Extraction | Adapter interface, first adapter, text-level eligibility | OD-012, OD-013, OD-014, OD-017 |
+| 04.1 | Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-authorized) | `vue-sfc@1` adapter, vue-i18n/@nuxtjs/i18n key recognition, Nuxt alias resolution, runtime/remote message-source coverage, rule-interpretation corrections, extraction outcome distinctions | Owner Atlas evidence; OD-038, OD-039, OD-044…048; BLK-008a…d |
 | 05 | Translation & Unique Key Generation | Translation task, validation, uniqueness engine, reservations | OD-015, OD-023 |
 | 06 | Brand Registry & Localization API Integration | Registry, payload builder, mock API, gated live client | OD-005, OD-006, OD-009, OD-011; live: BLK-001…006 |
 | 07 | Interactive Review & Human Approval | Plan builder/hash, approval gate, MCP Apps view, text fallback | OD-003, OD-019; BLK-007 |
@@ -55,6 +56,12 @@
 
 ### PHASE 04 — Framework-Aware Static Text Extraction
 - **Status (2026-12-06):** implementation checkpoint reached — generic extraction infrastructure and the standard HTML adapter (`EXTRACTION_POLICY.md`), 4 read-only tools; framework-specific adapters not implemented (BLK-008 open, OD-044); owner Cursor smoke test pending.
+- **Status (2026-12-07):** **accepted within documented limitations by the owner** (PHASE 04.1 brief; ADR-049…054). The synthetic PHASE 04 manual smoke test remains a separate owner step.
+
+### PHASE 04.1 — Vue 3, Nuxt 4 & Atlas Localization Compatibility (inserted by the owner, 2026-12-07)
+- Scope: `vue-sfc@1` extraction adapter (official Vue parser APIs only), vue-i18n/@nuxtjs/i18n key recognition in scripts and SFC templates with evidence-gated Nuxt auto-imports, Nuxt alias resolution inside the repository, repository-local vs runtime/remote message-source coverage, rule-interpretation corrections, `EMPTY_SCOPE`/`NO_SUPPORTED_FILES` outcomes. Same 21 tools (schemas extended). Not: key generation, translation, reservations (05), API (06), review/approval (07), replacement (08).
+- Exit: automated gates pass on a synthetic Vue/Nuxt fixture; compiled-server verification; owner-run read-only Atlas verification (`MANUAL_SMOKE_TEST.md` §2) is required before claiming Atlas support (BLK-008d).
+- **Status (2026-12-07):** implementation checkpoint reached; owner review pending (`PHASE_STATUS.md`).
 - First adapter only (OD-012). Text-level eligibility (`GIT_SCOPE_POLICY.md` §8).
 - Exit: all text-eligibility and extraction cases pass for the first adapter; unsupported constructs produce `manual-review`; supported framework list updated in README.
 

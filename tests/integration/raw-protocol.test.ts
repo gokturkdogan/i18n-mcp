@@ -5,6 +5,7 @@ import { PROJECT_ROOT } from "../helpers/harness.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { createTempRepo, fixtureRepo, makeTempDir, type TempRepo } from "../helpers/temp-repo.js";
 import { lumenRepo } from "../helpers/intel-fixture.js";
+import { applyNuxtChangeSet, nuxtRepo } from "../helpers/vue-fixture.js";
 
 /**
  * FIX-002 / FIX-003: inspect the ACTUAL JSON-RPC bytes the compiled server
@@ -195,6 +196,29 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       expect((await call("localization_validate_extraction", { extractionId: sc.extraction.extractionId })).structuredContent).toMatchObject({ status: "VALID" });
     } finally {
       page.cleanup();
+    }
+  });
+
+  it("PHASE 04.1: Vue/Nuxt extraction, Nuxt facts and vue-i18n key checks through the compiled server (AC-044, AC-045)", async () => {
+    const repo = nuxtRepo();
+    try {
+      applyNuxtChangeSet(repo);
+      const scanned = await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false });
+      const scopeId = (scanned.structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const discovered = await call("localization_discover_repository", { scopeId });
+      const profileId = (discovered.structuredContent as { profile: { profileId: string } }).profile.profileId;
+      expect(discovered.content.map((c) => c.text).join("\n")).toMatch(/useI18n auto-import recognized/);
+      const extracted = await call("localization_extract_static_texts", { scopeId, profileId });
+      const sc = extracted.structuredContent as { extractionStatus: string; extraction: { extractionId: string; outcome: { status: string } }; candidatePreview: Array<{ display: string; adapter: string }> };
+      expect(sc.extractionStatus).toBe("CREATED");
+      expect(sc.extraction.outcome.status).toBe("PROCESSED_PARTIAL");
+      expect(sc.candidatePreview.map((c) => `${c.adapter} ${c.display}`)).toEqual(["vue-sfc@1 Yeni Sezon", "vue-sfc@1 Ücretsiz Kargo", "vue-sfc@1 Ürün Ara", "vue-sfc@1 Beden Seç"]);
+      const checked = await call("localization_check_existing_keys", { profileId, keys: [{ key: "productDetail.info.title" }, { key: "productDetail.info.freeShipping" }] });
+      const results = (checked.structuredContent as { results: Array<{ status: string; availability: string }> }).results;
+      expect(results.map((r) => `${r.status}/${r.availability}`)).toEqual(["CONFLICT/NOT_ESTABLISHED", "UNCERTAIN/NOT_ESTABLISHED"]);
+      expect((await call("localization_validate_extraction", { extractionId: sc.extraction.extractionId })).structuredContent).toMatchObject({ status: "VALID" });
+    } finally {
+      repo.cleanup();
     }
   });
 

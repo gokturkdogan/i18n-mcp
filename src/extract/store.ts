@@ -31,14 +31,14 @@ export interface ExtractionReason {
 }
 
 export function computeExtractionFingerprint(s: ExtractionEvidence & { schemaVersion: number; narrowing: ExtractionSnapshot["narrowing"] }): string {
-  const { schemaVersion, repository, baseline, adapters, files, exclusions, exclusionsTruncated, counts, coverage, inputs, warnings, narrowing } = s;
+  const { schemaVersion, repository, baseline, adapters, files, exclusions, exclusionsTruncated, counts, coverage, inputs, warnings, narrowing, consumption, outcome, vue } = s;
   // Random IDs (scope, profile) are correlation handles, not evidence: only ID-free identities enter the fingerprint.
   const scope = { fingerprint: s.scope.fingerprint };
   const profile = { inputsDigest: s.profile.inputsDigest };
   // Candidate IDs are random handles: excluded so identical evidence yields an identical fingerprint.
   const candidates = s.candidates.map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== "candidateId")));
   const parentFingerprint = narrowing ? narrowing.parentFingerprint : null;
-  return sha256(canonicalJson({ schemaVersion, repository, baseline, scope, profile, adapters, files, candidates, exclusions, exclusionsTruncated, counts, coverage, inputs, warnings, parentFingerprint, removedCount: narrowing?.removedCandidateIds.length ?? 0 }));
+  return sha256(canonicalJson({ schemaVersion, repository, baseline, scope, profile, adapters, files, candidates, exclusions, exclusionsTruncated, counts, coverage, inputs, warnings, consumption, outcome, vue, parentFingerprint, removedCount: narrowing?.removedCandidateIds.length ?? 0 }));
 }
 
 function deepFreeze<T>(value: T): T {

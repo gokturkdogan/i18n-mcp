@@ -40,7 +40,31 @@ const CoverageOut = z.object({
   patternRecognition: z.enum(["COMPLETE", "INCOMPLETE"]),
   uniqueness: z.literal("NOT_ESTABLISHED"),
   reasons: z.array(z.object({ code: z.string(), count: z.int(), examples: z.array(z.string()) })),
+  messageSources: z.object({ repositoryLocal: z.enum(["INDEXED", "NONE_FOUND"]), runtimeLoading: z.enum(["NOT_DETECTED", "DETECTED_NOT_INDEXED"]), remoteApiChecked: z.literal(false), remote: z.literal("NOT_CHECKED") }),
   counts: z.record(z.string(), z.int()),
+});
+
+const NuxtOut = z.object({
+  root: z.string(),
+  configPath: z.string().nullable(),
+  config: z
+    .object({
+      status: z.string(),
+      modules: z.array(z.string()).nullable(),
+      modulesComplete: z.boolean(),
+      srcDir: z.string().nullable(),
+      autoImport: z.union([z.boolean(), z.literal("UNRESOLVED")]).nullable(),
+      compatibilityVersion: z.number().nullable(),
+      i18n: z.object({ present: z.boolean(), langDir: z.string().nullable(), detectBrowserLanguage: z.union([z.boolean(), z.literal("UNRESOLVED")]).nullable(), strategy: z.string().nullable() }),
+      customAliases: z.array(z.string()),
+    })
+    .nullable(),
+  nuxtMajor: z.number().nullable(),
+  srcDir: z.string().nullable(),
+  srcDirProvenance: z.string(),
+  i18nModule: z.object({ declared: z.boolean(), registered: z.enum(["YES", "NO", "UNKNOWN"]) }),
+  autoImports: z.object({ useI18n: z.boolean(), reason: z.string() }),
+  aliases: z.array(z.object({ alias: z.string(), target: z.string().nullable(), status: z.string(), reason: z.string() })),
 });
 
 const ProfileSummary = z.object({
@@ -131,6 +155,7 @@ const GetProfileOutput = z.object({
       installedVersionsVerified: z.literal(false),
       extractionSupport: z.string(),
       mechanisms: z.array(z.object({ id: z.string(), support: z.string(), applications: z.array(z.string()) })),
+      nuxt: z.array(NuxtOut),
     })
     .optional(),
   localization: z
@@ -140,6 +165,7 @@ const GetProfileOutput = z.object({
       separators: z.object({ i18nextNs: z.array(z.union([z.string(), z.literal(false)])), i18nextKey: z.array(z.union([z.string(), z.literal(false)])), provenance: z.string(), nextIntlNs: z.boolean() }),
       configs: z.array(z.object({ path: z.string(), line: z.int(), nsSeparator: z.union([z.string(), z.literal(false)]).nullable().optional(), keySeparator: z.union([z.string(), z.literal(false)]).nullable().optional(), defaultNS: z.string().nullable().optional() })),
       heuristicGroups: z.array(z.object({ source: z.string(), name: z.string(), calls: z.int(), sampleKeys: z.array(z.string()) })),
+      runtimeMessages: z.object({ count: z.int(), loaders: z.array(z.object({ path: z.string(), line: z.int(), method: z.string() })) }),
       inferred: z.object({
         provenance: z.string(),
         sampleSize: z.int(),
@@ -193,6 +219,8 @@ const CheckResultOut = z.object({
   }),
   dynamicUncertainty: z.object({ status: z.enum(["OVERLAP", "NONE"]), overlapping: z.int(), examples: z.array(z.object({ path: z.string(), line: z.int(), prefix: z.string(), suffix: z.string(), namespace: z.string().nullable(), reason: z.string() })) }),
   indexCoverage: z.string(),
+  messageSources: z.object({ repositoryLocal: z.enum(["INDEXED", "NONE_FOUND", "UNKNOWN"]), runtimeLoading: z.enum(["NOT_DETECTED", "DETECTED_NOT_INDEXED", "UNKNOWN"]), remoteApiChecked: z.literal(false), remote: z.literal("NOT_CHECKED") }),
+  availability: z.literal("NOT_ESTABLISHED"),
   remoteApi: z.literal("NOT_CHECKED"),
   sessionReservations: z.literal("NOT_CHECKED (PHASE 05)"),
 });
@@ -271,6 +299,8 @@ function summaryText(p: RepositoryProfile): string[] {
     `Rules: ${s.rules.total} found, ${s.rules.localizationRelevant} localization-relevant, ${s.rules.enforceableConstraints} enforceable constraint(s), ${s.rules.semanticStatements} statement(s) needing semantic review, ${s.rules.securityFindings} unsafe statement(s) ignored`,
     ...relevantRules,
     `Key index: ${s.keyIndex.keys ?? 0} keys (${s.keyIndex.definitions ?? 0} definitions, ${s.keyIndex.usages ?? 0} usages, ${s.keyIndex.constants ?? 0} constants) · dynamic patterns ${s.keyIndex.dynamicBounded ?? 0} bounded / ${s.keyIndex.dynamicUnbounded ?? 0} unbounded · heuristic calls ${s.keyIndex.heuristicCalls ?? 0}`,
+    ...p.frameworks.nuxt.map((n) => `Nuxt ${n.root || "(root)"}: major ${n.nuxtMajor ?? "?"} · srcDir ${n.srcDir ?? "UNRESOLVED"} (${n.srcDirProvenance}) · @nuxtjs/i18n declared ${n.i18nModule.declared ? "yes" : "no"}, registered ${n.i18nModule.registered} · useI18n auto-import ${n.autoImports.useI18n ? "recognized" : "not recognized"} (${n.autoImports.reason}) · aliases ${n.aliases.filter((a) => a.status === "RESOLVED").map((a) => `${a.alias}→${a.target === "" ? "(root)" : a.target}`).join(", ") || "none resolved"}`),
+    `Message sources: repository-local ${s.coverage.messageSources.repositoryLocal} · runtime loading ${s.coverage.messageSources.runtimeLoading}${p.localization.runtimeMessages.count ? ` (${p.localization.runtimeMessages.count} loader call(s), never executed)` : ""} · remote ${s.coverage.messageSources.remote} (remoteApiChecked false)`,
     `Coverage: ${s.coverage.status} (processing ${s.coverage.supportedFileProcessing}, recognition ${s.coverage.patternRecognition}, uniqueness ${s.coverage.uniqueness})`,
     ...s.coverage.reasons.map((r) => `  - ${r.code}: ${r.count}${r.examples.length ? ` (e.g. ${r.examples.slice(0, 2).join(", ")})` : ""}`),
     ...s.warnings.map((w) => `Warning: ${w}`),
@@ -442,6 +472,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
               `i18next separators: ns ${JSON.stringify(p.localization.separators.i18nextNs)}, key ${JSON.stringify(p.localization.separators.i18nextKey)} (${p.localization.separators.provenance})`,
               ...p.localization.helperBindings.map((h) => `${h.mechanism}: ${h.usages} usage(s), namespaces ${h.namespaces.slice(0, 10).join(", ") || "-"}`),
               ...p.localization.heuristicGroups.slice(0, 10).map((g) => `Heuristic (unconfirmed): ${g.name} from ${g.source} × ${g.calls}`),
+              `Runtime message loading: ${p.localization.runtimeMessages.count} call(s) detected as code (never executed; messages not indexed; remote NOT_CHECKED)${p.localization.runtimeMessages.loaders.length ? ` e.g. ${p.localization.runtimeMessages.loaders.slice(0, 3).map((l) => `${l.path}:${l.line} ${l.method}`).join("; ")}` : ""}`,
               `Inferred (observational, not enforced): segment styles ${JSON.stringify(p.inferred.segmentCaseStyles)}; separators ${JSON.stringify(p.inferred.separators)}`,
             ];
             break;
@@ -570,7 +601,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
                 ...(r.dynamicUncertainty.status === "OVERLAP" ? [`DYNAMIC_PATTERN_OVERLAP ×${r.dynamicUncertainty.overlapping}`] : []),
                 ...(r.status === "UNCERTAIN" && r.indexCoverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`INDEX_COVERAGE ${r.indexCoverage}`] : []),
               ];
-              return `- ${JSON.stringify(r.key)}${r.sourcePath ? ` (${r.sourcePath})` : ""}: ${r.status}${why.length ? ` — ${why.join("; ")}` : ""}${r.status === "INDEX_STALE" || r.status === "INDEX_UNAVAILABLE" ? " · not evaluated" : ` · rules ${r.ruleCompliance.status}`} · remote API NOT_CHECKED`;
+              return `- ${JSON.stringify(r.key)}${r.sourcePath ? ` (${r.sourcePath})` : ""}: ${r.status}${why.length ? ` — ${why.join("; ")}` : ""}${r.status === "INDEX_STALE" || r.status === "INDEX_UNAVAILABLE" ? " · not evaluated" : ` · rules ${r.ruleCompliance.status}`} · availability NOT_ESTABLISHED · remote API NOT_CHECKED${r.messageSources.runtimeLoading === "DETECTED_NOT_INDEXED" ? " (runtime-loaded messages not indexed)" : ""}`;
             }),
             CHECK_NOTE,
           ].join("\n");

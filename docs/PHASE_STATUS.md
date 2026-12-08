@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-04 |
-| Current phase | **PHASE 04 — Static Text Extraction: conditionally approved; final acceptance review completed (automated); owner Cursor smoke test pending; awaiting owner acceptance** |
-| Next phase | PHASE 05 — blocked until explicit owner approval |
+| Last updated | 2026-12-08 |
+| Current phase | **PHASE 04.1 — Vue 3, Nuxt 4 & Atlas Localization Compatibility: implementation checkpoint reached (automated gates and compiled-server verification on a synthetic project); owner review, Cursor smoke test and read-only Atlas verification pending** |
+| Next phase | PHASE 05 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -16,7 +16,8 @@
 | 02 Git Scope Isolation Engine | **Approved** incl. final hardening; owner-reported successful Cursor smoke tests | Owner, PHASE 03 brief, 2026-12-04 |
 | 03 Repository Intelligence & Existing Key Index | **Approved**; owner-reported successful manual tests | Owner, PHASE 03.1 brief, 2026-12-04 |
 | 03.1 Dynamic Tags, Payload Export & Configurable API Endpoint | **Approved**; owner-reported successful manual tests | Owner, PHASE 04 brief, 2026-12-06 |
-| 04 Framework-Aware Static Text Extraction | Implementation checkpoint (generic infrastructure + HTML adapter); owner smoke test pending; BLK-008 open | — |
+| 04 Framework-Aware Static Text Extraction | **Accepted within documented limitations** (ADR-049…054); the synthetic PHASE 04 Cursor smoke test is still a separate owner step | Owner, PHASE 04.1 brief, 2026-12-07 |
+| 04.1 Vue 3, Nuxt 4 & Atlas Localization Compatibility (owner-inserted) | Implementation checkpoint; owner review pending; BLK-008d (actual Atlas verification) open | — |
 | 05 Translation & Unique Key Generation | Not started | — |
 | 06 Brand Registry & Localization API Integration | Not started | — |
 | 07 Interactive Review & Human Approval | Not started | — |
@@ -288,3 +289,36 @@ Owner decisions recorded: ADR-049…053 conditionally accepted subject to this r
 | `pnpm audit` | 0 | "No known vulnerabilities found" |
 
 Compiled server (official MCP SDK client, strict output-schema validation): version 0.4.0, `PHASE 04`, build **`18f51c3b02c8`**, 21 tools, mutations disabled; the smoke fixture produced the documented 6 candidates and 3 exclusions with `consumption COMPLETE_FOR_SUPPORTED_FILES`; narrowing and staleness as documented; the fixture's working files, `.git/index` bytes and mtime, HEAD, config and refs were unchanged except the deliberate step-9 edit.
+
+## 9. PHASE 04.1 record (Vue 3, Nuxt 4 & Atlas localization compatibility)
+
+### 9.1 Baseline
+Owner commit `e02b905` ("phase 6"), clean tree; version 0.4.0, 21 tools; `pnpm check` exit 0 with **435/435** tests before any change.
+
+### 9.2 Owner-supplied Atlas evidence (recorded as [OWNER] evidence; nothing hard-coded)
+From the owner's read-only Atlas diagnostic (PHASE 04.1 brief): Vue `^3.5.27` (installed 3.5.38), Nuxt `^4.3.0` (4.4.8), `@nuxtjs/i18n` `^10.2.1`, vue-i18n 11.2.8 transitive; `.vue` SFCs (177 template files, 152 under `app/components`) with `<script setup lang="ts">`; `@nuxtjs/i18n` without `langDir`, `detectBrowserLanguage: false`; messages loaded at runtime by a plugin (`$i18n.setLocaleMessage` with data from a backend helper); usage `const { t } = useI18n()`, `{{ t('…') }}`, `:aria-label="t('…')"`, `<i18n-t keypath>`; `t` preferred over `$t`; `useLocalePath`/`useRouteBaseName`/`useLocalizedPath` are URL helpers; rules in `.cursor/rules/i18n.mdc` (glob `app/**/*.{vue,ts}`) and `docs/i18n.md`; key format `feature.subGroup.element` with camelCase segments; aliases `~`/`@` → `app`, `~~`/`@@` → root, `#shared/#server/#app` generated. Observed PHASE 04 failures: `html@1` cannot process `.vue`, `nuxt-i18n DETECTED_ONLY`, 0 recognized mechanisms, 51 heuristic `t` calls, 0 keys, UNSUPPORTED/UNCERTAIN checks, rule-interpretation defects (INVARIANT_OVERRIDE false positive, `docs/` applicability, `i18n_redirected` as prefix), and a clean tree → 0 files processed. **This diagnostic is framework evidence only; it is not evidence that the synthetic PHASE 04 smoke test was executed.** The counts and versions above are recorded here only; the implementation derives everything from repository evidence.
+
+### 9.3 Implemented
+- `src/vue/sfc.ts` (shared SFC parsing with `@vue/compiler-dom` 3.5.47, parser APIs only), `src/extract/vue-adapter.ts` (`vue-sfc@1`), engine adapter selection, unsupported SFC regions, script-block move evidence, `outcome` (`EMPTY_SCOPE` / `NO_SUPPORTED_FILES` / `PROCESSED_PARTIAL` / `PROCESSED_COMPLETE`) and `vue` reports; extraction schema version 2 (ADR-055, ADR-060).
+- Key index: vue-i18n/@nuxtjs/i18n recognition in scripts and SFCs (explicit imports, evidence-gated Nuxt auto-imports, aliases, shadowing, template calls, `<i18n-t keypath>`, `v-t`, constants incl. alias-imported ones), runtime message loaders, `messageSources`; key checks report `messageSources`, `availability: NOT_ESTABLISHED`, `RUNTIME_MESSAGES_NOT_INDEXED` (ADR-056, ADR-060).
+- `src/intel/nuxt.ts`: static `nuxt.config` facts, srcDir, alias resolution inside the repository (ADR-057). Support level of `vue-i18n`/`nuxt-i18n`: `KEY_RECOGNITION_PARTIAL`.
+- Rules: key-reuse detection refined (namespace sharing ≠ override), documented dot-separated formats, explicit segment counts, non-key contexts (cookies/CSS/APIs…), placeholder prefixes, document references by path, localization-named rule files (ADR-058).
+- Matching refinement: identical-sibling protection also for MODIFIED (ADR-059; found by a Vue test).
+- Tool schemas and text summaries extended; still **21 tools**; version **0.4.1 / PHASE 04.1**.
+- Documentation: requirements REQ-EXT-015…017, REQ-KEY-017…019, REQ-RULE-013, AC-044…049; ADR-049…054 accepted within limitations, ADR-055…060; OD-044 resolved for the first adapter, OD-038/039 partially addressed, OD-045…047 kept conservative, OD-048 new; BLK-008 split (a resolved, b implemented, c done, **d open**); roadmap 04.1 inserted; `EXTRACTION_POLICY` §3a, `REPOSITORY_INTELLIGENCE` §5a/§6a, `SECURITY_POLICY` §4.4d, `MCP_TOOL_CONTRACTS`, `ARCHITECTURE`, `GIT_SCOPE_POLICY`, `TEST_STRATEGY`, `MANUAL_SMOKE_TEST` (synthetic procedure + owner-executable read-only Atlas verification).
+- Dependency: `@vue/compiler-dom` 3.5.47 (exact; transitive `@vue/compiler-core`, `@vue/shared`, `@babel/parser`, `entities` 7.0.1, `estree-walker`, `source-map-js`). Package-registry access was used only to inspect and install this dependency and for `pnpm audit` — no target-repository or Beymen network activity.
+
+### 9.4 Quality gates (actual runs, 2026-12-08, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test) | 0 | typecheck and lint without errors; build ok; **472 passed** in 33 files (435 previous + 37 new), 0 failed, 0 skipped |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+(The `git-filter-client` lines on stderr come from the existing hardened-Git tests that deliberately configure hostile filter drivers; they are expected.)
+
+Compiled server (official MCP SDK client over stdio, strict output-schema validation) on the synthetic Lumen Nuxt Shop (`MANUAL_SMOKE_TEST.md` §1, verified byte-identical to `tests/helpers/vue-fixture.ts`): `Localization MCP 0.4.1 (PHASE 04.1)`, build **`a8690264a883`**, `staleProcess` false, 21 tools, mutations disabled. Extraction: outcome `PROCESSED_PARTIAL`, exactly 4 candidates (`Yeni Sezon`, `Ücretsiz Kargo`, bound `Ürün Ara` as `vue-bound-string-literal`, v-for `Beden Seç`), exclusions `MOVED_UNCHANGED` (HTML→Vue), `ALREADY_LOCALIZED` (`t()`), 2 × `MIXED_INTERPOLATION`, `SCRIPT_STRING_LITERAL_NOT_EXTRACTED`; Vue summary 2 files, 2 templates, 1 script block, 5 localized expressions; validation VALID. Profile: Nuxt 4, srcDir `app` (`NUXT4_APP_DIRECTORY`), `@nuxtjs/i18n` declared + registered, `useI18n` auto-import recognized, mechanisms `vue-i18n`, 6 keys / 0 heuristic calls, message sources `NONE_FOUND` / `DETECTED_NOT_INDEXED` / remote `NOT_CHECKED`, 0 security findings. Key checks: 2 × CONFLICT, new valid key UNCERTAIN, 3 invalid forms INVALID_RULE, all `availability NOT_ESTABLISHED`. Working files and `.git` (content hashes and mtimes) unchanged.
+
+### 9.5 Pending (owner)
+Owner review of PHASE 04.1 and ADR-059 / OD-048; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 04.1 §2); the owner-executable read-only Atlas verification (BLK-008d) with real uncommitted `.vue` changes — until then Atlas support is not verified; the synthetic PHASE 04 smoke test remains a separate step. PHASE 05 is not started and requires explicit approval.
+

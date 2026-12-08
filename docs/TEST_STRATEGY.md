@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]**; test tool (Vitest) is **[OWNER]** |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-08 (PHASE 04.1 additions) |
 | Test results to date | **None.** No code or tests exist in PHASE 00. |
 
 ## 1. Principles
@@ -94,6 +94,18 @@ Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 →
 | `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
 | `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
 
+### PHASE 04.1 additions (472 tests in 33 files: 435 previous + 37 new)
+
+| File | Added |
+|---|---|
+| `tests/unit/extract-vue.test.ts` (12) | `vue-sfc@1` contexts (static text, static/bound placeholder, aria-label, bound template literal, v-for = one occurrence); localized `t()`/`$t()`/bound `t()`/`<i18n-t>` never candidates (ALREADY_LOCALIZED with evidence, UNCERTAIN without; unbound and aliased `t`); exact full-file coordinates with BOM, CRLF, entities, emoji; interpolation-split text, literals in ternaries/handlers, escapes and entities in bound literals, inline content, `v-pre` → UNSUPPORTED; components (slot text, title, unknown props incl. `NuxtLink to`); `v-for` shadowing of `t`; script literals reported but never candidates (keys, imports, types, comparisons and class lists excluded); pug / external src / multiple templates / parse errors / script parse errors / no parser → unsupported regions; SVG, code, translate=no, node limit; `looksLinguistic` |
+| `tests/unit/vue-nuxt-intel.test.ts` (17) | vue-i18n script recognition (explicit import, destructuring, aliases, `te`, instance `t`); Nuxt auto-import only with evidence (else heuristic); shadowing (local `useI18n`, parameter `t`, import from another module); `useNuxtApp().$i18n`, `this.$t`, dynamic template literals; runtime message loading → PARTIAL, `RUNTIME_MESSAGES_NOT_INDEXED`, `availability NOT_ESTABLISHED`; SFC key indexing with exact lines (`t()`, bound attribute, `<i18n-t keypath>` static/bound/dynamic, `v-t`, `$t`, `<script setup>` constants, template literal pattern, `v-for` shadowing); no-evidence heuristics; SFC limitations as coverage reasons; alias-imported constants resolved, unresolved aliases reported; `nuxt.config` literal facts, spreads/parse errors; srcDir (Nuxt 4 `app/` only if present, Nuxt 3 root, unknown); auto-import evidence (declared, unregistered, `autoImport: false`); alias table incl. `#shared`, virtual modules, escapes; rule corrections (feature namespace vs key reuse incl. Turkish and negation; documented format → separator; segment counts; cookie/CSS/API/placeholder prefixes; mixed contexts; brace globs; referenced vs unreferenced docs) |
+| `tests/integration/vue-nuxt.test.ts` (6) | AC-044 synthetic Nuxt extraction end to end (exact candidates and byte ranges, HTML→Vue move, localized/mixed/script exclusions, PARTIAL, byte-identical repository, no network); AC-045 profile (Nuxt facts, mechanisms, keys from template/script/composable/alias constant, message sources, mdc constraints and reference) and key checks (CONFLICT, INVALID_RULE ×3, UNCERTAIN with NOT_ESTABLISHED); AC-046 EMPTY_SCOPE, NO_SUPPORTED_FILES, unsupported template language → PARTIAL; AC-047 Vue moves, id-anchored MODIFIED, script→template move AMBIGUOUS, identical siblings AMBIGUOUS; AC-048 side-effecting `nuxt.config`/SFC script never executed |
+| `tests/unit/extract-matching.test.ts` (+1) | ADR-059: weak positional MODIFIED equal to an unchanged identical sibling → AMBIGUOUS |
+| `tests/integration/raw-protocol.test.ts` (+1) | PHASE 04.1 Vue/Nuxt extraction, Nuxt facts and key checks through the compiled server over raw JSON-RPC |
+
+Existing tests changed in PHASE 04.1 (none removed, weakened or skipped): `intel-primitives.test.ts` uses a `.svelte` file instead of `.vue` as the example of an unanalysed source format (`.vue` is now analysed; the assertion is unchanged); `repository-intel.test.ts` (mixed-framework case) expects vue-i18n `KEY_RECOGNITION_PARTIAL` instead of `DETECTED_ONLY`, `extractionSupport` naming `html@1` and `vue-sfc@1` instead of `NOT_IMPLEMENTED (PHASE 04)`, and additionally asserts that `vue-i18n` is recognized in code; `extraction-store.test.ts` and `profile-store.test.ts` fixtures gained the new required fields (`outcome`, `vue`, `outerQuote`, `nuxt`, `runtimeMessages`, `messageSources`).
+
 ### PHASE 04 final acceptance review additions (435 tests in 30 files: 412 previous + 23 new)
 
 | File | Added |
@@ -146,7 +158,7 @@ Observed during PHASE 01: a plain `git status` (without `--no-optional-locks`) r
 ## 4. Fixtures
 
 - Fixture repositories are generated by test helpers (scripts creating commits and working-tree states), not committed as nested `.git` directories.
-- Framework fixtures (baseline/current file pairs) are created per adapter in PHASE 04, based on anonymized patterns from real Beymen repositories supplied by the owner (OD-013). No proprietary source is copied without owner approval.
+- Framework fixtures (baseline/current file pairs) are created per adapter, based on anonymized patterns described by the owner (OD-013). No proprietary source is copied. PHASE 04.1: `tests/helpers/vue-fixture.ts` ("Lumen Nuxt Shop", written from scratch after the owner-described Atlas patterns; no company code).
 
 ## 5. Manual Cursor verification checklist (recorded with date, Cursor version, OS)
 

@@ -11,7 +11,7 @@ A local MCP server, used from Cursor IDE, that will automate the localization st
 
 ## Status
 
-**PHASE 04 — Static Text Extraction (v0.4.0).** The server runs over stdio and exposes **21 read-only tools**: diagnostics, Git scope tools, repository intelligence tools, the synthetic payload export demo and static text extraction tools (extract, get, validate, narrow) that find newly added or modified user-facing text occurrences in the exact changed ranges. There is no translation, key generation, API client or source-modification functionality. Cursor smoke test of the PHASE 04 build is pending. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+**PHASE 04.1 — Vue 3, Nuxt 4 & Atlas Localization Compatibility (v0.4.1).** The server runs over stdio and exposes **21 read-only tools**: diagnostics, Git scope tools, repository intelligence tools, the synthetic payload export demo and static text extraction tools (extract, get, validate, narrow) that find newly added or modified user-facing text occurrences in the exact changed ranges. Extraction adapters: standard HTML (`html@1`) and Vue 3 single-file components (`vue-sfc@1`); repository intelligence recognizes i18next, next-intl, ngx-translate (partial) and vue-i18n / @nuxtjs/i18n (partial). Verified on synthetic fixtures only — actual Atlas verification is pending. There is no translation, key generation, API client or source-modification functionality. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
 
 Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
 

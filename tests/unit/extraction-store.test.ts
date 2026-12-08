@@ -31,7 +31,7 @@ function candidate(n: number): Candidate {
     languageReview: false,
     ruleRefs: [],
     localizationEvidence: { mechanisms: [], frameworks: [] },
-    replacementContext: { kind: "html-text", element: "p", attribute: null, quote: null },
+    replacementContext: { kind: "html-text", element: "p", attribute: null, quote: null, outerQuote: null },
     warnings: [],
   };
 }
@@ -52,6 +52,8 @@ function evidence(scopeId = "s1", profileId = "p1"): ExtractionEvidence {
     inputs: [{ path: "a.html", role: "eligible", currentSha256: "s", baselineSha256: null }],
     warnings: [],
     consumption: { mode: "COMPLETE_FOR_SUPPORTED_FILES", candidatesOnly: true, rules: [] },
+    outcome: { status: "PROCESSED_COMPLETE", eligibleFiles: 1, supportedFiles: 1, processedFiles: 1, detail: "" },
+    vue: null,
   };
 }
 

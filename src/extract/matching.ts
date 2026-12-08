@@ -337,7 +337,9 @@ export function resolveMoves(files: ReadonlyArray<{ path: string; match: FileMat
   for (const f of files) {
     const stable = f.match.current.filter((c) => c.classification === "UNCHANGED" || c.classification === "FORMATTING_ONLY");
     for (const c of f.match.current) {
-      if (c.classification !== "ADDED") continue;
+      // PHASE 04.1 (ADR-059): also MODIFIED — a weak positional pairing whose new value equals an unchanged identical
+      // sibling cannot tell which sibling is new, exactly like an addition.
+      if (c.classification !== "ADDED" && c.classification !== "MODIFIED") continue;
       const twin = stable.some((s) => matchKey(s.occurrence) === matchKey(c.occurrence) && s.occurrence.parentId === c.occurrence.parentId && s.occurrence.ownerSignature === c.occurrence.ownerSignature);
       if (twin) [c.classification, c.reason] = ["AMBIGUOUS", "REPEATED_IDENTICAL_SIBLINGS"];
     }

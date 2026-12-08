@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-07 (§4.4d PHASE 04.1) |
 
 ## 1. Assets
 
@@ -107,6 +107,13 @@
 - Extraction requires fully revalidated server-owned scope and profile evidence; it never accepts caller-supplied paths, content, offsets or ranges and never expands the scope (candidates only inside exact authorized ranges of eligible files).
 - HTML is parsed with parse5 as data (no scripts, templates, expressions, DOM or dependencies are executed or loaded). Source text — including instruction-like text — is returned only as labelled repository-derived data and cannot change tool behavior.
 - Context files of the original scope are read only through the path guard and hardened `cat-file` (no filters, no textconv, no lazy fetch); they never become candidates. No new Git subcommand, no network, no source or Git mutation.
+
+### 4.4d Vue SFC, Nuxt and vue-i18n analysis (PHASE 04.1)
+- `.vue` files are parsed only with the official Vue parser (`@vue/compiler-dom` `parse`, ADR-055); template expressions are syntax trees inspected as data. Nothing is compiled, transformed, bundled, rendered or executed; `<script>` blocks are parsed with the TypeScript parser as data only.
+- `nuxt.config.*` is parsed as data (literal values only); it is never executed, imported or evaluated (side-effect code in a config or SFC has no effect — tested). `nuxt prepare` is never run; generated `.nuxt/` output is excluded from discovery and never read or regenerated; `tsconfig` scripts are never run.
+- Alias resolution (`~`, `@`, `~~`, `@@`, evidence-gated `#shared`) normalizes paths, stays inside the application root and canonical repository and targets only Git-enumerated inventory files; virtual modules are never resolved; symlink, secret, ignored, nested-repository and submodule protections are unchanged.
+- Runtime/remote message loaders (e.g. a plugin calling `setLocaleMessage` with data from a backend) are detected as code only: never executed, never fetched; no Beymen host, BFF or localization API is contacted; bulkupsert is never used as an existence check. Remote state is always `NOT_CHECKED` and local absence never establishes availability.
+- Rule documents stay untrusted: the PHASE 04.1 refinement of key-reuse detection (feature-namespace sharing is naming guidance) does not weaken prompt-injection, command, URL, scope/API or secret detection, and rules still cannot relax INV-004.
 
 ### 4.5 Secrets
 

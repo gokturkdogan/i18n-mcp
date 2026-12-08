@@ -33,6 +33,10 @@ export interface KeyCheckResult {
   };
   dynamicUncertainty: { status: "OVERLAP" | "NONE"; overlapping: number; examples: Array<Pick<DynamicPattern, "path" | "line" | "prefix" | "suffix" | "namespace" | "reason">> };
   indexCoverage: CoverageStatus;
+  /** Repository-local vs runtime/remote message sources (remote is never contacted). */
+  messageSources: { repositoryLocal: "INDEXED" | "NONE_FOUND" | "UNKNOWN"; runtimeLoading: "NOT_DETECTED" | "DETECTED_NOT_INDEXED" | "UNKNOWN"; remoteApiChecked: false; remote: "NOT_CHECKED" };
+  /** Availability for a new record is never established by this check (local NOT_FOUND ≠ available remotely). */
+  availability: "NOT_ESTABLISHED";
   remoteApi: "NOT_CHECKED";
   sessionReservations: "NOT_CHECKED (PHASE 05)";
 }
@@ -72,6 +76,14 @@ export function violates(c: Pick<RuleConstraint, "kind" | "value">, key: string,
     }
     case "SEGMENT_SEPARATOR":
       return key.split(".").some((s) => s.length === 0) ? "empty segment between dots" : /\s/.test(key) ? "contains whitespace" : null;
+    case "SEGMENT_COUNT": {
+      const m = /^(=|>=|<=)(\d+)$/.exec(c.value);
+      if (!m) return null;
+      const n = key.split(".").length;
+      const want = Number(m[2]);
+      const ok = m[1] === "=" ? n === want : m[1] === ">=" ? n >= want : n <= want;
+      return ok ? null : `${n} dot-separated segment(s); rule requires ${m[1] === "=" ? "exactly" : m[1] === ">=" ? "at least" : "at most"} ${want}`;
+    }
     case "REQUIRED_PREFIX":
       return key.startsWith(c.value) ? null : `does not start with ${JSON.stringify(c.value)}`;
     case "MAX_LENGTH":
@@ -100,6 +112,8 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     ruleCompliance: { status: "NO_ENFORCEABLE_RULES", violations: [], uncertain: [], semanticStatementsToReview: 0 },
     dynamicUncertainty: { status: "NONE", overlapping: 0, examples: [] },
     indexCoverage: ctx.index?.coverage.status ?? "FAILED",
+    messageSources: ctx.index?.coverage.messageSources ? { ...ctx.index.coverage.messageSources } : { repositoryLocal: "UNKNOWN", runtimeLoading: "UNKNOWN", remoteApiChecked: false, remote: "NOT_CHECKED" },
+    availability: "NOT_ESTABLISHED",
     remoteApi: "NOT_CHECKED",
     sessionReservations: "NOT_CHECKED (PHASE 05)",
   };
@@ -167,6 +181,11 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     if (base.existingKey.status !== "CONFLICT") base.existingKey.status = "UNCERTAIN";
     base.existingKey.reasons.push({ code: "POSSIBLE_KEY_USAGE_HEURISTIC", detail: `passed to ${h[0]?.name ?? "a function"} from ${h[0]?.source ?? "?"} (not a confirmed localization helper)`, locations: h.slice(0, 5).map((x) => ({ path: x.path, line: x.line, kind: "heuristic" })) });
   }
+  // 5b. Messages loaded at runtime (e.g. from a remote API) are not in the repository index.
+  if (idx.coverage.messageSources.runtimeLoading === "DETECTED_NOT_INDEXED") {
+    if (base.existingKey.status !== "CONFLICT") base.existingKey.status = "UNCERTAIN";
+    base.existingKey.reasons.push({ code: "RUNTIME_MESSAGES_NOT_INDEXED", detail: `${idx.coverage.counts.runtimeMessageLoaders} runtime message-loading call(s) detected (never executed); those messages are not in the repository index and the remote source was NOT_CHECKED` });
+  }
   // 6. Dynamic patterns.
   const forms: Array<{ text: string; ns: string | null }> = [{ text: key, ns: null }, ...splits.map((s) => ({ text: s.rest, ns: s.ns }))];
   const overlapping = idx.dynamic.filter((d) =>
@@ -209,7 +228,8 @@ export function evaluateRules(rules: readonly RuleRecord[], key: string, sourceP
   const kinds = new Set(applies.map((c) => c.kind));
   for (const kind of kinds) {
     const group = applies.filter((c) => c.kind === kind);
-    const conflicting = new Set(group.map((c) => c.value)).size > 1;
+    // Segment-count bounds (">=3", "<=4") combine; other kinds with different values disagree.
+    const conflicting = kind !== "SEGMENT_COUNT" && new Set(group.map((c) => c.value)).size > 1;
     for (const c of group) {
       const v = violates(c, key, dot);
       if (v === null) continue;

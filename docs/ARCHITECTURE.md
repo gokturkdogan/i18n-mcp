@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-03 |
+| Last updated | 2026-12-07 (PHASE 04.1 components) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -87,7 +87,9 @@ Principles retained from PHASE 00: discovery is read-only and bounded; locations
 
 ### 4.5 Extraction Engine and framework adapters (REQ-EXT-*)
 
-**Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots. Authoritative semantics: `EXTRACTION_POLICY.md`. The PHASE 00 adapter interface below remains the direction for future framework adapters (BLK-008, OD-044); the implemented adapter covers parsing, occurrence discovery and context classification, while matching, eligibility and snapshots are shared engine stages.
+**Implemented in PHASE 04** (`src/extract/`, `src/tools/extraction.ts`): one standard HTML adapter (parse5), occurrence-aware matching, Git-range eligibility, immutable extraction snapshots.
+
+**Implemented in PHASE 04.1:** `src/vue/sfc.ts` (shared Vue SFC parsing with `@vue/compiler-dom`: blocks, template AST, expression syntax trees as data), `src/extract/vue-adapter.ts` (`vue-sfc@1`: template occurrences into the same `Occurrence` model, unsupported regions, script-literal reporting, opaque block text as move evidence), engine adapter selection and `outcome`/`vue` reporting, `src/intel/nuxt.ts` (static `nuxt.config` facts, srcDir and alias resolution), vue-i18n recognition in `src/intel/key-index.ts` (scripts and SFCs, evidence-gated Nuxt auto-imports, runtime message loaders), message-source coverage in key checks, rule-interpretation corrections in `src/intel/rules.ts`. No new tools. Authoritative semantics: `EXTRACTION_POLICY.md`. The PHASE 00 adapter interface below remains the direction for future framework adapters (BLK-008, OD-044); the implemented adapter covers parsing, occurrence discovery and context classification, while matching, eligibility and snapshots are shared engine stages.
 
 ```
 interface FrameworkAdapter {
@@ -351,7 +353,9 @@ test/            unit + integration (temp git repos, mock API)
 | Schemas | Zod 4.6.7 | Decided PHASE 01 |
 | Tests | Vitest 5.1.2 | [OWNER] tool |
 | Lint / types | ESLint 10 + typescript-eslint 8.74, TypeScript 6.0.3 | Decided PHASE 01 (ADR-021) |
-| TS/JSX parsing | TypeScript compiler API | [PROVISIONAL] — PHASE 04 |
+| TS/JSX parsing | TypeScript compiler API (parser only) | Decided PHASE 03 (ADR-040); used for key analysis and Vue `<script>` literal detection; no JSX extraction adapter yet |
+| HTML parsing | parse5 8.1.1 | Decided PHASE 04 (ADR-049) |
+| Vue SFC / template parsing | `@vue/compiler-dom` 3.5.47 (`parse` only) | Decided PHASE 04.1 (ADR-055) |
 | Final review UI | Framework decision deferred to PHASE 07 (PHASE 01 probe uses no UI framework) | [PROVISIONAL] |
 
 Exact versions are pinned in `package.json` and `pnpm-lock.yaml`.

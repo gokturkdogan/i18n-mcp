@@ -2,12 +2,12 @@ import { z } from "zod";
 import type { Config } from "../config/schema.js";
 import { LocalizationMcpError } from "../errors.js";
 import { changedInputs, collectExtraction, ExtractionBlocked, type ExtractionLimits } from "../extract/engine.js";
-import { HTML_ADAPTER } from "../extract/html-adapter.js";
 import type { ExtractionReason, ExtractionSnapshot } from "../extract/store.js";
 import { GitExecutionError, GitUnavailableError } from "../git/git-runner.js";
 import { GitStateError } from "../scope/git-state.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { revalidateScope, withSlot } from "./git-scope.js";
+import { loadParser } from "../intel/profile.js";
 import { validateProfileFully } from "./repository-intel.js";
 
 /**
@@ -54,8 +54,36 @@ const CandidateOut = z.object({
   languageReview: z.boolean(),
   ruleRefs: z.array(z.object({ ruleId: z.string(), status: z.string() })),
   localizationEvidence: z.object({ mechanisms: z.array(z.string()), frameworks: z.array(z.string()) }),
-  replacementContext: z.object({ kind: z.enum(["html-text", "html-attribute-value"]), element: z.string(), attribute: z.string().nullable(), quote: z.enum(['"', "'"]).nullable() }),
+  replacementContext: z.object({
+    kind: z.enum(["html-text", "html-attribute-value", "vue-text", "vue-attribute-value", "vue-bound-string-literal"]),
+    element: z.string(),
+    attribute: z.string().nullable(),
+    quote: z.enum(['"', "'", "`"]).nullable(),
+    outerQuote: z.enum(['"', "'"]).nullable(),
+  }),
   warnings: z.array(z.string()),
+});
+const VueFileOut = z.object({
+  blocks: z.array(z.object({ type: z.string(), lang: z.string().nullable(), setup: z.boolean(), src: z.boolean(), startLine: z.int() })),
+  templateProcessed: z.boolean(),
+  templateProblem: z.string().nullable(),
+  scriptBlocksProcessed: z.int(),
+  localizedExpressions: z.int(),
+  unverifiedTranslationCalls: z.int(),
+  dynamicExpressions: z.int(),
+  scriptLiteralsNotExtracted: z.int(),
+  unsupportedSyntax: z.record(z.string(), z.int()),
+});
+const VueSummaryOut = z.object({
+  files: z.int(),
+  templatesProcessed: z.int(),
+  templatesUnsupported: z.int(),
+  scriptBlocksProcessed: z.int(),
+  localizedExpressions: z.int(),
+  unverifiedTranslationCalls: z.int(),
+  dynamicExpressions: z.int(),
+  scriptLiteralsNotExtracted: z.int(),
+  unsupportedSyntax: z.record(z.string(), z.int()),
 });
 const ExclusionOut = z.object({ path: z.string(), classification: z.string(), reason: z.string().nullable(), kind: z.string(), element: z.string(), attribute: z.string().nullable(), display: z.string(), startLine: z.int(), startColumn: z.int() });
 const FileOut = z.object({
@@ -70,6 +98,7 @@ const FileOut = z.object({
   frameworkSyntax: z.boolean(),
   counts: z.record(z.string(), z.int()),
   notes: z.array(z.string()),
+  vue: VueFileOut.nullable(),
 });
 const CoverageOut = z.object({ status: z.enum(["COMPLETE", "PARTIAL"]), requiresReview: z.boolean(), reasons: z.array(z.object({ code: z.string(), count: z.int(), examples: z.array(z.string()) })) });
 const SummaryOut = z.object({
@@ -89,6 +118,8 @@ const SummaryOut = z.object({
   candidatesInSnapshot: z.int(),
   warnings: z.array(z.string()),
   consumption: z.object({ mode: z.enum(["COMPLETE_FOR_SUPPORTED_FILES", "PARTIAL_REQUIRES_EXPLICIT_ACKNOWLEDGEMENT"]), candidatesOnly: z.literal(true), rules: z.array(z.string()) }),
+  outcome: z.object({ status: z.enum(["EMPTY_SCOPE", "NO_SUPPORTED_FILES", "PROCESSED_COMPLETE", "PROCESSED_PARTIAL"]), eligibleFiles: z.int(), supportedFiles: z.int(), processedFiles: z.int(), detail: z.string() }),
+  vue: VueSummaryOut.nullable(),
 });
 const Page = z.object({ offset: z.int(), returned: z.int(), total: z.int(), truncated: z.boolean() });
 
@@ -114,6 +145,8 @@ function summarize(e: ExtractionSnapshot): z.infer<typeof SummaryOut> {
     candidatesInSnapshot: e.candidates.length,
     warnings: [...e.warnings],
     consumption: { mode: e.consumption.mode, candidatesOnly: true, rules: [...e.consumption.rules] },
+    outcome: { ...e.outcome },
+    vue: e.vue ? structuredClone(e.vue) : null,
   };
 }
 
@@ -126,7 +159,13 @@ function summaryLines(e: ExtractionSnapshot): string[] {
   const c = e.counts;
   return [
     `Repository ${e.repository.root} @ ${e.baseline.branch ?? "detached HEAD"} (HEAD ${e.baseline.headOid.slice(0, 12)}) · scope ${e.scope.scopeId} · profile ${e.profile.profileId}`,
-    `Files: ${c.processedFiles ?? 0} processed (${HTML_ADAPTER.id} adapter), ${c.unsupportedFiles ?? 0} without adapter, ${c.contextFiles ?? 0} read as move/copy evidence only`,
+    `Outcome: ${e.outcome.status} — ${e.outcome.detail}`,
+    `Files: ${e.outcome.eligibleFiles} eligible · ${c.processedFiles ?? 0} processed (adapters ${e.adapters.map((a) => `${a.id}@${a.version}`).join(", ")}), ${c.unsupportedFiles ?? 0} without adapter, ${c.contextFiles ?? 0} read as move/copy evidence only`,
+    ...(e.vue
+      ? [
+          `Vue SFC: ${e.vue.files} file(s) · templates processed ${e.vue.templatesProcessed} (unsupported ${e.vue.templatesUnsupported}) · script blocks scanned ${e.vue.scriptBlocksProcessed} · localized expressions ${e.vue.localizedExpressions} · unverified t() ${e.vue.unverifiedTranslationCalls} · dynamic expressions ${e.vue.dynamicExpressions} · script literals not extracted ${e.vue.scriptLiteralsNotExtracted}${Object.keys(e.vue.unsupportedSyntax).length ? ` · unsupported syntax ${Object.entries(e.vue.unsupportedSyntax).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""}`,
+        ]
+      : []),
     `Candidates: ${e.candidates.length} (added ${c.added ?? 0}, modified ${c.modified ?? 0}) · excluded in changed code: ${Object.entries(c).filter(([k]) => k.startsWith("excluded.")).map(([k, v]) => `${k.slice(9)} ${v}`).join(", ") || "none"} · deleted occurrences ${c.deletedOccurrences ?? 0}`,
     `Coverage: ${e.coverage.status}${e.coverage.requiresReview ? " · REQUIRES REVIEW" : ""} · consumption ${e.consumption.mode}`,
     ...e.coverage.reasons.map((r) => `  - ${r.code}: ${r.count}${r.examples.length ? ` (e.g. ${r.examples.slice(0, 2).join("; ")})` : ""}`),
@@ -170,7 +209,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
     {
       title: "Extract new static texts (read-only)",
       description:
-        "Creates an immutable, server-owned extraction snapshot of NEWLY ADDED or MODIFIED user-facing static text occurrences inside the exact changed ranges of a VALID Git scope, using a VALID repository profile of the same repository (both fully revalidated first). Unchanged, moved, formatting-only, technical, already-localized and ambiguous occurrences are excluded. Standard HTML adapter only. Generates no keys or translations and modifies nothing.",
+        "Creates an immutable, server-owned extraction snapshot of NEWLY ADDED or MODIFIED user-facing static text occurrences inside the exact changed ranges of a VALID Git scope, using a VALID repository profile of the same repository (both fully revalidated first). Unchanged, moved, formatting-only, technical, already-localized and ambiguous occurrences are excluded. Adapters: standard HTML (html@1) and Vue 3 single-file components (vue-sfc@1: template text, static user-facing attributes, provably static bound string literals; never <script> literals). Generates no keys or translations and modifies nothing.",
       inputSchema: z.object({ scopeId: Id.describe("A VALID scopeId (original or narrowed)."), profileId: Id.describe("A VALID profileId of the same repository and scope family.") }),
       outputSchema: z.object({
         extractionStatus: z.enum(["CREATED", "BLOCKED"]),
@@ -209,7 +248,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
           let snapshot: ExtractionSnapshot | null = null;
           for (let attempt = 1; attempt <= 2 && !snapshot; attempt += 1) {
             try {
-              const evidence = await collectExtraction(ctx.git, scope, profile, limits);
+              const evidence = await collectExtraction(ctx.git, scope, profile, limits, await loadParser());
               const changed = await changedInputs(scope.repository.root, evidence.inputs, limits.maxFileBytes);
               if (changed.length === 0) snapshot = ctx.extractionStore.create(evidence);
               else blocking = { code: "INCONSISTENT_STATE", message: `Sources changed during extraction (${changed.slice(0, 3).join(", ")}). Retry when the repository is stable.` };

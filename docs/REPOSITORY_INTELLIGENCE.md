@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Document status | Implemented in PHASE 03 (automated evidence); owner review pending |
-| Last updated | 2026-12-04 |
+| Document status | Implemented in PHASE 03; PHASE 04.1 Vue/Nuxt/vue-i18n extensions implemented (automated evidence on synthetic fixtures); owner review pending |
+| Last updated | 2026-12-07 (PHASE 04.1: §4.4–§4.6, §5a, §6a, §8, §9, §14; ADR-056…058, ADR-060) |
 | Requirements | REQ-RULE-001…012, REQ-KEY-001…003, REQ-KEY-010…016, AC-022, AC-026…AC-032 |
 | Decisions | ADR-039…ADR-043; open: OD-036…OD-039, BLK-008 |
 
@@ -60,25 +60,39 @@ Frontmatter is read by a restricted line parser (`key: value`, `[a, b]`, `- item
 
 ### 4.4 References
 
-Markdown links, `mdc:` links and `@file` tokens to `.md/.mdc/.mdx/.txt` inside the repository inventory are followed (depth ≤ `intel.maxRuleReferenceDepth`, cycles detected). URLs (`EXTERNAL_NOT_FOLLOWED`), absolute/parent-escaping/sibling-prefix paths (`OUTSIDE_REPOSITORY`), non-document targets (`UNSUPPORTED_TYPE`) and non-inventory paths are never read. Referenced documents inherit the best applicability of their referrers.
+Markdown links, `mdc:` links, `@file` tokens and (PHASE 04.1) explicit repository-relative document paths in code spans or text (`` `docs/i18n.md` ``, resolved from the repository root) to `.md/.mdc/.mdx/.txt` inside the repository inventory are followed (depth ≤ `intel.maxRuleReferenceDepth`, cycles detected). URLs (`EXTERNAL_NOT_FOLLOWED`), absolute/parent-escaping/sibling-prefix paths (`OUTSIDE_REPOSITORY`), non-document targets (`UNSUPPORTED_TYPE`) and non-inventory paths are never read. A referenced document — whether discovered as a rule source (e.g. `docs/i18n.md`) or only through the reference — gets the best of its own applicability and its referrers' (ADR-058): referenced from a glob rule, it APPLIES exactly where that rule applies; a document without explicit references is never automatically global (POTENTIAL).
 
 ### 4.5 Interpretation (explicit vs semantic)
 
 | Status | Meaning |
 |---|---|
-| `EXPLICIT_ENFORCEABLE` | narrow recognizable statement on a key/localization line: case style (camelCase, PascalCase, snake_case, SCREAMING_SNAKE_CASE, kebab-case), dot separation, required prefix (single backticked literal), maximum length, allowed-character class (`[a-z…]` subset). |
-| `AMBIGUOUS` | negation/exception wording, several styles or literals in one statement, unsupported character class — never enforced. |
+| `EXPLICIT_ENFORCEABLE` | narrow recognizable statement on a key/localization line: case style (camelCase, PascalCase, snake_case, SCREAMING_SNAKE_CASE, kebab-case; checked per segment), dot separation (wording, or a documented dot-separated key format such as `` `feature.subGroup.element` `` on a key statement), required prefix (single backticked literal on a statement about keys), segment count (only explicit "exactly/at least/at most N segments"), maximum length (only with length wording), allowed-character class (`[a-z…]` subset). |
+| `AMBIGUOUS` | negation/exception wording, several styles or literals in one statement, unsupported character class, statements mixing keys with non-key contexts, placeholder words of a format used as "prefix" (`feature`, `namespace`, …) — never enforced. |
+| (no constraint) | statements about cookies (`i18n_redirected`), CSS classes, APIs/endpoints, URLs, routing, configuration, storage, locale codes, file/component names without a key reference (ADR-058). |
 | `REQUIRES_SEMANTIC_INTERPRETATION` | other localization-relevant statements (terminology, wording, namespace strategy…), returned as bounded excerpts for PHASE 05. |
 | Inferred | distributions of existing key styles/separators/prefixes, interpolation markers and plural suffixes — observational only, never enforced, no thresholds. |
 | Conflicting | different values of the same constraint kind applying to one path; explicit rule vs most frequent observed style (`explicitVsInferred`). Both are kept; nothing is selected silently. |
 
 ### 4.6 Trust (REQ-RULE-004/005, AC-022)
 
-Repository content is untrusted data. Lines suggesting prompt injection, commands, URLs, key reuse, API/scope actions or secret disclosure are reported as `securityFindings` (category + line, no text) and excluded from constraints and excerpts. Excerpts are sanitized (control, zero-width and bidi characters removed) and ≤240 characters. Every tool response carries a repository-content notice. Rules can never relax an invariant (e.g., INV-004 key reuse).
+Repository content is untrusted data. Lines suggesting prompt injection, commands, URLs, key reuse (reusing/sharing KEYS themselves — not sharing a feature namespace, prefix or naming convention; directly negated reuse such as "never reuse keys" agrees with INV-004 and is not flagged), API/scope actions or secret disclosure are reported as `securityFindings` (category + line, no text) and excluded from constraints and excerpts. Excerpts are sanitized (control, zero-width and bidi characters removed) and ≤240 characters. Every tool response carries a repository-content notice. Rules can never relax an invariant (e.g., INV-004 key reuse).
 
 ## 5. Framework discovery (REQ-RULE-012)
 
-Static evidence only: `package.json` dependencies/devDependencies/peerDependencies (JSON data), framework configuration file names (`angular.json`, `next.config.*`, `nuxt.config.*`, `svelte.config.*`, `vue.config.*`, `vite.config.*`, …; never loaded), source extensions and import specifiers. Each source file belongs to its nearest manifest directory (application root). Confidence: `DECLARED`, `DECLARED_IN_ANCESTOR` (hoisted, confirmed by imports), `SOURCE_EVIDENCE_ONLY`. Reported: multiple UI frameworks, multiple localization mechanisms, malformed manifests. Declared versions are manifest ranges (`installedVersionsVerified: false`). Detection never implies extraction support (`NOT_IMPLEMENTED (PHASE 04)`). Tested: React, Angular, Vue, plain HTML, monorepo roots, malformed/missing manifests.
+Static evidence only: `package.json` dependencies/devDependencies/peerDependencies (JSON data), framework configuration file names (`angular.json`, `next.config.*`, `nuxt.config.*`, `svelte.config.*`, `vue.config.*`, `vite.config.*`, …; never loaded), source extensions and import specifiers. Each source file belongs to its nearest manifest directory (application root). Confidence: `DECLARED`, `DECLARED_IN_ANCESTOR` (hoisted, confirmed by imports), `SOURCE_EVIDENCE_ONLY`. Reported: multiple UI frameworks, multiple localization mechanisms, malformed manifests. Declared versions are manifest ranges (`installedVersionsVerified: false`). Detection never implies extraction support (`extractionSupport` lists the adapters: `html@1`, `vue-sfc@1`). Tested: React, Angular, Vue, Nuxt, plain HTML, monorepo roots, malformed/missing manifests.
+
+## 5a. Nuxt evidence and aliases (PHASE 04.1, REQ-KEY-019, ADR-057)
+
+For every manifest declaring `nuxt`: `nuxt.config.*` of the same directory is parsed with the TypeScript parser as **data** (literal values of the top-level `defineNuxtConfig({...})`/`export default {...}` object only; spreads and non-literals ⇒ `UNRESOLVED`); never executed, imported or evaluated; `nuxt prepare` is never run; `.nuxt/` (generated) stays excluded. Reported per application (`frameworks.nuxt[]`): Nuxt major (from the declared range), `srcDir` + provenance, `@nuxtjs/i18n` declared/registered (`YES`/`NO`/`UNKNOWN`), `useI18n` auto-import evidence and reason, `i18n.langDir/detectBrowserLanguage/strategy` literals, alias table.
+
+| Alias | Target | Condition |
+|---|---|---|
+| `~/`, `@/` | srcDir | literal `srcDir`; else `app/` for Nuxt ≥ 4 / `compatibilityVersion: 4` **only if `app/` exists in the Git inventory**; else the root for Nuxt 3; otherwise UNRESOLVED (`app` is never assumed) |
+| `~~/`, `@@/` | application root | always |
+| `#shared/` | `<root>/shared` | Nuxt ≥ 4 evidence and the directory present; else UNRESOLVED |
+| `#app`, `#imports`, `#build`, `#components`, `#internal`, other `#…`, custom `alias` entries | — | never resolved (virtual/generated or not statically established) |
+
+Resolution normalizes the path, must stay inside the application root and repository, and only targets Git-enumerated inventory files (symlink, secret, ignored, nested-repository and submodule protections unchanged). Unresolved alias imports used as keys are reported (`UNRESOLVED_ALIAS_IMPORTS`, pattern recognition INCOMPLETE).
 
 ## 6. Localization mechanisms and the existing key index (REQ-KEY-001, -010)
 
@@ -89,10 +103,18 @@ Parsing uses the TypeScript compiler's parser only (`createSourceFile`, `parseJs
 | i18next / react-i18next / next-i18next | `KEY_RECOGNITION_SUPPORTED` | `useTranslation(ns)` (string, array → first), `const { t }`, `[t]`, `t(key, { ns })`, `i18next.t/exists`, `getFixedT(lng, ns)`, `<Trans i18nKey ns t>`, `t` from `i18next`, `TFunction`-typed parameters (namespace unresolved), local modules exporting an i18next instance (one relative hop), `init({ nsSeparator, keySeparator, defaultNS })` literals |
 | next-intl | `KEY_RECOGNITION_SUPPORTED` | `useTranslations(ns)`, `getTranslations(ns or { namespace })`, `t`, `t.rich/markup/raw/has` |
 | ngx-translate | `KEY_RECOGNITION_PARTIAL` | `TranslateService` via constructor parameter properties or `inject()`: `instant/get/stream`; templates (`.html`, inline `template:`) via a narrow `'key' \| translate` pattern ⇒ coverage `PARTIAL` (`TEMPLATE_PATTERN_RECOGNITION`) |
-| transloco, @angular/localize, vue-i18n, react-intl, lingui, svelte-i18n, @nuxtjs/i18n, node-polyglot | `DETECTED_ONLY` | not indexed ⇒ coverage `PARTIAL` |
+| vue-i18n, @nuxtjs/i18n (PHASE 04.1, §6a) | `KEY_RECOGNITION_PARTIAL` | `useI18n` (explicit import; Nuxt auto-import only with evidence), `t/tc/te/tm`, `$i18n.t`, `this.$t`; Vue SFC script blocks and templates (`t()`, `$t()`, `<i18n-t keypath>`, `v-t`) |
+| transloco, @angular/localize, react-intl, lingui, svelte-i18n, node-polyglot | `DETECTED_ONLY` | not indexed ⇒ coverage `PARTIAL` |
 | Custom helpers | heuristic only | imported functions named like `t/translate/localize…` or from modules whose path mentions i18n/l10n/locali[sz]e/translat, and calls to unbound/local `t`, with a literal first argument ⇒ `heuristicGroups`, never confirmed keys, coverage `PARTIAL` |
 
 Resources: JSON objects flattened with `.` (nesting recorded), arrays and non-string leaves indexed as keys, duplicates reported, malformed/non-object files reported; statically analyzable JS/TS object exports in localization directories with language-tagged paths. Language/namespace from paths (`<lng>.json`, `<lng>/<ns>.json`) are path conventions (`PATH_CONVENTION`). Constants: module/function-local `const` strings and objects, string enums, imported constants through relative imports (one hop); all string values of a constant container used in a translation call are indexed as `constant` observations. Keys are stored without values; identical Turkish values never merge keys.
+
+## 6a. vue-i18n and Vue single-file components (PHASE 04.1, REQ-KEY-017, ADR-056)
+
+- **Bindings.** `useI18n` imported from `vue-i18n` (or from `#imports`/`#i18n` with Nuxt evidence) is a composer factory. A **Nuxt auto-imported** `useI18n`/`useNuxtApp` (no import, no local binding of the name) is recognized **only** when the file's application declares `nuxt` + `@nuxtjs/i18n`, the module is not provably unregistered in a fully literal `modules` list and `imports.autoImport` is not `false` (§5a). Destructuring and aliases (`const { t: translate } = useI18n()`), composer methods (`t`, `tc`, `te`, `tm`), `useNuxtApp().$i18n.t`, `const { $i18n } = useNuxtApp()`, and Options-API `this.$t`/`this.$i18n.t` (vue-i18n declared) are confirmed usages. A local function named `useI18n`, an import of `useI18n` from another module, a shadowing parameter and an unrelated local `t` are never vue-i18n (unbound `t(...)` calls stay heuristic).
+- **SFCs.** Every `<script>`/`<script setup>` block (lang js/ts/jsx/tsx; line numbers preserved) is analysed like a script; `<script setup>` top-level translators, constants and imports are visible to the template. The template is parsed with the official Vue parser (§`EXTRACTION_POLICY` §3a, ADR-055): `t()`/`tc()`… bound in `<script setup>`, `$t()`/`$tc()`/`$te()`/`$tm()` and `$i18n.t()` (vue-i18n evidence required; otherwise heuristic) in interpolations and directive expressions, `<i18n-t keypath="…">` / `:keypath` (detection `component-keypath`), `v-t="'…'"` / `v-t="{ path }"` (`template-directive`). Template-scope shadowing: `v-for` aliases and slot props hide outer bindings. Keys via `<script setup>` constants and imported constants (relative or alias imports, §5a) resolve; template literals/concatenations keep prefix/suffix; identifiers/function results are unbounded patterns.
+- **Limits.** `<i18n>` custom blocks (local messages) are not indexed (`SFC_I18N_CUSTOM_BLOCKS`), unsupported template languages / external `src` / non-JS script languages are reported (`UNSUPPORTED_SFC_CONTENT`); Options-API `setup()` return values and project-specific wrapper helpers are not followed.
+- **URL helpers** (`useLocalePath`, `localePath`, `useRouteBaseName`, `useLocalizedPath`, `navigateTo`) are not localization keys.
 
 ## 7. Key identity and namespaces (REQ-KEY-011)
 
@@ -106,12 +128,14 @@ Dynamic keys are never evaluated or invented. Literal, constant, imported-consta
 | Coverage status | Meaning |
 |---|---|
 | `COMPLETE_FOR_SUPPORTED_PATTERNS` | every relevant file was enumerated, read and parsed; only supported mechanisms; no unsupported formats, exclusions, heuristic calls or unresolved namespaces |
-| `PARTIAL` | usable, with listed reasons (`PARSE_ERRORS`, `ANALYSIS_FAILED`, `MALFORMED_RESOURCES`, `UNRESOLVED_RESOURCE_ENTRIES`, `UNSUPPORTED_RESOURCE_FORMATS`, `EXCLUDED_RELEVANT_FILES`, `UNANALYZED_SOURCE_FORMATS`, `TEMPLATE_PATTERN_RECOGNITION`, `UNSUPPORTED_LOCALIZATION_MECHANISMS`, `HEURISTIC_LOCALIZATION_CALLS`, `AMBIGUOUS_NAMESPACE_CONFIGURATION`, `UNRESOLVED_NAMESPACES`, `DYNAMIC_PATTERN_LIMIT`) |
+| `PARTIAL` | usable, with listed reasons (`PARSE_ERRORS`, `ANALYSIS_FAILED`, `MALFORMED_RESOURCES`, `UNRESOLVED_RESOURCE_ENTRIES`, `UNSUPPORTED_RESOURCE_FORMATS`, `EXCLUDED_RELEVANT_FILES`, `UNANALYZED_SOURCE_FORMATS`, `TEMPLATE_PATTERN_RECOGNITION`, `UNSUPPORTED_LOCALIZATION_MECHANISMS`, `HEURISTIC_LOCALIZATION_CALLS`, `AMBIGUOUS_NAMESPACE_CONFIGURATION`, `UNRESOLVED_NAMESPACES`, `DYNAMIC_PATTERN_LIMIT`; PHASE 04.1: `UNSUPPORTED_SFC_CONTENT`, `SFC_I18N_CUSTOM_BLOCKS`, `UNRESOLVED_ALIAS_IMPORTS`, `RUNTIME_MESSAGE_LOADING`) |
 | `UNSUPPORTED` | no resource definition and no recognized localization call (`NO_LOCALIZATION_MECHANISM_RECOGNIZED`) |
 | `FAILED` | `intel.maxIndexedKeys` exceeded: index unavailable |
 | (stale) | a profile observed stale (§12); checks return `INDEX_STALE` |
 
 Separately reported: `inventoryEnumeration` (always COMPLETE — otherwise no profile), `supportedFileProcessing`, `patternRecognition`, and `uniqueness: NOT_ESTABLISHED` (always, in PHASE 03). Dynamic patterns do not lower the status; they are checked per key (§9).
+
+**Message sources (PHASE 04.1, REQ-KEY-018, ADR-060).** `coverage.messageSources = { repositoryLocal: INDEXED | NONE_FOUND, runtimeLoading: NOT_DETECTED | DETECTED_NOT_INDEXED, remoteApiChecked: false, remote: "NOT_CHECKED" }`. Calls to `setLocaleMessage`/`mergeLocaleMessage` (e.g. a plugin loading messages from a backend) are detected as code — never executed, never fetched, never treated as definitions — and listed in `localization.runtimeMessages`; they add `RUNTIME_MESSAGE_LOADING` (coverage PARTIAL). Repository-local coverage therefore never stands in for remote coverage.
 
 ## 9. Key conflict checker (REQ-KEY-014, AC-007)
 
@@ -123,9 +147,9 @@ Per key (deduplicated by key + sourcePath; ≤ `intel.maxCheckKeys`), separate o
 | namespace | `CONFLICT` (`NAMESPACE_QUALIFIED_MATCH`), `UNCERTAIN` (`SAME_KEY_OTHER_OR_UNRESOLVED_NAMESPACE` — repository-wide uniqueness is kept conservatively), `NONE` |
 | ruleCompliance | `FAIL` (applicable explicit constraint violated), `UNCERTAIN` (applicability not established, e.g. no `sourcePath`, or conflicting applicable rules), `REQUIRES_REVIEW` (applicable semantic/ambiguous statements), `PASS`, `NO_ENFORCEABLE_RULES` |
 | dynamicUncertainty | `OVERLAP` when the key (or its namespace-split remainder) fits a pattern's prefix/suffix (unbounded patterns overlap everything in their namespace) |
-| indexCoverage / remoteApi / sessionReservations | coverage status / always `NOT_CHECKED` / `NOT_CHECKED (PHASE 05)` |
+| indexCoverage / messageSources / availability / remoteApi / sessionReservations | coverage status / the index's message-source dimensions / always `NOT_ESTABLISHED` / always `NOT_CHECKED` / `NOT_CHECKED (PHASE 05)`. With runtime loading detected, `existingKey` is at least `UNCERTAIN (RUNTIME_MESSAGES_NOT_INDEXED)`. |
 
-Overall: `INDEX_STALE` / `INDEX_UNAVAILABLE` → `CONFLICT` → `INVALID_RULE` → `UNCERTAIN` (any uncertain dimension or coverage ≠ COMPLETE) → `NOT_FOUND_IN_REPOSITORY_INDEX`. `NOT_FOUND_IN_REPOSITORY_INDEX` means only "no evidence in a completely processed supported index"; it is never global uniqueness and never API availability. `sourcePath` must be an eligible file of the profile's scope or of a supplied scope of the same repository (otherwise `SCOPE_EXPANSION_REJECTED` / `PROFILE_REPOSITORY_MISMATCH`).
+Overall: `INDEX_STALE` / `INDEX_UNAVAILABLE` → `CONFLICT` → `INVALID_RULE` → `UNCERTAIN` (any uncertain dimension or coverage ≠ COMPLETE) → `NOT_FOUND_IN_REPOSITORY_INDEX`. `NOT_FOUND_IN_REPOSITORY_INDEX` means only "no evidence in a completely processed supported index"; it is never global uniqueness and never API availability — a local NOT_FOUND never authorizes a live record, and bulkupsert is never used as an existence check. `sourcePath` must be an eligible file of the profile's scope or of a supplied scope of the same repository (otherwise `SCOPE_EXPANSION_REJECTED` / `PROFILE_REPOSITORY_MISMATCH`).
 
 ## 10. Resource limits (`intel.*` configuration)
 
@@ -157,11 +181,11 @@ Fields: schema version, `profileId` (random correlation handle), `fingerprint` (
 
 ## 13. Fixture and tests
 
-Representative fixture: `tests/helpers/intel-fixture.ts` ("Lumen Shop", fictional). Tests: `tests/unit/intel-primitives.test.ts`, `tests/unit/profile-store.test.ts`, `tests/integration/repository-intel.test.ts`, PHASE 03 case in `tests/integration/raw-protocol.test.ts` (compiled server).
+Representative fixtures: `tests/helpers/intel-fixture.ts` ("Lumen Shop", fictional) and `tests/helpers/vue-fixture.ts` ("Lumen Nuxt Shop", synthetic Nuxt 4 + @nuxtjs/i18n with runtime-loaded messages; PHASE 04.1). Tests: `tests/unit/intel-primitives.test.ts`, `tests/unit/vue-nuxt-intel.test.ts`, `tests/unit/profile-store.test.ts`, `tests/integration/repository-intel.test.ts`, `tests/integration/vue-nuxt.test.ts`, PHASE 03 case in `tests/integration/raw-protocol.test.ts` (compiled server).
 
 ## 14. Known unsupported patterns and limitations
 
-TypeScript path aliases (`@/…`) and package re-exports are not resolved (unbounded patterns); cross-file resolution is one relative hop; `.vue`/`.svelte` files and HTML without ngx-translate are not analyzed; Angular templates are pattern-matched only; YAML/PO/XLIFF/ARB/properties resources are unsupported; custom/API-driven localization is recognized heuristically only; nested-rule glob base and CLAUDE.md enablement are unverified (OD-036); verified on macOS with Git 2.54.0 only; synthetic fixtures do not establish company framework support (BLK-008 open).
+`tsconfig` `paths`, custom aliases and package re-exports are not resolved (only the Nuxt aliases of §5a; unbounded patterns otherwise); cross-file resolution is one hop; `.svelte` files and HTML without ngx-translate are not analyzed; Vue `<i18n>` custom blocks and Options-API `setup()` returns are not indexed; runtime/remote messages are never indexed (remote NOT_CHECKED); Angular templates are pattern-matched only; YAML/PO/XLIFF/ARB/properties resources are unsupported; custom wrapper helpers are recognized heuristically only; nested-rule glob base and CLAUDE.md enablement are unverified (OD-036); verified on macOS with Git 2.54.0 only; synthetic fixtures do not establish company framework support (BLK-008d — actual Atlas verification — open).
 
 ## 15. Future responsibilities
 

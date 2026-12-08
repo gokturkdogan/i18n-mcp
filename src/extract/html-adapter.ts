@@ -1,4 +1,5 @@
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import type * as TS from "typescript";
 import { classifyLanguage, looksLikeIdentifier, technicalTokenReason, type LanguageClass } from "./language.js";
 
 /**
@@ -48,6 +49,8 @@ export interface Occurrence {
   status: OccurrenceStatus;
   reason: string | null;
   language: LanguageClass | null;
+  /** Replacement context for non-HTML adapters (absent = HTML text/attribute value). */
+  replacement?: { kind: "vue-text" | "vue-attribute-value" | "vue-bound-string-literal"; quote: '"' | "'" | "`" | null; outerQuote: '"' | "'" | null };
 }
 
 export interface AdapterContext {
@@ -56,6 +59,8 @@ export interface AdapterContext {
   /** Frameworks evidenced for the file's application root. */
   frameworks: ReadonlySet<string>;
   maxNodes: number;
+  /** TypeScript parser module (syntax trees only) for Vue `<script>` literal detection; absent ⇒ scripts are reported unanalysed. */
+  ts?: typeof TS;
 }
 
 export interface AdapterResult {
@@ -68,6 +73,24 @@ export interface AdapterResult {
   limitExceeded: boolean;
   /** Technical attributes/comments seen, by name (for coverage summaries). */
   technical: Record<string, number>;
+  /** Regions whose content could not be analysed (e.g. an unsupported Vue template language); intersecting changes make coverage PARTIAL. */
+  unsupportedRegions?: Array<{ start: number; end: number; reason: string }>;
+  /** Content never parsed into occurrences (script/style/custom blocks): plain-text move evidence only. */
+  opaqueText?: string;
+  /** Adapter-specific processing report (Vue SFC: blocks, expressions, mechanisms). */
+  vue?: VueFileReport;
+}
+
+export interface VueFileReport {
+  blocks: Array<{ type: string; lang: string | null; setup: boolean; src: boolean; startLine: number }>;
+  templateProcessed: boolean;
+  templateProblem: string | null;
+  scriptBlocksProcessed: number;
+  localizedExpressions: number;
+  unverifiedTranslationCalls: number;
+  dynamicExpressions: number;
+  scriptLiteralsNotExtracted: number;
+  unsupportedSyntax: Record<string, number>;
 }
 
 export const HTML_ADAPTER = Object.freeze({
@@ -80,12 +103,12 @@ export const HTML_ADAPTER = Object.freeze({
 });
 
 const BENIGN_PARSE_ERRORS = new Set(["missing-doctype", "non-void-html-element-start-tag-with-trailing-solidus"]);
-const SKIP_CONTENT = new Set(["script", "style", "noscript", "iframe", "noembed", "noframes", "xmp", "plaintext"]);
-const CODE_ELEMENTS = new Set(["code", "kbd", "samp", "var"]);
-const PREFORMATTED = new Set(["pre", "textarea", "listing"]);
-const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]);
-const GENERAL_ATTRS = new Set(["title", "aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "aria-valuetext"]);
-const TECHNICAL_ATTRS = new Set(["class", "id", "style", "href", "src", "srcset", "action", "method", "name", "type", "role", "for", "rel", "target", "lang", "dir", "width", "height", "slot", "key", "ref", "tabindex", "autocomplete", "loading", "integrity", "crossorigin", "form", "pattern", "min", "max", "step"]);
+export const SKIP_CONTENT: ReadonlySet<string> = new Set(["script", "style", "noscript", "iframe", "noembed", "noframes", "xmp", "plaintext"]);
+export const CODE_ELEMENTS: ReadonlySet<string> = new Set(["code", "kbd", "samp", "var"]);
+export const PREFORMATTED: ReadonlySet<string> = new Set(["pre", "textarea", "listing"]);
+export const INLINE: ReadonlySet<string> = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]);
+export const GENERAL_ATTRS: ReadonlySet<string> = new Set(["title", "aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "aria-valuetext"]);
+export const TECHNICAL_ATTRS: ReadonlySet<string> = new Set(["class", "id", "style", "href", "src", "srcset", "action", "method", "name", "type", "role", "for", "rel", "target", "lang", "dir", "width", "height", "slot", "key", "ref", "tabindex", "autocomplete", "loading", "integrity", "crossorigin", "form", "pattern", "min", "max", "step"]);
 const BINDING_ATTR = /^(\[|\(|\*|#|@|:|v-|x-|on:|bind:|let-|ng-)/;
 const TEMPLATE_EXPRESSION = /\{\{|\}\}|\{%|%\}|<%|%>|\$\{/;
 const LOCALIZED_PIPE = /^\{\{\s*(['"])[^'"]*\1\s*\|\s*(translate|transloco)\b[^}]*\}\}$/;
@@ -93,6 +116,21 @@ const ASCII_WS = /[\t\n\f\r ]/;
 
 type Node = DefaultTreeAdapterTypes.ChildNode | DefaultTreeAdapterTypes.ParentNode;
 type Element = DefaultTreeAdapterTypes.Element;
+
+/** Static user-facing attribute allowlist shared by the HTML and Vue adapters (EXTRACTION_POLICY §4). */
+export function userFacingAttribute(tag: string, name: string, attrOf: (n: string) => string | undefined): boolean {
+  const type = (attrOf("type") ?? "").toLowerCase();
+  return (
+    GENERAL_ATTRS.has(name) ||
+    (name === "placeholder" && (tag === "input" || tag === "textarea")) ||
+    (name === "alt" && (tag === "img" || tag === "area" || (tag === "input" && type === "image"))) ||
+    (name === "value" && tag === "input" && ["submit", "reset", "button"].includes(type)) ||
+    (name === "label" && ["option", "optgroup", "track"].includes(tag)) ||
+    (name === "content" &&
+      tag === "meta" &&
+      (["description", "twitter:title", "twitter:description"].includes((attrOf("name") ?? "").toLowerCase()) || ["og:title", "og:description"].includes((attrOf("property") ?? "").toLowerCase())))
+  );
+}
 
 function isElement(n: Node): n is Element {
   return "tagName" in n;
@@ -106,7 +144,7 @@ function hasAttr(e: Element, name: string): boolean {
   return e.attrs.some((a) => a.name === name);
 }
 
-function collapse(s: string): string {
+export function collapse(s: string): string {
   return s.replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
 }
 
@@ -121,7 +159,7 @@ function elementLabel(e: Element): string {
   return `${e.tagName}${id ? `#${id}` : ""}${cls ? `.${cls}` : ""}`.slice(0, 60);
 }
 
-function decodeFragmentText(raw: string): string {
+export function decodeFragmentText(raw: string): string {
   // Decoding a trimmed raw slice independently: parse it as a text-only fragment (no tags in raw text).
   const f = parseFragment(raw);
   return f.childNodes.map((c) => ("value" in c && c.nodeName === "#text" ? c.value : "")).join("");
@@ -295,17 +333,7 @@ export function analyzeHtml(text: string, ctx: AdapterContext): AdapterResult {
       }
       if (n.startsWith("i18n")) continue;
       const tag = e.tagName;
-      const type = (attr(e, "type") ?? "").toLowerCase();
-      const userFacing =
-        GENERAL_ATTRS.has(n) ||
-        (n === "placeholder" && (tag === "input" || tag === "textarea")) ||
-        (n === "alt" && (tag === "img" || tag === "area" || (tag === "input" && type === "image"))) ||
-        (n === "value" && tag === "input" && ["submit", "reset", "button"].includes(type)) ||
-        (n === "label" && ["option", "optgroup", "track"].includes(tag)) ||
-        (n === "content" &&
-          tag === "meta" &&
-          (["description", "twitter:title", "twitter:description"].includes((attr(e, "name") ?? "").toLowerCase()) || ["og:title", "og:description"].includes((attr(e, "property") ?? "").toLowerCase())));
-      if (userFacing) {
+      if (userFacingAttribute(tag, n, (x) => attr(e, x))) {
         pushAttr(e, frame, n, a.value, parentId);
         continue;
       }

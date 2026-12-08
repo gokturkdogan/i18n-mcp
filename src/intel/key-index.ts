@@ -2,7 +2,10 @@ import { posix } from "node:path";
 import type * as TS from "typescript";
 import type { DiscoveredFile, GitFileState } from "./inventory.js";
 import { isResourceModulePath, resourcePathContext } from "./inventory.js";
+import type { ElementNode, SimpleExpressionNode, TemplateChildNode } from "@vue/compiler-dom";
+import { declaredTemplateNames, directives, expressionAst, getStaticAttr, I18N_T_COMPONENTS, literalString, NODE, parseSfc, walkBabel, type BabelNode } from "../vue/sfc.js";
 import { packageOf } from "./frameworks.js";
+import { isAliasSpecifier } from "./nuxt.js";
 
 /**
  * Existing Localization Key Index (REPOSITORY_INTELLIGENCE §6–§8).
@@ -20,7 +23,7 @@ import { packageOf } from "./frameworks.js";
  */
 
 type TSModule = typeof TS;
-export type KeyMechanism = "i18next" | "next-intl" | "ngx-translate";
+export type KeyMechanism = "i18next" | "next-intl" | "ngx-translate" | "vue-i18n";
 export type ObservationKind = "definition" | "usage" | "constant";
 export type Detection =
   | "resource-json"
@@ -32,7 +35,10 @@ export type Detection =
   | "conditional"
   | "jsx-trans"
   | "template-pipe"
-  | "key-constant-container";
+  | "key-constant-container"
+  | "template-call"
+  | "component-keypath"
+  | "template-directive";
 export type NamespaceStatus = "RESOLVED" | "DEFAULT" | "UNRESOLVED" | "PATH_CONVENTION" | "NOT_APPLICABLE";
 
 export interface Observation {
@@ -90,6 +96,7 @@ type Binding =
   | { kind: "tfunctionType" }
   | { kind: "const"; value: ConstValue }
   | { kind: "import"; module: string; name: string }
+  | { kind: "nuxtApp" }
   | { kind: "shadow" };
 
 type KeyPart =
@@ -129,7 +136,33 @@ interface FileAnalysis {
   parseError: boolean;
   analysisFailed: boolean;
   resourceProblems: string[];
+  /** Runtime message loading (`setLocaleMessage`/`mergeLocaleMessage`): detected as data, never executed. */
+  runtimeLoaders?: RuntimeLoader[];
+  /** `<script setup>` top-level bindings visible to a Vue template. */
+  setupBindings?: { translators: Map<string, KeyMechanism>; consts: Map<string, ConstValue>; imports: Map<string, { module: string; name: string }> };
+  /** Unresolved alias imports (Nuxt `~/`, `@/`, `#…`). */
+  unresolvedAliases?: Array<{ line: number; spec: string; reason: string }>;
 }
+
+export interface RuntimeLoader {
+  path: string;
+  line: number;
+  method: string;
+}
+
+export interface ScriptOptions {
+  /** Path used only to choose the TypeScript script kind (Vue blocks: by `lang`). */
+  kindPath?: string;
+  /** Nuxt + @nuxtjs/i18n evidence for the file's application: `useI18n`/`useNuxtApp` may be auto-imported. */
+  nuxtAutoImports?: boolean;
+  /** vue-i18n / @nuxtjs/i18n evidenced for the application (global `$t`, `this.$t`, `this.$i18n`). */
+  vueI18n?: boolean;
+  /** Collect `<script setup>` top-level bindings for the template. */
+  collectSetupBindings?: boolean;
+}
+
+const VUE_KEY_FUNCTIONS = new Set(["t", "tc", "te", "tm"]);
+const VUE_GLOBAL_KEY_FUNCTIONS = new Set(["$t", "$tc", "$te", "$tm"]);
 
 const I18NEXT_HOOK_MODULES = new Set(["react-i18next", "next-i18next"]);
 const HEURISTIC_NAME = /^(t|tr|translate|translation|localize|localise|i18n|gettext|getText|l10n|getLocalization|getLocalized\w*|getTranslation|translate\w+)$/i;
@@ -173,10 +206,13 @@ class Scope {
   hasOwn(name: string): boolean {
     return this.names.has(name);
   }
+  own(): Array<[string, Binding]> {
+    return [...this.names.entries()];
+  }
 }
 
 /** Pass 1: one script file. */
-export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | "text" | "gitState">): FileAnalysis {
+export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | "text" | "gitState">, opts: ScriptOptions = {}): FileAnalysis {
   const a: FileAnalysis = {
     path: file.path,
     gitState: file.gitState,
@@ -193,8 +229,9 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     parseError: false,
     analysisFailed: false,
     resourceProblems: [],
+    runtimeLoaders: [],
   };
-  const sf = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, false, scriptKind(ts, file.path));
+  const sf = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, false, scriptKind(ts, opts.kindPath ?? file.path));
   a.parseError = parseDiagnosticsOf(sf) > 0;
   const lineOf = (n: TS.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const classMembers: Array<Map<string, Binding>> = [];
@@ -289,7 +326,7 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     if (root && (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x) || ts.isIdentifier(x))) {
       const b = scope.get(root.text);
       const chain = memberChain(x);
-      if (b?.kind === "import" && chain && packageOf(b.module) === null) return [{ kind: "deferred", module: b.module, name: b.name, members: chain.members, dynamicIndex: chain.dynamicIndex }];
+      if (b?.kind === "import" && chain && (packageOf(b.module) === null || isAliasSpecifier(b.module))) return [{ kind: "deferred", module: b.module, name: b.name, members: chain.members, dynamicIndex: chain.dynamicIndex }];
       if (b?.kind === "import") return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNRESOLVED_IMPORTED_CONSTANT" }];
       if (b?.kind === "const" && chain) {
         let cur: ConstValue | undefined = b.value;
@@ -404,6 +441,18 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     return ts.isIdentifier(u) ? scope.get(u.text) : undefined;
   };
 
+  /** Binding of a vue-i18n receiver expression: identifier, `useI18n()`, `useNuxtApp()`, `x.$i18n`, `this.$i18n`. */
+  const vueHost = (e: TS.Expression, scope: Scope): Binding | undefined => {
+    const u = unwrap(ts, e);
+    if (ts.isIdentifier(u)) return scope.get(u.text);
+    if (ts.isCallExpression(u)) return bindingFromInit(u, scope) ?? undefined;
+    if (ts.isPropertyAccessExpression(u) && u.name.text === "$i18n") {
+      const inner = vueHost(u.expression, scope);
+      if (inner?.kind === "nuxtApp" || (u.expression.kind === ts.SyntaxKind.ThisKeyword && opts.vueI18n)) return { kind: "host", mech: "vue-i18n", ns: { ns: null, status: "DEFAULT" } };
+    }
+    return undefined;
+  };
+
   const bindingFromInit = (init: TS.Expression, scope: Scope): Binding | null => {
     const x = unwrap(ts, init);
     if (ts.isCallExpression(x)) {
@@ -412,6 +461,9 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
         const b = scope.get(callee.text);
         if (b?.kind === "factory" && b.name === "useTranslation") return { kind: "host", mech: "i18next", ns: nsFromArg(x.arguments[0], scope, "i18next") };
         if (b?.kind === "factory" && (b.name === "useTranslations" || b.name === "getTranslations")) return { kind: "translator", mech: "next-intl", ns: nsFromArg(x.arguments[0], scope, "next-intl") };
+        // vue-i18n composer: explicit import, or Nuxt auto-import only with @nuxtjs/i18n evidence and no local binding of the name.
+        if ((b?.kind === "factory" && b.name === "useI18n") || (b === undefined && callee.text === "useI18n" && opts.nuxtAutoImports)) return { kind: "host", mech: "vue-i18n", ns: { ns: null, status: "DEFAULT" } };
+        if ((b?.kind === "factory" && b.name === "useNuxtApp") || (b === undefined && callee.text === "useNuxtApp" && opts.nuxtAutoImports)) return { kind: "nuxtApp" };
         if (callee.text === "inject" && x.arguments[0] && ts.isIdentifier(unwrap(ts, x.arguments[0]))) {
           const t = scope.get((unwrap(ts, x.arguments[0]) as TS.Identifier).text);
           if (t?.kind === "ngxType") return { kind: "host", mech: "ngx-translate", ns: { ns: null, status: "DEFAULT" } };
@@ -434,6 +486,11 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
       const root = chainRoot(x.expression, scope);
       if (root?.kind === "host" && root.mech === "i18next") return { kind: "translator", mech: "i18next", ns: root.ns };
     }
+    if (ts.isPropertyAccessExpression(x)) {
+      const host = vueHost(x.expression, scope);
+      if (x.name.text === "$i18n" && (host?.kind === "nuxtApp" || (x.expression.kind === ts.SyntaxKind.ThisKeyword && opts.vueI18n))) return { kind: "host", mech: "vue-i18n", ns: { ns: null, status: "DEFAULT" } };
+      if (VUE_KEY_FUNCTIONS.has(x.name.text) && host?.kind === "host" && host.mech === "vue-i18n") return { kind: "translator", mech: "vue-i18n", ns: host.ns };
+    }
     const v = evalConst(x, scope);
     return v ? { kind: "const", value: v } : null;
   };
@@ -446,7 +503,9 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     if (ts.isObjectBindingPattern(name)) {
       for (const el of name.elements) {
         const key = el.propertyName ? propName(ts, el.propertyName) : ts.isIdentifier(el.name) ? el.name.text : null;
-        if (b?.kind === "host" && b.mech === "i18next" && key === "t") declareNames(el.name, scope, { kind: "translator", mech: "i18next", ns: b.ns });
+        if (b?.kind === "host" && b.mech === "vue-i18n" && key !== null && VUE_KEY_FUNCTIONS.has(key)) declareNames(el.name, scope, { kind: "translator", mech: "vue-i18n", ns: b.ns });
+        else if (b?.kind === "nuxtApp" && key === "$i18n") declareNames(el.name, scope, { kind: "host", mech: "vue-i18n", ns: { ns: null, status: "DEFAULT" } });
+        else if (b?.kind === "host" && b.mech === "i18next" && key === "t") declareNames(el.name, scope, { kind: "translator", mech: "i18next", ns: b.ns });
         else if (b?.kind === "host" && b.mech === "i18next" && key === "i18n") declareNames(el.name, scope, { kind: "host", mech: "i18next", ns: { ns: null, status: "DEFAULT" } });
         else if (b?.kind === "const" && b.value.kind === "object" && key !== null && b.value.props.has(key)) declareNames(el.name, scope, { kind: "const", value: b.value.props.get(key) as ConstValue });
         else declareNames(el.name, scope, null);
@@ -556,6 +615,15 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
           return;
         }
       }
+      // Runtime message loading (e.g. messages fetched from a remote API): recorded as data, never executed.
+      if (method === "setLocaleMessage" || method === "mergeLocaleMessage") {
+        a.runtimeLoaders?.push({ path: a.path, line: lineOf(call), method });
+        return;
+      }
+      // Options API / global injection: this.$t('key'), this.$te(...) (vue-i18n evidence required).
+      if (target.kind === ts.SyntaxKind.ThisKeyword && VUE_GLOBAL_KEY_FUNCTIONS.has(method) && opts.vueI18n) return recordKeyArg(args[0], call, "vue-i18n", { ns: null, status: "DEFAULT" }, scope);
+      const vh = vueHost(target, scope);
+      if (vh?.kind === "host" && vh.mech === "vue-i18n" && VUE_KEY_FUNCTIONS.has(method)) return recordKeyArg(args[0], call, "vue-i18n", vh.ns, scope);
       let hostBinding: Binding | undefined;
       if (ts.isIdentifier(target)) hostBinding = scope.get(target.text);
       else if (ts.isPropertyAccessExpression(target) && target.expression.kind === ts.SyntaxKind.ThisKeyword) hostBinding = classMembers[classMembers.length - 1]?.get(target.name.text);
@@ -563,7 +631,7 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
       if (hostBinding?.kind === "host" && hostBinding.mech === "i18next" && (method === "t" || method === "exists")) return recordKeyArg(args[0], call, "i18next", hostBinding.ns, scope, args[1]);
       if (hostBinding?.kind === "host" && hostBinding.mech === "ngx-translate" && ["instant", "get", "stream", "getStreamOnTranslationChange"].includes(method)) return recordKeyArg(args[0], call, "ngx-translate", hostBinding.ns, scope);
       if (hostBinding?.kind === "translator" && hostBinding.mech === "next-intl" && ["rich", "markup", "raw", "has"].includes(method)) return recordKeyArg(args[0], call, "next-intl", hostBinding.ns, scope);
-      if (hostBinding?.kind === "import" && packageOf(hostBinding.module) === null && method === "t") {
+      if (hostBinding?.kind === "import" && (packageOf(hostBinding.module) === null || isAliasSpecifier(hostBinding.module)) && method === "t") {
         a.hostCalls.push({ fromPath: a.path, line: lineOf(call), module: hostBinding.module, name: hostBinding.name, parts: args[0] ? keyParts(args[0], scope) : [] });
         return;
       }
@@ -695,6 +763,8 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
           else if (mod === "next-intl" && imported === "useTranslations") b = { kind: "factory", mech: "next-intl", name: "useTranslations" };
           else if (mod === "next-intl/server" && imported === "getTranslations") b = { kind: "factory", mech: "next-intl", name: "getTranslations" };
           else if (mod === "@ngx-translate/core" && imported === "TranslateService") b = { kind: "ngxType" };
+          else if ((mod === "vue-i18n" || ((mod === "#imports" || mod === "#i18n") && opts.nuxtAutoImports)) && imported === "useI18n") b = { kind: "factory", mech: "vue-i18n", name: "useI18n" };
+          else if ((mod === "#app" || mod === "#imports") && imported === "useNuxtApp" && opts.nuxtAutoImports) b = { kind: "factory", mech: "vue-i18n", name: "useNuxtApp" };
           moduleScope.set(local, b);
         }
       }
@@ -704,6 +774,17 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     }
     hoist(sf.statements, moduleScope);
     for (const s of sf.statements) visit(s, moduleScope);
+    if (opts.collectSetupBindings) {
+      const translators = new Map<string, KeyMechanism>();
+      const consts = new Map<string, ConstValue>();
+      const imports = new Map<string, { module: string; name: string }>();
+      for (const [name, b] of moduleScope.own()) {
+        if (b.kind === "translator") translators.set(name, b.mech);
+        if (b.kind === "const") consts.set(name, b.value);
+        if (b.kind === "import") imports.set(name, { module: b.module, name: b.name });
+      }
+      a.setupBindings = { translators, consts, imports };
+    }
     // Exports usable by other files: string constants / constant objects and i18next instances.
     for (const s of sf.statements) {
       const exported = (ts.canHaveModifiers(s) ? (ts.getModifiers(s) ?? []) : []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
@@ -838,6 +919,225 @@ export function analyzeJsonResource(ts: TSModule, file: Pick<DiscoveredFile, "pa
 }
 
 /** Narrow, pattern-based recognition of `'key' | translate` in Angular templates (never claimed as complete). */
+// ---------------------------------------------------------------- Vue single-file components
+
+export interface VueIndexOptions {
+  nuxtAutoImports: boolean;
+  vueI18n: boolean;
+}
+
+type TemplatePart =
+  | { kind: "literal"; value: string; detection: Detection }
+  | { kind: "pattern"; prefix: string; suffix: string; reason: DynamicPattern["reason"] }
+  | { kind: "deferred"; module: string; name: string; members: string[]; dynamicIndex: boolean };
+
+/** Key parts of a template expression (Babel tree from the Vue parser, data only); constants come from `<script setup>`. */
+function templateKeyParts(n: BabelNode, consts: ReadonlyMap<string, ConstValue>, imports: ReadonlyMap<string, { module: string; name: string }> = new Map(), depth = 0): TemplatePart[] {
+  if (depth > MAX_DEPTH) return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNSUPPORTED_EXPRESSION" }];
+  const lit = literalString(n);
+  if (lit !== null) return [{ kind: "literal", value: lit, detection: "template-call" }];
+  const constOf = (x: BabelNode): ConstValue | null => {
+    if (x.type === "Identifier" && typeof x.name === "string") return consts.get(x.name) ?? null;
+    if (x.type === "MemberExpression") {
+      const base = constOf(x.object as BabelNode);
+      const prop = x.property as BabelNode;
+      const key = x.computed ? literalString(prop) : prop.type === "Identifier" ? (prop.name as string) : null;
+      return base?.kind === "object" && key !== null ? (base.props.get(key) ?? null) : null;
+    }
+    const l = literalString(x);
+    return l === null ? null : { kind: "string", value: l };
+  };
+  if (n.type === "ConditionalExpression") return [...templateKeyParts(n.consequent as BabelNode, consts, imports, depth + 1), ...templateKeyParts(n.alternate as BabelNode, consts, imports, depth + 1)].map((p) => (p.kind === "literal" ? { ...p, detection: "conditional" as const } : p));
+  if (n.type === "LogicalExpression" && (n.operator === "||" || n.operator === "??")) return [...templateKeyParts(n.left as BabelNode, consts, imports, depth + 1), ...templateKeyParts(n.right as BabelNode, consts, imports, depth + 1)];
+  if (n.type === "TSAsExpression" || n.type === "TSNonNullExpression" || n.type === "ParenthesizedExpression") return templateKeyParts(n.expression as BabelNode, consts, imports, depth + 1);
+  if (n.type === "Identifier" || n.type === "MemberExpression") {
+    const v = constOf(n);
+    if (v?.kind === "string") return [{ kind: "literal", value: v.value, detection: "constant" }];
+    // Imported constant (relative or alias import in <script setup>): resolved across files in pass 2.
+    const members: string[] = [];
+    let dynamicIndex = false;
+    let cur: BabelNode = n;
+    while (cur.type === "MemberExpression") {
+      const prop = cur.property as BabelNode;
+      const key = cur.computed ? literalString(prop) : prop.type === "Identifier" ? (prop.name as string) : null;
+      if (key === null) {
+        dynamicIndex = true;
+        members.length = 0;
+      } else if (!dynamicIndex) members.unshift(key);
+      cur = cur.object as BabelNode;
+    }
+    const imp = cur.type === "Identifier" ? imports.get(cur.name as string) : undefined;
+    if (imp && (packageOf(imp.module) === null || isAliasSpecifier(imp.module))) return [{ kind: "deferred", module: imp.module, name: imp.name, members, dynamicIndex }];
+    return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNKNOWN_VARIABLE" }];
+  }
+  if (n.type === "TemplateLiteral" || (n.type === "BinaryExpression" && n.operator === "+")) {
+    const pieces: Array<string | null> = [];
+    const flatten = (x: BabelNode, d: number): void => {
+      if (d > MAX_DEPTH) return void pieces.push(null);
+      if (x.type === "BinaryExpression" && x.operator === "+") {
+        flatten(x.left as BabelNode, d + 1);
+        flatten(x.right as BabelNode, d + 1);
+      } else if (x.type === "TemplateLiteral") {
+        const quasis = (x.quasis as BabelNode[]) ?? [];
+        const exprs = (x.expressions as BabelNode[]) ?? [];
+        quasis.forEach((q, i) => {
+          pieces.push((q.value as { cooked?: string | null } | undefined)?.cooked ?? null);
+          const e = exprs[i];
+          if (e) {
+            const v = constOf(e);
+            pieces.push(v?.kind === "string" ? v.value : null);
+          }
+        });
+      } else {
+        const v = constOf(x);
+        pieces.push(v?.kind === "string" ? v.value : null);
+      }
+    };
+    flatten(n, depth);
+    if (!pieces.includes(null)) return [{ kind: "literal", value: pieces.join(""), detection: "template-call" }];
+    const first = pieces.indexOf(null);
+    const last = pieces.lastIndexOf(null);
+    return [{ kind: "pattern", prefix: pieces.slice(0, first).join("").slice(0, MAX_PATTERN_TEXT), suffix: pieces.slice(last + 1).join("").slice(-MAX_PATTERN_TEXT), reason: n.type === "TemplateLiteral" ? "TEMPLATE_LITERAL" : "CONCATENATION" }];
+  }
+  if (n.type === "CallExpression") return [{ kind: "pattern", prefix: "", suffix: "", reason: "FUNCTION_RESULT" }];
+  return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNSUPPORTED_EXPRESSION" }];
+}
+
+/**
+ * One `.vue` file: every `<script>`/`<script setup>` block through the TypeScript-parser analysis (line numbers
+ * preserved), then the template through the official Vue parser: `t()`/`$t()`/`$i18n.t()` calls in interpolations
+ * and directive expressions, `<i18n-t keypath>` (static or provably static bound) and `v-t`. Template-scope
+ * shadowing (`v-for` aliases, slot props) is respected; unbound `t()` stays heuristic.
+ */
+export function analyzeVueFile(ts: TSModule, file: Pick<DiscoveredFile, "path" | "text" | "gitState">, opts: VueIndexOptions): FileAnalysis {
+  const a: FileAnalysis = { path: file.path, gitState: file.gitState, imports: [], observations: [], dynamic: [], heuristics: [], exports: new Map(), instanceExports: new Set(), deferred: [], hostCalls: [], configs: [], inlineTemplates: [], parseError: false, analysisFailed: false, resourceProblems: [], runtimeLoaders: [] };
+  const sfc = parseSfc(file.text);
+  if (!sfc.ok) {
+    a.parseError = true;
+    return a;
+  }
+  if (sfc.errors.length > 0) a.parseError = true;
+  let setup: FileAnalysis["setupBindings"];
+  for (const b of sfc.blocks) {
+    if (b.type === "script") {
+      if (b.src !== null) {
+        a.resourceProblems.push("SFC_EXTERNAL_SCRIPT_SRC");
+        continue;
+      }
+      const lang = b.lang ?? "js";
+      if (!["js", "ts", "jsx", "tsx"].includes(lang)) {
+        a.resourceProblems.push("SFC_SCRIPT_LANG_UNSUPPORTED");
+        continue;
+      }
+      const text = "\n".repeat(Math.max(0, b.contentStartLine - 1)) + file.text.slice(b.contentStart, b.contentEnd);
+      const sa = analyzeScript(ts, { path: file.path, text, gitState: file.gitState }, { kindPath: `block.${lang}`, nuxtAutoImports: opts.nuxtAutoImports, vueI18n: opts.vueI18n, collectSetupBindings: b.setup });
+      a.imports.push(...sa.imports);
+      a.observations.push(...sa.observations);
+      a.dynamic.push(...sa.dynamic);
+      a.heuristics.push(...sa.heuristics);
+      a.deferred.push(...sa.deferred);
+      a.hostCalls.push(...sa.hostCalls);
+      a.configs.push(...sa.configs);
+      a.runtimeLoaders?.push(...(sa.runtimeLoaders ?? []));
+      a.parseError ||= sa.parseError;
+      a.analysisFailed ||= sa.analysisFailed;
+      if (b.setup) setup = sa.setupBindings;
+    } else if (b.type === "custom" && b.tag === "i18n") a.resourceProblems.push("SFC_I18N_CUSTOM_BLOCK");
+  }
+  if (sfc.templateProblem) a.resourceProblems.push("SFC_TEMPLATE_UNSUPPORTED");
+  if (!sfc.template) return a;
+  const translators = setup?.translators ?? new Map<string, KeyMechanism>();
+  const consts = setup?.consts ?? new Map<string, ConstValue>();
+  const imports = setup?.imports ?? new Map<string, { module: string; name: string }>();
+  const DEFAULT_NS: NsInfo = { ns: null, status: "DEFAULT" };
+  const record = (parts: TemplatePart[], line: number, detection?: Detection): void => {
+    for (const p of parts) {
+      if (p.kind === "literal") a.observations.push({ key: p.value, kind: "usage", path: a.path, line, detection: detection && p.detection === "template-call" ? detection : p.detection, mechanism: "vue-i18n", namespace: null, namespaceStatus: "NOT_APPLICABLE", language: null, gitState: a.gitState, confidence: "CONFIRMED", nested: false });
+      else if (p.kind === "deferred") a.deferred.push({ fromPath: a.path, line, part: p, mech: "vue-i18n", ns: DEFAULT_NS });
+      else a.dynamic.push({ path: a.path, line, mechanism: "vue-i18n", namespace: DEFAULT_NS.ns, namespaceStatus: "NOT_APPLICABLE", prefix: p.prefix, suffix: p.suffix, reason: p.reason });
+    }
+  };
+  const visitExpression = (exp: SimpleExpressionNode, shadowed: ReadonlySet<string>): void => {
+    const ast = expressionAst(exp);
+    if (ast === "ERROR") {
+      a.parseError = true;
+      return;
+    }
+    if (!ast) return;
+    const complete = walkBabel(ast, (n) => {
+      if (n.type !== "CallExpression") return;
+      const callee = n.callee as BabelNode;
+      let confirmed = false;
+      let heuristicName: string | null = null;
+      if (callee.type === "Identifier" && typeof callee.name === "string") {
+        if (shadowed.has(callee.name)) return;
+        if (VUE_GLOBAL_KEY_FUNCTIONS.has(callee.name)) {
+          if (opts.vueI18n) confirmed = true;
+          else heuristicName = callee.name;
+        } else if (translators.get(callee.name) === "vue-i18n") confirmed = true;
+        else if (callee.name === "t") heuristicName = "t";
+      } else if (callee.type === "MemberExpression" && (callee.object as BabelNode).type === "Identifier" && (callee.object as BabelNode).name === "$i18n" && !shadowed.has("$i18n") && (callee.property as BabelNode).type === "Identifier" && VUE_KEY_FUNCTIONS.has((callee.property as BabelNode).name as string)) {
+        if (opts.vueI18n) confirmed = true;
+        else heuristicName = "$i18n.t";
+      }
+      const first = (n.arguments as BabelNode[] | undefined)?.[0];
+      if (!first) return;
+      const line = exp.loc.start.line + ((n.loc?.start.line ?? 1) - 1);
+      if (confirmed) record(templateKeyParts(first, consts, imports), line);
+      else if (heuristicName) {
+        const key = literalString(first);
+        if (key !== null) a.heuristics.push({ path: a.path, line, source: "(Vue template, unconfirmed binding)", name: heuristicName, key });
+      }
+    });
+    if (!complete) a.analysisFailed = true;
+  };
+  let nodes = 0;
+  const walk = (node: TemplateChildNode, shadowed: ReadonlySet<string>, depth: number): void => {
+    nodes += 1;
+    if (depth > 400 || nodes > 200_000) {
+      a.analysisFailed = true;
+      return;
+    }
+    if (node.type === NODE.INTERPOLATION) {
+      if (node.content.type === NODE.SIMPLE_EXPRESSION) visitExpression(node.content, shadowed);
+      return;
+    }
+    if (node.type !== NODE.ELEMENT) return;
+    const e: ElementNode = node;
+    const declared = declaredTemplateNames(e);
+    const inner = declared.length ? new Set([...shadowed, ...declared]) : shadowed;
+    const i18nT = I18N_T_COMPONENTS.has(e.tag);
+    if (i18nT && opts.vueI18n) {
+      const keypath = getStaticAttr(e, "keypath") ?? getStaticAttr(e, "path");
+      if (keypath !== undefined) record([{ kind: "literal", value: keypath, detection: "component-keypath" }], e.loc.start.line);
+    }
+    for (const d of directives(e)) {
+      const exp = d.exp && d.exp.type === NODE.SIMPLE_EXPRESSION ? d.exp : null;
+      if (!exp) continue;
+      const arg = d.arg && d.arg.type === NODE.SIMPLE_EXPRESSION && d.arg.isStatic ? d.arg.content : null;
+      if (i18nT && opts.vueI18n && d.name === "bind" && (arg === "keypath" || arg === "path")) {
+        const ast = expressionAst(exp);
+        if (ast && ast !== "ERROR") record(templateKeyParts(ast, consts, imports), exp.loc.start.line, "component-keypath");
+        continue;
+      }
+      if (d.name === "t" && opts.vueI18n) {
+        const ast = expressionAst(exp);
+        if (ast && ast !== "ERROR") {
+          const pathProp = ast.type === "ObjectExpression" ? ((ast.properties as BabelNode[]) ?? []).find((p) => p.type === "ObjectProperty" && (((p.key as BabelNode).name ?? literalString(p.key as BabelNode)) === "path")) : undefined;
+          record(templateKeyParts(pathProp ? (pathProp.value as BabelNode) : ast, consts, imports), exp.loc.start.line, "template-directive");
+        }
+        continue;
+      }
+      // v-for/v-slot declare names (handled above); their expressions are parsed by Vue as parameters, not calls.
+      if (d.name === "for" || d.name === "slot") continue;
+      visitExpression(exp, d.name === "on" ? inner : inner);
+    }
+    for (const c of e.children) walk(c, inner, depth + 1);
+  };
+  for (const c of sfc.template.children) walk(c, new Set(), 1);
+  return a;
+}
+
 export function scanTranslatePipes(text: string, startLine: number): { literals: Array<{ key: string; line: number }>; dynamic: number[] } {
   const literals: Array<{ key: string; line: number }> = [];
   const dynamic: number[] = [];
@@ -893,7 +1193,11 @@ export type CoverageReason =
   | "UNRESOLVED_NAMESPACES"
   | "DYNAMIC_PATTERN_LIMIT"
   | "NO_LOCALIZATION_MECHANISM_RECOGNIZED"
-  | "KEY_LIMIT_EXCEEDED";
+  | "KEY_LIMIT_EXCEEDED"
+  | "UNSUPPORTED_SFC_CONTENT"
+  | "SFC_I18N_CUSTOM_BLOCKS"
+  | "UNRESOLVED_ALIAS_IMPORTS"
+  | "RUNTIME_MESSAGE_LOADING";
 
 export type CoverageStatus = "COMPLETE_FOR_SUPPORTED_PATTERNS" | "PARTIAL" | "UNSUPPORTED" | "FAILED";
 
@@ -921,8 +1225,31 @@ export interface KeyIndex {
     patternRecognition: "COMPLETE" | "INCOMPLETE";
     uniqueness: "NOT_ESTABLISHED";
     reasons: Array<{ code: CoverageReason; count: number; examples: string[] }>;
-    counts: { resourceFiles: number; scriptFiles: number; templateFiles: number; parsedFiles: number; observations: number; keys: number; definitions: number; usages: number; constants: number; usagesWithoutDefinition: number; dynamicBounded: number; dynamicUnbounded: number; heuristicCalls: number };
+    /**
+     * Where message DEFINITIONS can live. Repository-local resources are indexed; messages loaded at runtime
+     * (e.g. `setLocaleMessage` with data from a remote API) are detected as code but never fetched or executed,
+     * so a local NOT_FOUND never establishes availability (remote state is NOT_CHECKED).
+     */
+    messageSources: { repositoryLocal: "INDEXED" | "NONE_FOUND"; runtimeLoading: "NOT_DETECTED" | "DETECTED_NOT_INDEXED"; remoteApiChecked: false; remote: "NOT_CHECKED" };
+    counts: {
+      resourceFiles: number;
+      scriptFiles: number;
+      templateFiles: number;
+      vueFiles: number;
+      parsedFiles: number;
+      observations: number;
+      keys: number;
+      definitions: number;
+      usages: number;
+      constants: number;
+      usagesWithoutDefinition: number;
+      dynamicBounded: number;
+      dynamicUnbounded: number;
+      heuristicCalls: number;
+      runtimeMessageLoaders: number;
+    };
   };
+  runtimeLoaders: RuntimeLoader[];
 }
 
 export interface IndexInputs {
@@ -931,12 +1258,21 @@ export interface IndexInputs {
   /** Called once with every script's import specifiers; returns detected-but-unsupported mechanisms. */
   unsupportedMechanisms: (fileImports: Array<{ path: string; imports: string[] }>) => string[];
   limits: { maxIndexedKeys: number; maxLocationsPerKey: number; maxDynamicPatterns: number };
+  /** Per-file vue-i18n / Nuxt evidence (scripts and .vue files). Absent ⇒ no auto-imports, no global $t. */
+  vueOptions?: (path: string) => VueIndexOptions;
+  /** Alias resolution (Nuxt `~/`, `@/`, `~~/`, `@@/`, `#shared`) to a repository-relative base path. */
+  resolveAlias?: (fromPath: string, spec: string) => { status: "RESOLVED"; base: string } | { status: "UNRESOLVED"; reason: string } | { status: "NOT_ALIAS" };
 }
 
-function resolveModule(fromPath: string, spec: string, known: ReadonlyMap<string, unknown>): string | null {
-  if (!spec.startsWith(".")) return null;
-  const base = posix.normalize(posix.join(posix.dirname(fromPath), spec));
-  if (base.startsWith("..")) return null;
+function resolveModule(fromPath: string, spec: string, known: ReadonlyMap<string, unknown>, alias?: IndexInputs["resolveAlias"]): string | null {
+  let base: string;
+  if (spec.startsWith(".")) base = posix.normalize(posix.join(posix.dirname(fromPath), spec));
+  else {
+    const r = alias?.(fromPath, spec);
+    if (r?.status !== "RESOLVED") return null;
+    base = r.base;
+  }
+  if (base.startsWith("..") || base === "") return null;
   const stripped = base.replace(/\.(m|c)?js$/, "");
   const exts = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
   const candidates = [base, ...exts.map((e) => stripped + e), ...exts.map((e) => `${base}/index${e}`)];
@@ -956,12 +1292,15 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
   const resources = input.files.filter((f) => f.category === "resource");
   const templates = input.files.filter((f) => f.category === "template-source");
   for (const f of resources) analyses.set(f.path, analyzeJsonResource(ts, f, stats));
-  for (const f of scripts) analyses.set(f.path, analyzeScript(ts, f));
+  const vueOpts = (path: string): VueIndexOptions => input.vueOptions?.(path) ?? { nuxtAutoImports: false, vueI18n: false };
+  for (const f of scripts) analyses.set(f.path, analyzeScript(ts, f, vueOpts(f.path)));
+  const vueTemplates = templates.filter((t) => /\.vue$/i.test(t.path));
+  for (const f of vueTemplates) analyses.set(f.path, analyzeVueFile(ts, f, vueOpts(f.path)));
 
   // Pass 2: cross-file constants and i18next instances (relative imports only; aliases stay unresolved).
   for (const a of analyses.values()) {
     for (const d of a.deferred) {
-      const target = resolveModule(a.path, d.part.module, analyses);
+      const target = resolveModule(a.path, d.part.module, analyses, input.resolveAlias);
       let value: ConstValue | undefined = target ? analyses.get(target)?.exports.get(d.part.name) : undefined;
       for (const m of d.part.members) value = value?.kind === "object" ? value.props.get(m) : undefined;
       const push = (key: string, detection: Detection, kind: ObservationKind = "usage"): void => {
@@ -972,6 +1311,7 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
         for (const v of value.props.values()) push((v as { value: string }).value, "finite-enumeration");
       } else {
         a.dynamic.push({ path: a.path, line: d.line, mechanism: d.mech, namespace: d.ns.ns, namespaceStatus: d.ns.status, prefix: "", suffix: "", reason: "UNRESOLVED_IMPORTED_CONSTANT" });
+        if (!target && isAliasSpecifier(d.part.module)) addReason("UNRESOLVED_ALIAS_IMPORTS", `${a.path}:${d.line} (${d.part.module.slice(0, 80)})`);
         continue;
       }
       // The whole imported container is a localization-constant source.
@@ -988,7 +1328,8 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
       }
     }
     for (const h of a.hostCalls) {
-      const target = resolveModule(a.path, h.module, analyses);
+      const target = resolveModule(a.path, h.module, analyses, input.resolveAlias);
+      if (!target && isAliasSpecifier(h.module)) addReason("UNRESOLVED_ALIAS_IMPORTS", `${a.path}:${h.line} (${h.module.slice(0, 80)})`);
       if (target && analyses.get(target)?.instanceExports.has(h.name)) {
         for (const p of h.parts) {
           if (p.kind === "literal") a.observations.push({ key: p.value, kind: "usage", path: a.path, line: h.line, detection: p.detection, mechanism: "i18next", namespace: null, namespaceStatus: "DEFAULT", language: null, gitState: a.gitState, confidence: "CONFIRMED", nested: false });
@@ -1016,6 +1357,7 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
     if (r.literals.length + r.dynamic.length > 0) mechanismsUsed.add("ngx-translate");
   };
   for (const t of templates) {
+    if (/\.vue$/i.test(t.path)) continue; // analysed above (vue-sfc)
     if (/\.html?$/i.test(t.path) && ngxPresent) {
       const ta: FileAnalysis = { path: t.path, gitState: t.gitState, imports: [], observations: [], dynamic: [], heuristics: [], exports: new Map(), instanceExports: new Set(), deferred: [], hostCalls: [], configs: [], inlineTemplates: [], parseError: false, analysisFailed: false, resourceProblems: [] };
       scanInto(t.path, t.gitState, t.text, 1, ta);
@@ -1143,6 +1485,8 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
     for (const p of new Set(a.resourceProblems)) {
       if (p === "MALFORMED_RESOURCE" || p === "NOT_AN_OBJECT_RESOURCE" || p === "RESOURCE_TOO_DEEP") addReason("MALFORMED_RESOURCES", a.path);
       else if (p === "UNRESOLVED_RESOURCE_ENTRY" || p === "NO_STATIC_RESOURCE_EXPORT") addReason("UNRESOLVED_RESOURCE_ENTRIES", a.path);
+      else if (p === "SFC_I18N_CUSTOM_BLOCK") addReason("SFC_I18N_CUSTOM_BLOCKS", a.path);
+      else if (p.startsWith("SFC_")) addReason("UNSUPPORTED_SFC_CONTENT", `${a.path} (${p})`);
     }
   }
   for (const f of input.files) if (f.category === "unsupported-resource") addReason("UNSUPPORTED_RESOURCE_FORMATS", f.path);
@@ -1152,7 +1496,9 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
   if (!confirmedSomething) addReason("NO_LOCALIZATION_MECHANISM_RECOGNIZED", "no resource definitions or recognized localization calls");
   if (overflow) addReason("KEY_LIMIT_EXCEEDED", `more than ${input.limits.maxIndexedKeys} keys`);
 
-  const processingReasons: CoverageReason[] = ["PARSE_ERRORS", "ANALYSIS_FAILED", "MALFORMED_RESOURCES", "UNRESOLVED_RESOURCE_ENTRIES", "UNSUPPORTED_RESOURCE_FORMATS", "EXCLUDED_RELEVANT_FILES", "UNANALYZED_SOURCE_FORMATS"];
+  const runtimeLoaders = all.flatMap((a) => a.runtimeLoaders ?? []);
+  for (const l of runtimeLoaders) addReason("RUNTIME_MESSAGE_LOADING", `${l.path}:${l.line} (${l.method})`);
+  const processingReasons: CoverageReason[] = ["PARSE_ERRORS", "ANALYSIS_FAILED", "MALFORMED_RESOURCES", "UNRESOLVED_RESOURCE_ENTRIES", "UNSUPPORTED_RESOURCE_FORMATS", "EXCLUDED_RELEVANT_FILES", "UNANALYZED_SOURCE_FORMATS", "UNSUPPORTED_SFC_CONTENT", "SFC_I18N_CUSTOM_BLOCKS"];
   const status: CoverageStatus = overflow ? "FAILED" : !confirmedSomething ? "UNSUPPORTED" : reasons.size > 0 ? "PARTIAL" : "COMPLETE_FOR_SUPPORTED_PATTERNS";
   const helper = new Map<KeyMechanism, { usages: number; namespaces: Set<string> }>();
   for (const a of all) for (const o of a.observations) {
@@ -1183,14 +1529,15 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
       status,
       inventoryEnumeration: "COMPLETE",
       supportedFileProcessing: processingReasons.some((r) => reasons.has(r)) || overflow ? "INCOMPLETE" : "COMPLETE",
-      patternRecognition: (["TEMPLATE_PATTERN_RECOGNITION", "UNSUPPORTED_LOCALIZATION_MECHANISMS", "HEURISTIC_LOCALIZATION_CALLS", "AMBIGUOUS_NAMESPACE_CONFIGURATION", "UNRESOLVED_NAMESPACES", "DYNAMIC_PATTERN_LIMIT", "NO_LOCALIZATION_MECHANISM_RECOGNIZED"] as const).some((r) => reasons.has(r)) ? "INCOMPLETE" : "COMPLETE",
+      patternRecognition: (["TEMPLATE_PATTERN_RECOGNITION", "UNSUPPORTED_LOCALIZATION_MECHANISMS", "HEURISTIC_LOCALIZATION_CALLS", "AMBIGUOUS_NAMESPACE_CONFIGURATION", "UNRESOLVED_NAMESPACES", "DYNAMIC_PATTERN_LIMIT", "NO_LOCALIZATION_MECHANISM_RECOGNIZED", "UNRESOLVED_ALIAS_IMPORTS"] as const).some((r) => reasons.has(r)) ? "INCOMPLETE" : "COMPLETE",
       uniqueness: "NOT_ESTABLISHED",
       reasons: [...reasons.entries()].map(([code, ex]) => ({ code, count: ex.length, examples: [...new Set(ex)].slice(0, 5) })).sort((x, y) => (x.code < y.code ? -1 : 1)),
       counts: {
         resourceFiles: resources.length,
         scriptFiles: scripts.length,
         templateFiles: templates.length,
-        parsedFiles: resources.length + scripts.length + templateAnalyses.length,
+        vueFiles: vueTemplates.length,
+        parsedFiles: resources.length + scripts.length + vueTemplates.length + templateAnalyses.length,
         observations,
         keys: entries.size,
         definitions,
@@ -1200,7 +1547,10 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
         dynamicBounded: dynamic.filter((d) => d.prefix !== "" || d.suffix !== "").length,
         dynamicUnbounded: dynamic.filter((d) => d.prefix === "" && d.suffix === "").length,
         heuristicCalls: heuristicCalls.length,
+        runtimeMessageLoaders: runtimeLoaders.length,
       },
+      messageSources: { repositoryLocal: definitions > 0 ? "INDEXED" : "NONE_FOUND", runtimeLoading: runtimeLoaders.length > 0 ? "DETECTED_NOT_INDEXED" : "NOT_DETECTED", remoteApiChecked: false, remote: "NOT_CHECKED" },
     },
+    runtimeLoaders: runtimeLoaders.slice(0, 100),
   };
 }

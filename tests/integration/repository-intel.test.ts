@@ -408,13 +408,16 @@ describe("REQ-RULE-012 framework and mechanism discovery from static evidence", 
     const p = await discover(h, await scan(h, repo));
     const byRoot = new Map(p.applications.map((a) => [a.root, a]));
     expect(byRoot.get("apps/web")).toMatchObject({ frameworks: [{ id: "react", confidence: "DECLARED" }], localization: [{ id: "react-intl", support: "DETECTED_ONLY" }] });
-    expect(byRoot.get("apps/admin")).toMatchObject({ frameworks: [{ id: "vue", confidence: "DECLARED" }], localization: [{ id: "vue-i18n", support: "DETECTED_ONLY" }] });
+    // PHASE 04.1: vue-i18n keys are recognized (partial support level); the .vue template $t() call is a confirmed usage.
+    expect(byRoot.get("apps/admin")).toMatchObject({ frameworks: [{ id: "vue", confidence: "DECLARED" }], localization: [{ id: "vue-i18n", support: "KEY_RECOGNITION_PARTIAL" }] });
+    expect((p as unknown as { localization: { mechanismsUsed: string[] } }).localization.mechanismsUsed).toContain("vue-i18n");
     expect(byRoot.get("apps/broken")).toMatchObject({ manifestStatus: "MALFORMED", frameworks: [] });
     expect(byRoot.get("apps/broken")?.conflicts[0]).toMatch(/MALFORMED_MANIFEST/);
     expect(byRoot.get("(no manifest)")).toMatchObject({ manifestStatus: "NONE", frameworks: [{ id: "plain-html-js", confidence: "SOURCE_EVIDENCE_ONLY" }] });
     expect(p.coverage.reasons.map((r) => r.code)).toEqual(expect.arrayContaining(["UNSUPPORTED_LOCALIZATION_MECHANISMS", "UNANALYZED_SOURCE_FORMATS"]));
     const fw = (await section(h, p.profileId, "frameworks")).frameworks as { installedVersionsVerified: boolean; extractionSupport: string };
-    expect(fw).toMatchObject({ installedVersionsVerified: false, extractionSupport: "NOT_IMPLEMENTED (PHASE 04)" });
+    expect(fw.installedVersionsVerified).toBe(false);
+    expect(fw.extractionSupport).toMatch(/html@1.*vue-sfc@1/);
   });
 });
 

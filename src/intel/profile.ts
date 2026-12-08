@@ -5,10 +5,11 @@ import { readRepoState, readStatus } from "../scope/git-state.js";
 import { safeReadRepoFile } from "../scope/path-policy.js";
 import { canonicalJson, type ScopeSnapshot } from "../scope/scope-store.js";
 import { decodeSource, sha256 } from "../scope/source-text.js";
-import { detectFrameworks, MECHANISMS, packageOf, type FrameworkReport } from "./frameworks.js";
+import { detectFrameworks, manifestDependencies, MECHANISMS, packageOf, type FrameworkReport } from "./frameworks.js";
 import { classifyPath, collectInventory, DiscoveryBlocked, KEY_RELEVANT_CATEGORIES, RULE_CATEGORIES, statUnchanged, type DiscoveredFile, type DiscoveryExclusion, type FileCategory, type InventoryLimits } from "./inventory.js";
 import { explicitVsInferred, inferConventions, type InferredConventions } from "./key-check.js";
-import { buildKeyIndex, type KeyIndex } from "./key-index.js";
+import { buildKeyIndex, type KeyIndex, type RuntimeLoader } from "./key-index.js";
+import { nuxtContextFor, nuxtContexts, resolveAlias } from "./nuxt.js";
 import { discoverRules, effectiveApplicability, type Applicability, type ReadReferenced, type RuleRecord, type RuleSourceFile } from "./rules.js";
 
 /**
@@ -54,6 +55,8 @@ export interface ProfileEvidence {
     separators: KeyIndex["separators"];
     configs: KeyIndex["configs"];
     heuristicGroups: KeyIndex["heuristicGroups"];
+    /** Runtime message loading detected in code (never executed; remote messages NOT_CHECKED). */
+    runtimeMessages: { count: number; loaders: RuntimeLoader[] };
   };
   inferred: InferredConventions;
   conventionConflicts: ReturnType<typeof explicitVsInferred>;
@@ -96,7 +99,7 @@ export function computeProfileFingerprint(e: ProfileEvidence & { schemaVersion: 
 }
 
 let tsModule: typeof TS | undefined;
-async function loadParser(): Promise<typeof TS> {
+export async function loadParser(): Promise<typeof TS> {
   // Loaded lazily: the TypeScript parser is only needed for discovery (keeps server start-up fast).
   if (!tsModule) {
     const mod = (await import("typescript")) as unknown as { default?: typeof TS } & typeof TS;
@@ -139,8 +142,17 @@ async function collectOnce(git: GitRunner, scope: ScopeSnapshot, excludedDirecto
     limits.maxRuleReferenceDepth,
   );
 
+  // Nuxt / vue-i18n evidence BEFORE key analysis: auto-imports and aliases depend on it (static data only).
+  const manifestDeps = inv.files
+    .filter((f) => f.category === "manifest")
+    .map((f) => ({ path: f.path, root: f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "", deps: manifestDependencies(f.text) }));
+  const nuxt = nuxtContexts(ts, { manifests: manifestDeps, configs: inv.files.filter((f) => f.category === "framework-config").map((f) => ({ path: f.path, text: f.text })), allPaths: inv.allPaths });
+  const VUE_I18N_PACKAGES = ["vue-i18n", "@nuxtjs/i18n", "@intlify/core-base"];
+  const vueI18nDeclaredFor = (path: string): boolean => manifestDeps.some((m) => (m.root === "" || path.startsWith(`${m.root}/`)) && VUE_I18N_PACKAGES.some((p) => m.deps.has(p)));
   let frameworks: FrameworkReport | undefined;
   const index = buildKeyIndex(ts, {
+    vueOptions: (path) => ({ nuxtAutoImports: nuxtContextFor(nuxt, path)?.autoImports.useI18n ?? false, vueI18n: vueI18nDeclaredFor(path) }),
+    resolveAlias: (fromPath, spec) => resolveAlias(nuxt, fromPath, spec),
     files: inv.files,
     excludedRelevant: inv.excluded.filter((x) => x.category !== null && KEY_RELEVANT_CATEGORIES.has(x.category)).map((x) => ({ path: x.path, reason: x.reason })),
     unsupportedMechanisms: (fileImports) => {
@@ -150,6 +162,7 @@ async function collectOnce(git: GitRunner, scope: ScopeSnapshot, excludedDirecto
         fileImports,
         inv.files.filter((f) => f.category === "template-source").map((f) => f.path),
       );
+      frameworks.nuxt = nuxt;
       const imported = new Set(fileImports.flatMap((f) => f.imports.map(packageOf)).filter((p): p is string => p !== null));
       const unsupported = new Set(frameworks.mechanisms.filter((m) => m.support === "DETECTED_ONLY").map((m) => m.id));
       for (const m of MECHANISMS) if (m.support === "DETECTED_ONLY" && m.packages.some((p) => imported.has(p))) unsupported.add(m.id);
@@ -170,7 +183,7 @@ async function collectOnce(git: GitRunner, scope: ScopeSnapshot, excludedDirecto
       if (a.status === "APPLIES") for (const c of r.constraints) if (c.status === "EXPLICIT_ENFORCEABLE") enforceable.push({ id: c.constraintId, kind: c.kind, value: c.value });
     }
     const conflicts: string[] = [];
-    for (const kind of new Set(enforceable.map((c) => c.kind))) {
+    for (const kind of new Set(enforceable.map((c) => c.kind).filter((k) => k !== "SEGMENT_COUNT"))) {
       const values = [...new Set(enforceable.filter((c) => c.kind === kind).map((c) => c.value))];
       if (values.length > 1) conflicts.push(`${kind}: ${values.join(" vs ")}`);
     }
@@ -197,7 +210,14 @@ async function collectOnce(git: GitRunner, scope: ScopeSnapshot, excludedDirecto
     ruleApplicability,
     repositoryWideConstraints: constraintsFor(null).ids,
     frameworks: fw,
-    localization: { mechanismsUsed: index.mechanismsUsed, helperBindings: index.helperBindings, separators: index.separators, configs: index.configs.slice(0, 50), heuristicGroups: index.heuristicGroups.slice(0, 50) },
+    localization: {
+      mechanismsUsed: index.mechanismsUsed,
+      helperBindings: index.helperBindings,
+      separators: index.separators,
+      configs: index.configs.slice(0, 50),
+      heuristicGroups: index.heuristicGroups.slice(0, 50),
+      runtimeMessages: { count: index.coverage.counts.runtimeMessageLoaders, loaders: index.runtimeLoaders.slice(0, 50) },
+    },
     inferred,
     conventionConflicts: explicitVsInferred(rules, inferred),
     coverage: index.coverage,
