@@ -7,10 +7,22 @@ import type { ReconciliationOutcome, RecordState, RecordVerification } from "./m
  * read-back exists (BLK-002: no verified lookup/read-back contract), so production always reconciles with `null` →
  * UNSUPPORTED_VERIFICATION. Synthetic read-backs exist only in tests and stay labelled SYNTHETIC_TEST.
  *
- * Rules: every expected key × tenant/store is accounted for; matching values alone never prove creation (creation must
- * be attributed to THIS request body); a pre-existing record is a conflict and is never reused or overwritten; rows for
- * targets that were not requested are reported, never counted; uniqueness scope comes from the contract, not from here.
+ * Rules: every expected key × tenant/store is accounted for; matching values alone never prove creation; a pre-existing
+ * record is a conflict and is never reused or overwritten; rows for targets that were not requested are reported, never
+ * counted; uniqueness scope comes from the contract, not from here.
+ *
+ * Creation attribution (PHASE 10): a record is attributed to THIS operation only when the read-back names both the exact
+ * body hash AND the remote-issued receipt recorded from this operation's own (single) submission. The body hash alone is
+ * reusable evidence — identical bytes can come from another attempt, another operation or an independent manual
+ * submission of the exported JSON — so it is never sufficient. An operation without a recorded receipt (e.g. a manual
+ * export) can therefore never reach VALUES_VERIFIED until a contract that attributes such submissions exists (BLK-002).
  */
+
+export interface CreationAttribution {
+  payloadSha256: string;
+  /** Receipt recorded from this operation's own submission response; null = none (no submission, or no contract receipt). */
+  receipt: string | null;
+}
 
 export interface ExpectedRecord {
   key: string;
@@ -33,6 +45,8 @@ export interface RemoteReadback {
     en: string | null;
     /** Body SHA-256 of the request that created the record, when the contract attributes creation; null = unknown. */
     createdByRequestSha256: string | null;
+    /** Remote-issued receipt of the request that created the record, when the contract attributes creation; null = unknown. */
+    createdByReceipt: string | null;
     /** The record existed before the operation's request (contract-provided). */
     preExisting: boolean | null;
   }>;
@@ -52,7 +66,7 @@ export interface ReconciliationResult {
 
 const id = (r: { key: string; tenantId: number; storeId: number }): string => `${r.key}\u0000${r.tenantId}\u0000${r.storeId}`;
 
-export function reconcileRecords(expected: readonly ExpectedRecord[], payloadSha256: string, phase: ReconciliationResult["phase"], readback: RemoteReadback | null): ReconciliationResult {
+export function reconcileRecords(expected: readonly ExpectedRecord[], attribution: CreationAttribution, phase: ReconciliationResult["phase"], readback: RemoteReadback | null): ReconciliationResult {
   const notes: string[] = [];
   const rows = new Map((readback?.rows ?? []).map((r) => [id(r), r]));
   const expectedIds = new Set(expected.map(id));
@@ -69,11 +83,13 @@ export function reconcileRecords(expected: readonly ExpectedRecord[], payloadSha
     if (phase === "BEFORE_SUBMISSION") return r.state === "ABSENT" ? v("NOT_FOUND_BEFORE_CREATION", "absent at check time (not a create-only guarantee)") : v("EXISTING_KEY_CONFLICT", "the key already exists remotely: a new key is required; the existing record is never reused or overwritten");
     if (r.state === "ABSENT") return v("MISSING_AFTER_SUBMISSION", "not present after the submission");
     if (r.preExisting === true) return v("EXISTING_KEY_CONFLICT", "a pre-existing record: never reused or overwritten");
-    const createdByThis = r.createdByRequestSha256 !== null && r.createdByRequestSha256 === payloadSha256;
-    if (!createdByThis) return v("UNKNOWN_OUTCOME", r.createdByRequestSha256 === null ? "present, but creation by this request is not established (matching values are not creation proof)" : "created by a different request body");
-    if (r.tr === null || r.en === null) return v("CREATION_CONFIRMED", "creation by this request confirmed; values not returned by the read-back");
+    if (r.createdByRequestSha256 === null) return v("UNKNOWN_OUTCOME", "present, but creation by this request is not established (matching values are not creation proof)");
+    if (r.createdByRequestSha256 !== attribution.payloadSha256) return v("UNKNOWN_OUTCOME", "created by a different request body");
+    if (attribution.receipt === null) return v("UNKNOWN_OUTCOME", "created by identical body bytes, but this operation has no submission receipt: the creation cannot be attributed to this operation (it may come from a manual or unrelated submission)");
+    if (r.createdByReceipt !== attribution.receipt) return v("UNKNOWN_OUTCOME", r.createdByReceipt === null ? "identical body bytes, but the read-back does not attribute the creation to a receipt" : "created by identical body bytes from a DIFFERENT submission (replayed or unrelated evidence is never accepted)");
+    if (r.tr === null || r.en === null) return v("CREATION_CONFIRMED", "creation by this operation's submission confirmed; values not returned by the read-back");
     if (r.tr !== e.tr || r.en !== e.en) return v("VALUE_MISMATCH", `remote values differ (${r.tr !== e.tr ? "Turkish" : ""}${r.tr !== e.tr && r.en !== e.en ? " and " : ""}${r.en !== e.en ? "English" : ""})`);
-    return v("VALUES_VERIFIED", "created by this request with exactly the planned Turkish and English values");
+    return v("VALUES_VERIFIED", "created by this operation's submission (body hash and receipt) with exactly the planned Turkish and English values");
   });
   const n = (...s: RecordState[]): number => records.filter((r) => s.includes(r.state)).length;
   const counts = { expected: records.length, verified: n("VALUES_VERIFIED"), conflicts: n("EXISTING_KEY_CONFLICT"), failed: n("MISSING_AFTER_SUBMISSION", "VALUE_MISMATCH"), unknown: n("UNKNOWN_OUTCOME", "NOT_CHECKED", "CREATION_CONFIRMED"), unsupported: n("UNSUPPORTED_VERIFICATION") };

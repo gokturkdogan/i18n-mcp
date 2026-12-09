@@ -210,7 +210,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
       title: "Extract new static texts (read-only)",
       description:
         "Creates an immutable, server-owned extraction snapshot of NEWLY ADDED or MODIFIED user-facing static text occurrences inside the exact changed ranges of a VALID Git scope, using a VALID repository profile of the same repository (both fully revalidated first). Unchanged, moved, formatting-only, technical, already-localized and ambiguous occurrences are excluded. Adapters: standard HTML (html@1) and Vue 3 single-file components (vue-sfc@1: template text, static user-facing attributes, provably static bound string literals; never <script> literals). Generates no keys or translations and modifies nothing.",
-      inputSchema: z.object({ scopeId: Id.describe("A VALID scopeId (original or narrowed)."), profileId: Id.describe("A VALID profileId of the same repository and scope family.") }),
+      inputSchema: z.strictObject({ scopeId: Id.describe("A VALID scopeId (original or narrowed)."), profileId: Id.describe("A VALID profileId of the same repository and scope family.") }),
       outputSchema: z.object({
         extractionStatus: z.enum(["CREATED", "BLOCKED"]),
         extraction: SummaryOut.nullable(),
@@ -292,7 +292,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
     {
       title: "Get extraction (read-only)",
       description: "Returns one bounded section of an existing server-owned extraction: summary, candidates (exact coordinates, values, context), exclusions or files. Paginated; never returns complete source files.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         extractionId: Id,
         section: z.enum(["summary", "candidates", "exclusions", "files"]).default("candidates"),
         offset: z.int().min(0).max(10_000_000).default(0),
@@ -347,7 +347,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
     {
       title: "Revalidate extraction (read-only)",
       description: "Fully re-checks an extraction: Git scope revalidation, full repository profile validation and the content hash of every source read. A stale extraction stays stale (never refreshed); run a new extraction.",
-      inputSchema: z.object({ extractionId: Id }),
+      inputSchema: z.strictObject({ extractionId: Id }),
       outputSchema: z.object({ extractionId: z.string(), status: z.enum(["VALID", "STALE", "EXPIRED", "UNKNOWN_EXTRACTION", "VALIDATION_FAILED"]), reasons: z.array(z.object({ code: z.string(), detail: z.string(), paths: z.array(z.string()).optional() })), fingerprint: z.string().nullable(), checkedAt: z.string(), note: z.string() }),
       annotations: { ...ro, idempotentHint: true },
     },
@@ -373,7 +373,7 @@ export function registerExtractionTools(ctx: ToolContext): void {
       title: "Narrow extraction (read-only)",
       description: "Creates a child extraction with a SUBSET of the parent's candidates (keepCandidateIds or removeCandidateIds). Cannot add, restore or alter candidates; the parent must still be VALID. Candidate identities and ranges are preserved.",
       inputSchema: z
-        .object({
+        .strictObject({
           extractionId: Id,
           keepCandidateIds: z.array(z.string().min(1).max(64)).max(5_000).optional(),
           removeCandidateIds: z.array(z.string().min(1).max(64)).max(5_000).optional(),

@@ -143,6 +143,10 @@ Model-visible plain tools (the review page calls the read-only ones through the 
 
 Review additions: `operation` (newest operation prepared from one of the review's own payload plans) and `operationCount`. New error codes: `OPERATION_NOT_FOUND`, `OPERATION_EXISTS`, `OPERATION_LIMIT`. Config `operations.*` (`maxOperations` 16, `ttlMs` 24 h; never evicts non-terminal operations). Tool count: **38**.
 
+## 0j. PHASE 10 — no new tools; strict inputs everywhere
+
+The 38-tool surface is unchanged. Every tool's input schema is now strict (`additionalProperties: false`, AC-114): the 21 PHASE 01–04 tools that previously stripped unknown arguments (or declared none) reject them with `InvalidParams`; calls without arguments still validate as `{}`. Path-like inputs exist only where documented (`workspacePath`/`useRoots` of the scan and workspace probe, `keepPaths`/`removePaths` of scope narrowing, the `path` filter of `localization_get_extraction`).
+
 The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 
 ## 1. Design principles

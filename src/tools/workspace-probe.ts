@@ -37,7 +37,7 @@ const WorkspaceOutput = z.object({
   authorization: z.literal("none"),
 });
 
-const Input = z.object({
+const Input = z.strictObject({
   workspacePath: z
     .string()
     .min(1)

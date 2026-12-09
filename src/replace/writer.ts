@@ -34,9 +34,9 @@ export interface WriterDeps {
   /** Atomically consumes a single-use SOURCE_REPLACEMENT authorization bound to this plan. */
   authorize(): { ok: true } | { ok: false; reason: string };
   /** Test-only fault/race injection points. */
-  hooks?: { beforeFileWrite?: (path: string) => Promise<void> | void; beforeOpen?: (path: string) => Promise<void> | void; afterFileOutcome?: (outcome: FileOutcome) => Promise<void> | void };
-  /** Test-only fault injection: replaces the in-place byte write. */
-  fsOverrides?: { write?: (handle: FileHandle, bytes: Buffer) => Promise<void> };
+  hooks?: { beforeFileWrite?: (path: string) => Promise<void> | void; beforeOpen?: (path: string) => Promise<void> | void; beforeReadBack?: (path: string) => Promise<void> | void; afterFileOutcome?: (outcome: FileOutcome) => Promise<void> | void };
+  /** Test-only fault injection: replaces the in-place byte write, the truncation or the sync. */
+  fsOverrides?: { write?: (handle: FileHandle, bytes: Buffer) => Promise<void>; truncate?: (handle: FileHandle, length: number) => Promise<void>; sync?: (handle: FileHandle) => Promise<void> };
 }
 
 export type FileOutcomeKind = "WRITTEN_VERIFIED" | "WRITTEN_UNVERIFIED" | "NOT_WRITTEN_EXTERNAL_CHANGE" | "WRITE_FAILED" | "WRITE_FAILED_CONTENT_UNKNOWN" | "NOT_ATTEMPTED";
@@ -180,17 +180,21 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
     try {
       if (deps.fsOverrides?.write) await deps.fsOverrides.write(handle, p.after);
       else await handle.write(p.after, 0, p.after.length, 0);
-      await handle.truncate(p.after.length);
-      await handle.sync();
+      if (deps.fsOverrides?.truncate) await deps.fsOverrides.truncate(handle, p.after.length);
+      else await handle.truncate(p.after.length);
+      if (deps.fsOverrides?.sync) await deps.fsOverrides.sync(handle);
+      else await handle.sync();
     } catch (error) {
       writeError = error instanceof Error ? error.message : String(error);
     } finally {
       await handle.close().catch(() => undefined);
     }
+    await deps.hooks?.beforeReadBack?.(p.path);
     const back = await safeReadRepoFile(deps.root, p.path, deps.maxFileBytes);
     out.observedSha256 = back.ok ? sha256(back.bytes) : null;
     if (writeError !== null) {
       if (out.observedSha256 === out.beforeSha256) stop("WRITE_FAILED", `write failed (${writeError}); the original content is intact`);
+      else if (out.observedSha256 === out.expectedAfterSha256) stop("WRITTEN_UNVERIFIED", `the content matches the expected result, but the write reported an error (${writeError}); durability is not verified — manual inspection required (PHASE 09 recovery)`);
       else stop("WRITE_FAILED_CONTENT_UNKNOWN", `write failed (${writeError}); the file content is neither the original nor the expected result — manual inspection required (PHASE 09 recovery)`);
       break;
     }

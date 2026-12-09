@@ -5,6 +5,7 @@ import { diffLines, splitLines } from "../scope/line-diff.js";
 import type { ScopeFile } from "../scope/scope-engine.js";
 import { decodeSource, sha256 } from "../scope/source-text.js";
 import { declaredTemplateNames, directives, expressionAst, NODE, parseSfc, type BabelNode, type ElementNode } from "../vue/sfc.js";
+import type { BindingRulePolicy } from "./binding-rules.js";
 import { resolveVueBinding, type BindingResolution, type BindingSource } from "./vue-binding.js";
 
 /**
@@ -64,6 +65,8 @@ export interface PlannerOptions {
   ts: typeof TS;
   nuxtAutoImport: boolean;
   vueI18nEvidenced: boolean;
+  /** PHASE 10 (OD-053): applicable repository binding rules for this file. */
+  bindingRules?: BindingRulePolicy;
 }
 
 export interface PlannerInput {
@@ -288,7 +291,7 @@ export function planFile(input: PlannerInput, options: PlannerOptions): FilePlan
       continue;
     }
     if (binding === null) {
-      binding = resolveVueBinding(options.ts, text, sfc, { nuxtAutoImport: options.nuxtAutoImport, vueI18nEvidenced: options.vueI18nEvidenced });
+      binding = resolveVueBinding(options.ts, text, sfc, { nuxtAutoImport: options.nuxtAutoImport, vueI18nEvidenced: options.vueI18nEvidenced, ...(options.bindingRules ? { rules: options.bindingRules } : {}) });
       style = interpolationStyle(sfc.template, text);
     }
     if (!binding.ok) {

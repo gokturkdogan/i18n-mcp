@@ -186,7 +186,7 @@ export function registerPayloadDemo(ctx: ToolContext): void {
       title: "Open synthetic payload export demo",
       description:
         "Harmless diagnostic. Opens an interactive MCP App with SYNTHETIC localization entries: brand checkboxes, dynamic tags, the exact bulkupsert JSON preview with copy, and an editable (never contacted) API endpoint. Optional selectedBrandIds/tags also return the synthetic JSON in text for hosts without MCP Apps. No API request, no network activity, nothing modified.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         selectedBrandIds: z.array(z.enum(BRAND_IDS)).max(10).optional().describe("Optional, text-mode preview only: brands to include."),
         tags: TagInput.optional().describe('Optional, text-mode preview only: tags (default ["atlas"]).'),
       }),
@@ -221,7 +221,7 @@ export function registerPayloadDemo(ctx: ToolContext): void {
       title: "Payload export demo update (app-only)",
       description:
         "App-only diagnostic used by the payload export demo view. Rebuilds the SYNTHETIC payload with the server-side payload builder for the given brands, entries and tags, validates the endpoint text (no network activity) and reports the future plan fingerprint. Revisions must increase; stale or foreign requests are rejected. Never sends anything.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         demoSessionId: SessionIdInput,
         revision: z.int().min(1).max(1_000_000_000),
         selectedBrandIds: z.array(z.string().max(64)).max(10),

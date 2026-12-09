@@ -88,7 +88,26 @@ Blocked binding cases:
 | `BINDING_IMPORT_MERGE_REQUIRED` | An import from `vue-i18n` exists without `useI18n`. It is never merged into. |
 | `BINDING_INSERTION_POINT_UNRESOLVED` | No safe line for the insertion |
 
-A function named `t` is never assumed to be a translation function. Repository rule documents are untrusted data. They do not select the binding style; binding style follows recognized framework evidence only, which is a limitation recorded as OD-053.
+A function named `t` is never assumed to be a translation function. Repository rule documents are untrusted data; since PHASE 10 they may only refine the binding among the safe options below (§5.1) — never authorize, widen or rewrite anything. Previously: they did not select the binding style; binding style followed recognized framework evidence only, which is a limitation recorded as OD-053.
+
+### 5.1 Repository-rule-driven binding (PHASE 10, OD-053, ADR-082)
+
+Rule lines yield `BINDING_STYLE` (`COMPOSER_T`, `GLOBAL_T`) and `I18N_IMPORT_STYLE` (`EXPLICIT_IMPORT`, `AUTO_IMPORT`) constraints through fixed patterns (e.g. "Şablonlarda `$t` yerine `useI18n()` içindeki `t` kullanın", "Use the global `$t`; do not use `useI18n`", "`useI18n` is auto-imported; do not import it"). Per file, explicit constraints of rules that APPLY are enforced; ambiguous or POTENTIAL ones are unresolved.
+
+| Rule | Existing evidence | Result |
+|---|---|---|
+| none | — | PHASE 08 order (§5) unchanged |
+| `COMPOSER_T` | existing composer (incl. alias) | reuse it; no second binding |
+| `COMPOSER_T` | only `$t` / nothing | minimal §8.4 addition; existing `$t` expressions untouched (reported) |
+| `GLOBAL_T` | template already uses `$t` | `$t` |
+| `GLOBAL_T` | only a composer | **`BINDING_RULE_CONFLICT`** (using `t` contradicts the rule; `$t` availability unproven) |
+| `GLOBAL_T` | nothing | **`BINDING_RULE_REQUIRES_UNESTABLISHED_BINDING`** (no composer added against the rule, no `$t` assumed) |
+| `EXPLICIT_IMPORT` | addition needed, Nuxt auto-import | adds `import { useI18n } from '#imports'` (Nuxt's explicit form); `'vue-i18n'` without auto-import; merge into an existing `#imports`/`vue-i18n` import is blocked |
+| `AUTO_IMPORT` | addition needed, no auto-import evidence | **`BINDING_RULE_CONFLICT`** |
+| applicable rules disagree | — | **`BINDING_RULE_CONFLICT`** |
+| unresolved rule contradicting the result | — | **`BINDING_RULE_UNRESOLVED`** |
+
+All identifier, shadowing, script-block and insertion-point checks of §5 still apply first and are never relaxed by a rule.
 
 ## 6. Coordinates and byte preservation (REQ-REP-004, INV-009)
 
@@ -212,7 +231,24 @@ After a successful synthetic write, the original scope, extraction, draft, paylo
 - After a replacement the original snapshots are expected to be stale; the operation keeps its historical evidence and exact payload, and `sourceEvidence` is `NOT_REVALIDATED_AFTER_EXECUTION`.
 - Production replacement remains DISABLED: the lifecycle executor is a test-only harness.
 
-Repository-rule-driven binding style (OD-053) was accepted by the owner within the §8.4 exception; the current implementation still derives the binding only from framework evidence (rule documents are untrusted data and are not interpreted) — rule-driven selection is not implemented.
+Repository-rule-driven binding style (OD-053) was accepted by the owner within the §8.4 exception and is implemented in PHASE 10 (§5.1). (PHASE 09 note, superseded: the implementation derived the binding only from framework evidence (rule documents are untrusted data and are not interpreted) — rule-driven selection is not implemented.
+
+## 13a. PHASE 10 writer findings and fault matrix
+
+- Write-ahead evidence: the in-progress operation record is saved before the first write; a failed save → `BLOCKED` with nothing written; a failed per-file evidence save stops before the next file (ADR-081).
+- Fault matrix (synthetic, `operation-lifecycle.test.ts` AC-093/AC-108): pre-write validation → `BLOCKED`, nothing written; open failure → `WRITE_FAILED` (original intact) → `BLOCKED`; partial byte write (first file) → `WRITE_FAILED_CONTENT_UNKNOWN` → `RECOVERY_REQUIRED` even though no file reached `WRITTEN_VERIFIED`; truncation or sync failure with correct content → `WRITTEN_UNVERIFIED` (durability not verified, ADR-085) → `RECOVERY_REQUIRED`; post-write verification mismatch (concurrent edit) → `WRITTEN_UNVERIFIED`, inspection `MATCHES_NEITHER`; between-file crash → `RECOVERY_REQUIRED`, next file untouched; external change before open → `NOT_WRITTEN_EXTERNAL_CHANGE`, never overwritten. No case is retried, repaired or reported as success. Close errors are ignored because the read-back decides.
+- Durable metadata holds hashes and outcomes only and cannot reconstruct missing original bytes (OD-055: preimage backups not authorized).
+
+## 14a. Production writer decision assessment (PHASE 10 §16, OD-052 — recommendation ADR-086, owner decision pending)
+
+1. **Current in-place writer risks:** a crash or I/O error during one file's write can leave it torn (detected, never repaired; recovery needs the developer's own copy); multi-file operations are not atomic; TOCTOU windows between the final identity check and the write remain.
+2. **Atomic same-filesystem replacement (temp + rename):** atomic per file where `rename` is atomic, but never across files; requires transient files inside the target repository (a GIT_SCOPE_POLICY exception, visible to watchers/tools) and fsync of the directory.
+3. **Metadata/inode implications of rename:** new inode; hard links break; extended attributes, ACLs and some editor/IDE bindings may be lost; ownership/permissions must be re-applied; file watchers may see delete+create.
+4. **Temporary-file policy:** would need an explicit owner-approved scope exception, naming rules, cleanup semantics (never automatic deletion of uncertain files) and ignore handling.
+5. **Bounded preimage backups (owner-authorized):** an owner-only copy of exactly the operation's files outside the repository (state directory), retained only until the operation settles, would make a torn write recoverable by an explicit, separately confirmed restore — but stores company source on disk (privacy, OD-055).
+6. **External-editor races:** no strategy prevents an editor from writing concurrently; the MCP lock does not control editors; the write boundary must keep identity/content checks and report `NOT_WRITTEN_EXTERNAL_CHANGE` / `WRITTEN_UNVERIFIED`.
+
+**Recommended minimum production policy:** keep in-place writes (ADR-012) + durable write-ahead records in the approved state directory + an owner-authorized bounded preimage backup outside the repository + inspection-first recovery with explicit, separately confirmed restore. Production source writes stay DISABLED until the owner decides.
 
 ## 14. Standard HTML
 

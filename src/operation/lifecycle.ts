@@ -11,7 +11,7 @@ import type { LocalizationOperation, OperationStore, TransitionResult } from "./
 
 /** Applies a post-submission (or manual-submission) reconciliation to an operation and moves it accordingly. */
 export function applyReconciliation(store: OperationStore, op: LocalizationOperation, readback: RemoteReadback | null): { result: ReturnType<typeof reconcileRecords>; transition: TransitionResult | null } {
-  const result = reconcileRecords(op.payload.records, op.payload.sha256, "AFTER_SUBMISSION", readback);
+  const result = reconcileRecords(op.payload.records, { payloadSha256: op.payload.sha256, receipt: op.submission?.receipt ?? null }, "AFTER_SUBMISSION", readback);
   if (readback?.provenance === "SYNTHETIC_TEST") store.markSynthetic(op.operationId);
   store.record(op.operationId, (o) => {
     o.remote = { outcome: result.outcome, provenance: result.provenance, productionEligible: result.productionEligible && o.evidenceClass === "PRODUCTION", records: result.records, checkedAt: new Date().toISOString(), notes: result.notes };

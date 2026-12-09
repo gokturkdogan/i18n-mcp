@@ -44,7 +44,7 @@ export interface LocalizationOperation {
   /** Exact historical payload (never regenerated). */
   payload: { json: string; sha256: string; records: ExpectedRecord[] };
   remote: { outcome: ReconciliationResult["outcome"] | "NOT_CHECKED"; provenance: ReconciliationResult["provenance"]; productionEligible: boolean; records: RecordVerification[]; checkedAt: string | null; notes: string[] };
-  submission: { classification: string; mutationOutcome: string; httpStatus: number | null; at: string; notes: string[] } | null;
+  submission: { classification: string; mutationOutcome: string; httpStatus: number | null; receipt: string | null; at: string; notes: string[] } | null;
   replacement: { status: "COMPLETE" | "PARTIAL" | "FAILED_BEFORE_WRITE"; stage: string; files: FileExecutionOutcome[]; gitMetadataUnchanged: boolean | null; at: string; reasons: string[] } | null;
   submissionAttempted: boolean;
   replacementAttempted: boolean;
@@ -76,10 +76,32 @@ const describe = (e: TransitionEvidence): string => {
   }
 };
 
-export function createOperationStore(options: { maxOperations: number; ttlMs: number; now?: () => number }) {
+/**
+ * Payload ledger (PHASE 10): which exact payload bodies (SHA-256) were EXPORTED or SUBMITTED by any operation of this
+ * server process. It outlives operation expiry and eviction, so a new operation or a superseding plan with identical
+ * body bytes can never be submitted directly after the JSON was exported (it may have been submitted manually) or
+ * submitted. Bounded: when full, every further submission is refused (fail closed). Memory-only like the rest of the
+ * store — it does not survive a restart (BLK-009).
+ */
+export interface PayloadUse {
+  exportedBy: string[];
+  submittedBy: string[];
+}
+
+export function createOperationStore(options: { maxOperations: number; ttlMs: number; now?: () => number; maxPayloadLedger?: number }) {
   const now = options.now ?? Date.now;
   const ops = new Map<string, LocalizationOperation>();
   const expired = new Set<string>();
+  const ledger = new Map<string, PayloadUse>();
+  const maxLedger = options.maxPayloadLedger ?? 4096;
+  const use = (sha: string): PayloadUse | null => {
+    const u = ledger.get(sha);
+    if (u) return u;
+    if (ledger.size >= maxLedger) return null;
+    const fresh: PayloadUse = { exportedBy: [], submittedBy: [] };
+    ledger.set(sha, fresh);
+    return fresh;
+  };
   const prune = (): void => {
     const t = now();
     for (const [k, o] of ops) {
@@ -136,12 +158,20 @@ export function createOperationStore(options: { maxOperations: number; ttlMs: nu
       if (!allowedTransition(o.state, to, evidence)) return { ok: false, reason: `transition ${o.state} → ${to} with ${evidence.kind} is not allowed` };
       if (to === "SUBMISSION_IN_PROGRESS") {
         if (o.submissionAttempted) return { ok: false, reason: "a submission was already attempted for this operation (never repeated)" };
+        const prior = ledger.get(o.payload.sha256);
+        if (prior && (prior.exportedBy.length > 0 || prior.submittedBy.length > 0)) {
+          return { ok: false, reason: `these exact payload bytes were already ${prior.submittedBy.length ? `submitted by operation ${prior.submittedBy[0] ?? ""}` : `exported by operation ${prior.exportedBy[0] ?? ""} (it may have been submitted manually)`}: a direct submission could duplicate it — never submitted again` };
+        }
+        const u = use(o.payload.sha256);
+        if (!u) return { ok: false, reason: `the payload ledger is full (${maxLedger} entries): submissions are refused because earlier exports could not be ruled out` };
+        u.submittedBy.push(o.operationId);
         o.submissionAttempted = true;
       }
       if (to === "REPLACEMENT_IN_PROGRESS") {
         if (o.replacementAttempted) return { ok: false, reason: "a source replacement was already attempted for this operation (never repeated)" };
         o.replacementAttempted = true;
       }
+      if (to === "EXPORTED") use(o.payload.sha256)?.exportedBy.push(o.operationId);
       const at = new Date(now()).toISOString();
       o.history.push({ at, from: o.state, to, evidence: evidence.kind, detail: describe(evidence) });
       if (o.history.length > 100) o.history.splice(0, o.history.length - 100);
@@ -164,6 +194,11 @@ export function createOperationStore(options: { maxOperations: number; ttlMs: nu
     byPayloadPlan(planIds: ReadonlySet<string>): LocalizationOperation[] {
       prune();
       return [...ops.values()].filter((o) => planIds.has(o.identity.payloadPlan.planId));
+    },
+    /** Exports and submissions of exact payload bytes recorded in this process (never cleared by expiry or eviction). */
+    payloadUse(sha256: string): PayloadUse {
+      const u = ledger.get(sha256);
+      return { exportedBy: [...(u?.exportedBy ?? [])], submittedBy: [...(u?.submittedBy ?? [])] };
     },
     activeForPlan(planId: string): LocalizationOperation | null {
       prune();

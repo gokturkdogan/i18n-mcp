@@ -32,6 +32,7 @@ export function registerCapabilitiesTool(ctx: ToolContext): void {
       title: "Localization MCP host capabilities",
       description:
         "Read-only. Reports the negotiated MCP protocol version, the client's advertised capabilities and what this server has actually observed (elicitation, MCP Apps, roots, workspace context). Never reports a capability as verified.",
+      inputSchema: z.strictObject({}),
       outputSchema: CapabilitiesOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

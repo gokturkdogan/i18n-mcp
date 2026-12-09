@@ -147,6 +147,12 @@
 - The synthetic execution harness (`src/operation/synthetic-executor.ts`) is the only importer of the writer and the only caller of the client's send function; static tests assert that nothing imports the harness. Synthetic evidence permanently marks an operation `SYNTHETIC_TEST`.
 - Recovery inspection reads through the path guard only; it never writes, restores or runs Git (`reset`, `checkout`, `restore`, `stash`, `clean`, `add`, `commit` are not in the Git allowlist).
 
+### 4.4j PHASE 10 hardening and the state-directory foundation
+- All 38 tool input schemas are strict (`additionalProperties: false`); unknown arguments are rejected, never silently stripped (ADR-084).
+- Creation evidence must name this operation's submission receipt (ADR-079); exported or submitted payload bytes can never be submitted directly again (ADR-080); the in-progress record is saved before any mutation (ADR-081).
+- `src/operation/state-dir.ts` (ADR-083) is the only module besides the writer allowed write primitives, and only inside the private state directory (0700 directories, 0600 files, symlinks and group/other permissions refused, never inside a repository); nothing in production imports it (source and compiled-graph tests). Records hold identifiers, hashes, relative paths, states and timestamps — no values, JSON bodies, sources or credentials. Checksums detect accidental corruption only; a process running as the same user can rewrite records, so a record is never an authorization. Locks never expire and are never removed automatically; they do not control editors or other processes.
+- Compiled reachability audit (AC-114): the writer, the synthetic harness, the state-directory foundation, the API client and `review/authorization.ts` are unreachable from `dist/index.js`; no reachable module contains a network transport, shell, write primitive, request call, bypass flag or undocumented environment variable.
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

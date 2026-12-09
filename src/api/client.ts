@@ -32,7 +32,13 @@ export type Transport = (request: TransportRequest) => Promise<TransportResult>;
 /** Response contract used to interpret a response. `null` = no established contract (PHASE 06 production state). */
 export interface ResponseContract {
   provenance: "SYNTHETIC_TEST_ONLY" | "ESTABLISHED";
-  parse(status: number, body: Uint8Array): { ok: true; records: Array<{ key: string; tenantId: number; storeId: number; result: "CREATED" | "ALREADY_EXISTS" | "FAILED" }> } | { ok: false };
+  /**
+   * `receipt`: a remote-issued identifier of THIS request, when the contract provides one (PHASE 10). Creation evidence
+   * is attributable to an operation only through such a per-request receipt — never through the body hash alone, because
+   * identical body bytes can be submitted by other attempts or by an independent manual submission. Unknown for the real
+   * API (BLK-002/BLK-003); synthetic contracts invent one for tests only.
+   */
+  parse(status: number, body: Uint8Array): { ok: true; records: Array<{ key: string; tenantId: number; storeId: number; result: "CREATED" | "ALREADY_EXISTS" | "FAILED" }>; receipt?: string | null } | { ok: false };
 }
 
 export interface PreparedRequest {
@@ -67,6 +73,8 @@ export interface ApiOutcome {
   httpStatus: number | null;
   contractProvenance: "NONE" | ResponseContract["provenance"];
   records: Array<{ key: string; tenantId: number; storeId: number; result: string }>;
+  /** Remote-issued receipt of this request from a parsed contract response; null when none was established. */
+  receipt: string | null;
   attempts: 1;
   /** Never: a request that may have been applied is never resent automatically. */
   retryPermitted: false;
@@ -83,9 +91,9 @@ export function prepareRequest(plan: { json: string; sha256: string; payload: Re
   return { url: destinationCanonical, body, bodySha256, records: plan.payload.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId })) };
 }
 
-function outcome(classification: Classification, mutationOutcome: MutationOutcome, httpStatus: number | null, contract: ResponseContract | null, notes: string[], records: ApiOutcome["records"] = []): ApiOutcome {
+function outcome(classification: Classification, mutationOutcome: MutationOutcome, httpStatus: number | null, contract: ResponseContract | null, notes: string[], records: ApiOutcome["records"] = [], receipt: string | null = null): ApiOutcome {
   const replacementEligible = classification === "VERIFIED_SUCCESS" && mutationOutcome === "VERIFIED_APPLIED" && contract?.provenance === "ESTABLISHED";
-  return { classification, mutationOutcome, httpStatus, contractProvenance: contract?.provenance ?? "NONE", records, attempts: 1, retryPermitted: false, replacementEligible, notes };
+  return { classification, mutationOutcome, httpStatus, contractProvenance: contract?.provenance ?? "NONE", records, receipt, attempts: 1, retryPermitted: false, replacementEligible, notes };
 }
 
 /** Conservative classification of one HTTP response. Without an established contract nothing is "verified". */
@@ -111,13 +119,14 @@ export function classifyResponse(req: PreparedRequest, status: number, body: Uin
     return outcome("MALFORMED_RESPONSE", "UNKNOWN", status, contract, ["per-record results do not cover exactly the sent records", unknown], parsed.records);
   }
   const results = parsed.records;
+  const receipt = typeof parsed.receipt === "string" && parsed.receipt.length > 0 && parsed.receipt.length <= 200 ? parsed.receipt : null;
   const created = results.filter((r) => r.result === "CREATED").length;
   const exists = results.filter((r) => r.result === "ALREADY_EXISTS").length;
-  if (status >= 400 && created === 0) return outcome(exists ? "REMOTE_KEY_CONFLICT" : "REJECTED", "VERIFIED_NOT_APPLIED", status, contract, exists ? ["existing records were not modified; propose NEW keys"] : ["contract: nothing applied"], results);
-  if (created === results.length) return outcome("VERIFIED_SUCCESS", "VERIFIED_APPLIED", status, contract, contract.provenance === "SYNTHETIC_TEST_ONLY" ? ["SYNTHETIC contract: never evidence of real API behavior"] : [], results);
-  if (created === 0 && exists > 0) return outcome("REMOTE_KEY_CONFLICT", "VERIFIED_NOT_APPLIED", status, contract, ["existing records were not modified; propose NEW keys"], results);
-  if (created === 0) return outcome("REJECTED", "VERIFIED_NOT_APPLIED", status, contract, ["contract: no record applied"], results);
-  return outcome("PARTIAL_SUCCESS", created > 0 ? "PARTIAL" : "VERIFIED_NOT_APPLIED", status, contract, ["partial result: reconciliation is PHASE 09; no retry, no rollback"], results);
+  if (status >= 400 && created === 0) return outcome(exists ? "REMOTE_KEY_CONFLICT" : "REJECTED", "VERIFIED_NOT_APPLIED", status, contract, exists ? ["existing records were not modified; propose NEW keys"] : ["contract: nothing applied"], results, receipt);
+  if (created === results.length) return outcome("VERIFIED_SUCCESS", "VERIFIED_APPLIED", status, contract, contract.provenance === "SYNTHETIC_TEST_ONLY" ? ["SYNTHETIC contract: never evidence of real API behavior"] : [], results, receipt);
+  if (created === 0 && exists > 0) return outcome("REMOTE_KEY_CONFLICT", "VERIFIED_NOT_APPLIED", status, contract, ["existing records were not modified; propose NEW keys"], results, receipt);
+  if (created === 0) return outcome("REJECTED", "VERIFIED_NOT_APPLIED", status, contract, ["contract: no record applied"], results, receipt);
+  return outcome("PARTIAL_SUCCESS", created > 0 ? "PARTIAL" : "VERIFIED_NOT_APPLIED", status, contract, ["partial result: reconciliation is PHASE 09; no retry, no rollback"], results, receipt);
 }
 
 /** Sends exactly one request through the injected transport with bounded time and response size. */

@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-09 (PHASE 09) |
-| Current phase | **PHASE 09 — Verification, Reconciliation & Recovery: implementation checkpoint reached (automated gates, compiled-server verification of the operation tools with the official SDK client; complete and failed execution scenarios verified only through the synthetic test harness); production API execution and source replacement DISABLED; owner review and Cursor smoke test pending; actual Atlas verification deferred** |
-| Next phase | PHASE 10 — blocked until explicit owner approval (not started) |
+| Last updated | 2026-12-09 (PHASE 10) |
+| Current phase | **PHASE 10 — Security, End-to-End Testing & Final Readiness: implementation checkpoint reached (637/637 tests, compiled-server verification, complete synthetic end-to-end workflow; submission, verification and source write verified only through the synthetic harness). Manual JSON export is the only operational production workflow; API execution and source replacement DISABLED; owner review and the consolidated Cursor smoke test pending; Atlas verification deferred** |
+| Next phase | PHASE 11 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -22,8 +22,8 @@
 | 06 Brand Registry & Localization API Integration | **Technically approved**; ADR-066/067 accepted (live transport disabled), ADR-068 accepted within its limitations, OD-041 foundation accepted | Owner, PHASE 07 brief, 2026-12-08 |
 | 07 Interactive Review & Human Approval | **Technically approved** within documented limitations; ADR-069…071 accepted within their reported limitations | Owner, PHASE 08 brief, 2026-12-09 |
 | 08 Scoped Code Replacement | **Technically approved** within documented limitations; ADR-072…075 accepted; OD-052 (in-place for synthetic development), OD-053, OD-054 decided | Owner, PHASE 09 brief, 2026-12-09 |
-| 09 Verification, Recovery & Execution Integrity | Implementation checkpoint (operation lifecycle, reconciliation, coordination, read-only recovery, retained JSON; synthetic harness only); owner review pending | — |
-| 10 Security & End-to-End Testing | Not started | — |
+| 09 Verification, Recovery & Execution Integrity | **Technically approved** within documented limitations; ADR-076…078 accepted; OD-016 (synthetic state directory), OD-042 (bounded memory), OD-052 (in-place for synthetic testing), OD-055 (no persistent backups) decided | Owner, PHASE 10 brief, 2026-12-09 |
+| 10 Security & End-to-End Testing | Implementation checkpoint (E2E synthetic workflow, 6 confirmed defects fixed, OD-053 implemented, state-directory foundation not activated, reachability audit); owner review pending | — |
 | 11 Local Installation, Cursor Integration & Internal Distribution | Not started | — |
 
 ## 2. PHASE 00 record (summary)
@@ -445,3 +445,34 @@ Compiled server (official MCP SDK client over stdio) on the synthetic drafting f
 
 ### 14.4 Pending (owner)
 Owner review of PHASE 09, ADR-076…078; decisions OD-016 (state directory and retention), OD-042 (durable payload retention), OD-052 (production write strategy), OD-055 (preimage backup), BLK-009; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 09); BLK-001…007, OD-040, OD-051 unchanged; actual Atlas verification deferred (BLK-008d). PHASE 10 is not started and requires explicit approval.
+
+## 15. PHASE 10 record (Security, End-to-End Testing & Final Readiness)
+
+### 15.1 Baseline and owner decisions
+Baseline re-verified before changes: owner commit `c0ac005 phase 09`, 0.9.0, build `37a45b888a68`, 38 tools, `pnpm check` exit 0 with 612/612 in 49 files. Recorded from the PHASE 10 brief: ADR-076…078 technically accepted; OD-016 minimal private state directory accepted for synthetic implementation only; OD-042 bounded-memory retention accepted, persistent payloads not authorized; OD-052 in-place writer kept for synthetic testing, production crash-safety unresolved; OD-053 to be completed (done, ADR-082); OD-055 persistent preimage backups not authorized; BLK-001…007 open, BLK-008d deferred, BLK-009 open, OD-040/OD-051 open.
+
+### 15.2 Confirmed defects corrected (regression tests in brackets)
+- **D1** creation evidence bound only to a reusable body hash → receipt + hash attribution (ADR-079) [AC-106, operation-model replay assertions; AC-090/AC-092 expectations corrected].
+- **D2** exported/submitted payload bytes could be submitted directly by a new operation or superseding plan → payload ledger in the state machine (ADR-080) [AC-105, AC-112].
+- **D3** a failed in-progress evidence save left an operation stuck in SUBMISSION/REPLACEMENT_IN_PROGRESS → write-ahead, fail closed (ADR-081) [AC-107].
+- **D4** a failed evidence save after a completed transition escaped as an exception → recorded on the operation (ADR-081) [AC-107].
+- **D5** 21 tools silently stripped unknown arguments → strict schemas (ADR-084) [AC-114].
+- **D6** a content-correct write with a reported I/O error was described as "neither original nor expected" → `WRITTEN_UNVERIFIED` (ADR-085) [AC-108].
+- **Gap OD-053** rule-driven binding selection implemented (ADR-082) [AC-109, AC-110, AC-111].
+- Foundation: owner-local state directory, durable manifests, atomic cross-process locks — not activated (ADR-083) [AC-102…104]. Production writer assessment (ADR-086, REPLACEMENT_POLICY §14a).
+
+### 15.3 Quality gates (actual runs, 2026-12-09, final code)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors or warnings |
+| `pnpm build` | 0 | ok |
+| `pnpm check` (typecheck → lint → build → test) | 0 | **637 passed** in 54 files (612 previous + 25 new), 0 failed, 0 skipped, 385.8 s |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Two earlier full runs (one-worker-per-core) exited 1 with 634/637: three multi-step tests timed out (extraction ×2 at 20 s, AC-067 at 90 s) although they pass alone with durations identical to the PHASE 09 baseline; `maxWorkers: 6` resolved the oversubscription (TEST_STRATEGY). Compiled server (official SDK client, stdio, consolidated smoke fixture): `Localization MCP 0.10.0 (PHASE 10)`, build **`4bdef80bfa6c`**, **38 tools (38 strict)**; unknown/`state` inputs rejected; 7 eligible files, 11 candidates (PARTIAL), draft LOCALLY_VALIDATED, 22 records, source diff PARTIALLY_ELIGIBLE (LegacyNotice `BINDING_NO_SCRIPT_SETUP_BLOCK`, PromoBanner rule-driven `t` addition), exported JSON identical, status AWAITING_REMOTE_VERIFICATION / UNSUPPORTED / gate BLOCKED, repository and index byte-identical.
+
+### 15.4 Pending (owner)
+Owner review of PHASE 10 and ADR-079…086; consolidated Cursor smoke test (`MANUAL_SMOKE_TEST.md` top section); decisions OD-016 (authorize persistence of company operation metadata), OD-052/ADR-086 (production writer policy), OD-055, OD-056 (creation-attribution contract), OD-057 (review latency). Production activation additionally requires BLK-001…007 and BLK-009. PHASE 11 not started.
+

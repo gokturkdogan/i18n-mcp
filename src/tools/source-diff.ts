@@ -1,3 +1,4 @@
+import { bindingRulePolicy } from "../replace/binding-rules.js";
 import { z } from "zod";
 import type { Config } from "../config/schema.js";
 import { LocalizationMcpError } from "../errors.js";
@@ -66,7 +67,7 @@ export async function buildReplacementEvidence(ctx: ToolContext, config: Config,
     const mechanisms = new Set(own.flatMap((o) => o.candidate.localizationEvidence.mechanisms));
     const fp: FilePlan | { error: string; detail: string } = planFile(
       { path, bytes: read.bytes, scopeFile, items: own },
-      { ts, nuxtAutoImport: nuxtContextFor(profile.profile.frameworks.nuxt, path)?.autoImports.useI18n ?? false, vueI18nEvidenced: mechanisms.has("vue-i18n") || mechanisms.has("nuxt-i18n") },
+      { ts, nuxtAutoImport: nuxtContextFor(profile.profile.frameworks.nuxt, path)?.autoImports.useI18n ?? false, vueI18nEvidenced: mechanisms.has("vue-i18n") || mechanisms.has("nuxt-i18n"), bindingRules: bindingRulePolicy(profile.profile.rules, path) },
     );
     if ("error" in fp) {
       blockAll(fp.error, fp.detail);

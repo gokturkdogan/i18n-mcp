@@ -47,10 +47,11 @@ export function registerApprovalProbeTool(ctx: ToolContext): void {
       title: "Probe host confirmation dialog (elicitation)",
       description:
         "Harmless diagnostic. Asks the MCP client to show a confirmation dialog (form elicitation) and reports the outcome. Nothing is sent or changed regardless of the answer; the result is never an authorization.",
+      inputSchema: z.strictObject({}),
       outputSchema: Output,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (handlerCtx) =>
+    (_args, handlerCtx) =>
       guarded(ctx, APPROVAL_PROBE_TOOL, async () => {
         const result = await performElicitationProbe(
           ctx,

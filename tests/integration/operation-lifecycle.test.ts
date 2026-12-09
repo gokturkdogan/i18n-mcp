@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
@@ -80,12 +80,12 @@ async function setup(options: { withCard?: boolean; mode?: "DIRECT_API_SUBMISSIO
     provenance: "SYNTHETIC_TEST",
     createOnly,
     rows: op().payload.records.flatMap((r) => {
-      const row = over({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "PRESENT", tr: r.tr, en: r.en, createdByRequestSha256: op().payload.sha256, preExisting: false });
+      const row = over({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "PRESENT", tr: r.tr, en: r.en, createdByRequestSha256: op().payload.sha256, createdByReceipt: op().submission?.receipt ?? null, preExisting: false });
       return row ? [row] : [];
     }),
   });
-  const absent = (): RemoteReadback => ({ provenance: "SYNTHETIC_TEST", createOnly: true, rows: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "ABSENT", tr: null, en: null, createdByRequestSha256: null, preExisting: null })) });
-  const created = () => scriptedTransport((req) => ({ kind: "response", status: 200, finalUrl: req.url, body: json({ results: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: "CREATED" })) }) }));
+  const absent = (): RemoteReadback => ({ provenance: "SYNTHETIC_TEST", createOnly: true, rows: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "ABSENT", tr: null, en: null, createdByRequestSha256: null, createdByReceipt: null, preExisting: null })) });
+  const created = () => scriptedTransport((req) => ({ kind: "response", status: 200, finalUrl: req.url, body: json({ receipt: `rcpt-${opId}`, results: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: "CREATED" })) }) }));
   const submit = (transport: ReturnType<typeof scriptedTransport>["transport"], after: () => Promise<RemoteReadback | null>, extra: Partial<Parameters<typeof runDirectSubmissionSynthetic>[2]> = {}) =>
     runDirectSubmissionSynthetic(harness, opId, { transport, contract: SYNTHETIC_CONTRACT, createOnlyEstablished: true, destinationCanonical: DEST, authorize: authorizeApi, preCheck: () => Promise.resolve(absent()), readBack: after, timeoutMs: 2_000, maxResponseBytes: 65_536, ...extra });
   const replace = (extra: Partial<Parameters<typeof runSourceReplacementSynthetic>[2]> = {}) =>
@@ -166,9 +166,11 @@ describe("PHASE 09 synthetic localization lifecycle (AC-088…AC-095)", { timeou
     // HTTP-like success without attributable creation stays UNKNOWN (matching values are not proof).
     applyReconciliation(f.h.context.operationStore, f.op(), f.readback((r) => ({ ...r, createdByRequestSha256: null })));
     expect(f.op().state).toBe("REMOTE_OUTCOME_UNKNOWN");
-    // Complete, attributable verification of the ORIGINAL payload identity resolves it.
+    // PHASE 10 (defect D1): even a complete, exact read-back naming the same BODY HASH does not resolve it — the timed-out
+    // attempt has no receipt, and identical bytes may come from another submission. It stays unresolved (manual reconciliation).
     applyReconciliation(f.h.context.operationStore, f.op(), f.readback());
-    expect(f.op()).toMatchObject({ state: "REMOTE_VERIFIED", evidenceClass: "SYNTHETIC_TEST" });
+    expect(f.op()).toMatchObject({ state: "REMOTE_OUTCOME_UNKNOWN", evidenceClass: "SYNTHETIC_TEST", remote: { outcome: "UNKNOWN" } });
+    expect(f.op().remote.records.every((r) => r.state === "UNKNOWN_OUTCOME" && /no submission receipt/.test(r.detail))).toBe(true);
   });
 
   it("AC-091 conflicts block without any request; HTTP success without verified creation is never complete; caller claims are not accepted", async () => {
@@ -202,9 +204,12 @@ describe("PHASE 09 synthetic localization lifecycle (AC-088…AC-095)", { timeou
     expect(st.sc.operation.state).toBe("AWAITING_REMOTE_VERIFICATION");
     expect(new Set(st.sc.records.map((r) => r.state))).toEqual(new Set(["UNSUPPORTED_VERIFICATION"]));
     expect(await f.replace()).toMatchObject({ ok: false });
-    // A future read-back contract (synthetic here) reconciles the original payload without re-submission.
+    // PHASE 10 (defect D1): a (synthetic) read-back naming the same body hash cannot attribute creation to THIS operation —
+    // the exported bytes may have been submitted by anyone, any number of times. Never verified, replacement stays impossible.
     applyReconciliation(f.h.context.operationStore, f.op(), f.readback());
-    expect(f.op()).toMatchObject({ state: "REMOTE_VERIFIED", evidenceClass: "SYNTHETIC_TEST", submissionAttempted: false });
+    expect(f.op()).toMatchObject({ state: "REMOTE_OUTCOME_UNKNOWN", evidenceClass: "SYNTHETIC_TEST", submissionAttempted: false, remote: { outcome: "UNKNOWN" } });
+    expect(f.op().remote.records.filter((r) => r.state === "VALUES_VERIFIED")).toHaveLength(0);
+    expect(await f.replace()).toMatchObject({ ok: false });
   });
 
   it("AC-093 partial and torn source writes → RECOVERY_REQUIRED with exact per-file outcomes; read-only recovery inspection; no rollback, no retry; JSON retained", async () => {
@@ -287,5 +292,112 @@ describe("PHASE 09 synthetic localization lifecycle (AC-088…AC-095)", { timeou
     expect(f.op().replacement?.files[0]?.outcome).toBe("NOT_WRITTEN_EXTERNAL_CHANGE");
     expect(read(f.repo, PD)).toContain("Editör");
     expect(f.h.context.coordinator.holder(key)).toBeNull();
+  });
+});
+
+describe("PHASE 10 execution integrity (AC-105…AC-108)", { timeout: 400_000 }, () => {
+  const failingManifests = (when: (m: Parameters<Harness["manifests"]["save"]>[0]) => boolean): Harness["manifests"] => ({
+    durability: "SIMULATED_DURABLE_TEST",
+    save(m) {
+      if (when(m)) throw new Error("synthetic state-directory write failure");
+    },
+    loadAll: () => [],
+  });
+  const directDeps = (f: Awaited<ReturnType<typeof setup>>, transport: ReturnType<typeof scriptedTransport>["transport"]) => ({ transport, contract: SYNTHETIC_CONTRACT, createOnlyEstablished: true, destinationCanonical: DEST, authorize: () => ({ ok: true as const }), preCheck: () => Promise.resolve(f.readback((r) => ({ ...r, state: "ABSENT" }))), readBack: () => Promise.resolve(null), timeoutMs: 2_000, maxResponseBytes: 65_536 });
+  const newOperation = async (f: Awaited<ReturnType<typeof setup>>, mode: "DIRECT_API_SUBMISSION" | "MANUAL_EXPORT") => {
+    const plan = (await call<{ plan: { planId: string; fingerprint: string; sha256: string } }>(f.h, "localization_prepare_payload_plan", { draftId: f.p.draftId, draftRevision: f.p.revision, brandIds: ["beymen", "network"], tags: ["atlas"], workflowMode: mode, ...(mode === "DIRECT_API_SUBMISSION" ? { endpoint: DEST } : {}) })).sc.plan;
+    const op = await call<OpOut>(f.h, "localization_prepare_operation", { planId: plan.planId, expectedFingerprint: plan.fingerprint });
+    expect(op.isError, op.text).toBe(false);
+    return { plan, operationId: op.sc.operation.operationId };
+  };
+
+  it("AC-105 an exported or submitted payload can never be submitted directly again — not through a new operation, a superseding plan or a direct state transition", async () => {
+    const f = await setup({ mode: "MANUAL_EXPORT" });
+    await call(f.h, "localization_get_operation_payload", { operationId: f.opId });
+    expect(f.op().state).toBe("EXPORTED");
+    // Same draft, brands and tags → identical body bytes in a NEW direct-submission plan (superseding the exported one).
+    const b = await newOperation(f, "DIRECT_API_SUBMISSION");
+    expect(b.plan.sha256).toBe(f.op().payload.sha256);
+    expect(f.h.context.operationStore.transition(b.operationId, "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" })).toMatchObject({ ok: false, reason: expect.stringMatching(/already exported .*submitted manually/) as unknown });
+    const t = scriptedTransport(() => ({ kind: "response", status: 200, finalUrl: DEST, body: json({}) }));
+    const r = await runDirectSubmissionSynthetic(f.harness, b.operationId, directDeps(f, t.transport));
+    expect(r.ok).toBe(true);
+    expect(t.calls).toHaveLength(0);
+    expect(f.h.context.operationStore.lookup(b.operationId)).toMatchObject({ ok: true, operation: { state: "BLOCKED", submissionAttempted: false, blockers: [expect.stringMatching(/exported/)] } });
+    // The exported operation keeps its exact historical JSON, still never submittable.
+    expect((await call(f.h, "localization_get_operation_payload", { operationId: f.opId })).content[0]?.text).toBe(f.op().payload.json);
+
+    const g = await setup();
+    await g.submit(g.created().transport, () => Promise.resolve(g.readback()));
+    expect(g.op().state).toBe("REMOTE_VERIFIED");
+    const c = await newOperation(g, "DIRECT_API_SUBMISSION");
+    const t2 = scriptedTransport(() => ({ kind: "response", status: 200, finalUrl: DEST, body: json({}) }));
+    await runDirectSubmissionSynthetic(g.harness, c.operationId, directDeps(g, t2.transport));
+    expect(t2.calls).toHaveLength(0);
+    expect(g.h.context.operationStore.lookup(c.operationId)).toMatchObject({ ok: true, operation: { state: "BLOCKED", blockers: [expect.stringMatching(/submitted/)] } });
+    expect(g.h.context.operationStore.payloadUse(g.op().payload.sha256)).toEqual({ exportedBy: [], submittedBy: [g.opId] });
+  });
+
+  it("AC-106 replayed or unrelated creation evidence (same body bytes, foreign receipt) never verifies an operation or enables replacement", async () => {
+    const f = await setup();
+    const before = snapshotRepo(f.repo.root);
+    await f.submit(f.created().transport, () => Promise.resolve(f.readback((r) => ({ ...r, createdByReceipt: "rcpt-replayed-from-elsewhere" }))));
+    expect(f.op().submission?.receipt).toBe(`rcpt-${f.opId}`);
+    expect(f.op()).toMatchObject({ state: "REMOTE_OUTCOME_UNKNOWN", remote: { outcome: "UNKNOWN" } });
+    expect(f.op().remote.records.every((r) => r.state === "UNKNOWN_OUTCOME" && /DIFFERENT submission/.test(r.detail))).toBe(true);
+    expect(await f.replace()).toMatchObject({ ok: false });
+    expect(snapshotRepo(f.repo.root)).toEqual(before);
+  });
+
+  it("AC-107 write-ahead evidence: when the in-progress record cannot be saved nothing is sent or written; a failure between files stops before the next file", async () => {
+    const f = await setup();
+    f.harness.manifests = failingManifests((m) => m.inProgress !== null);
+    const t = f.created();
+    expect(await f.submit(t.transport, () => Promise.resolve(f.readback()))).toMatchObject({ ok: true });
+    expect(t.calls).toHaveLength(0);
+    expect(f.op()).toMatchObject({ state: "BLOCKED", submissionAttempted: true, submission: null, blockers: [expect.stringMatching(/could not be recorded before submission/)] });
+    expect(await f.submit(f.created().transport, () => Promise.resolve(null))).toMatchObject({ ok: false });
+
+    const g = await setup({ withCard: true });
+    await g.submit(g.created().transport, () => Promise.resolve(g.readback()));
+    const before = snapshotRepo(g.repo.root);
+    g.harness.manifests = failingManifests((m) => m.inProgress !== null);
+    expect(await g.replace()).toMatchObject({ ok: true });
+    expect(g.op()).toMatchObject({ state: "BLOCKED", replacementAttempted: true, replacement: { status: "FAILED_BEFORE_WRITE" } });
+    expect(snapshotRepo(g.repo.root)).toEqual(before);
+    expect(await g.replace()).toMatchObject({ ok: false });
+
+    const h = await setup({ withCard: true });
+    await h.submit(h.created().transport, () => Promise.resolve(h.readback()));
+    h.harness.manifests = failingManifests((m) => m.files.some((x) => x.outcome === "WRITTEN_VERIFIED"));
+    await h.replace();
+    expect(h.op().state).toBe("RECOVERY_REQUIRED");
+    const ins = await call<{ files: Array<{ path: string; classification: string }> }>(h.h, "localization_inspect_recovery", { operationId: h.opId });
+    expect(ins.sc.files.map((x) => [x.path, x.classification])).toEqual([[PD, "MATCHES_EXPECTED_RESULT"], [CARD, "MATCHES_ORIGINAL"]]);
+    expect(read(h.repo, CARD)).toBe(C.PROMO_CARD);
+  });
+
+  it("AC-108 writer fault matrix: validation, open, truncation, sync and post-write verification failures are never success, never retried, never repaired", async () => {
+    type Case = { name: string; extra: (f: Awaited<ReturnType<typeof setup>>) => Partial<Parameters<typeof runSourceReplacementSynthetic>[2]>; state: string; outcome: string | null; inspection: string };
+    const cases: Case[] = [
+      { name: "pre-write validation", extra: () => ({ revalidate: () => Promise.resolve([{ code: "SCOPE_STALE", detail: "synthetic change between stages" }]) }), state: "BLOCKED", outcome: null, inspection: "MATCHES_ORIGINAL" },
+      { name: "file open", extra: (f) => ({ writerHooks: { beforeOpen: () => chmodSync(join(f.repo.root, PD), 0o444) } }), state: "BLOCKED", outcome: "WRITE_FAILED", inspection: "MATCHES_ORIGINAL" },
+      { name: "truncation", extra: () => ({ fsOverrides: { truncate: () => Promise.reject(new Error("synthetic EIO on truncate")) } }), state: "RECOVERY_REQUIRED", outcome: "WRITTEN_UNVERIFIED", inspection: "MATCHES_EXPECTED_RESULT" },
+      { name: "sync", extra: () => ({ fsOverrides: { sync: () => Promise.reject(new Error("synthetic EIO on fsync")) } }), state: "RECOVERY_REQUIRED", outcome: "WRITTEN_UNVERIFIED", inspection: "MATCHES_EXPECTED_RESULT" },
+      { name: "post-write verification", extra: (f) => ({ writerHooks: { beforeReadBack: () => writeFileSync(join(f.repo.root, PD), `${readFileSync(join(f.repo.root, PD), "utf8")}<!-- concurrent editor -->\n`) } }), state: "RECOVERY_REQUIRED", outcome: "WRITTEN_UNVERIFIED", inspection: "MATCHES_NEITHER" },
+    ];
+    for (const c of cases) {
+      const f = await setup();
+      await f.submit(f.created().transport, () => Promise.resolve(f.readback()));
+      const r = await f.replace(c.extra(f));
+      chmodSync(join(f.repo.root, PD), 0o644);
+      expect(r.ok, c.name).toBe(true);
+      expect(f.op().state, c.name).toBe(c.state);
+      expect(f.op().replacement?.files[0]?.outcome ?? null, c.name).toBe(c.outcome);
+      const ins = await call<{ files: Array<{ classification: string }> }>(f.h, "localization_inspect_recovery", { operationId: f.opId });
+      expect(ins.sc.files[0]?.classification, c.name).toBe(c.inspection);
+      expect((await f.replace()).ok, `${c.name}: never restarted`).toBe(false);
+      expect(f.op().history.filter((x) => x.to === "REPLACEMENT_IN_PROGRESS").length, c.name).toBeLessThanOrEqual(1);
+    }
   });
 });

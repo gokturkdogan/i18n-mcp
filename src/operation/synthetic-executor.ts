@@ -39,6 +39,25 @@ export interface DirectSubmissionDeps {
   maxResponseBytes: number;
 }
 
+function saveOrReason(h: Harness, op: LocalizationOperation, inProgress: "SUBMISSION" | "REPLACEMENT" | null): string | null {
+  try {
+    h.manifests.save(manifestOf(op, inProgress));
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
+ * Records the settled state after a transition. A failure here never throws over a completed transition: the in-memory
+ * record stays authoritative and is annotated; a durable record left "in progress" is classified INTERRUPTED after a
+ * restart, which is the conservative direction (inspection, never a retry).
+ */
+function finalSave(h: Harness, op: LocalizationOperation): void {
+  const failed = saveOrReason(h, op, null);
+  if (failed !== null) h.store.record(op.operationId, (o) => void (o.blockers = [...o.blockers, `operation evidence could not be updated after the transition (${failed}); a durable record may still show the operation in progress`].slice(0, 20)));
+}
+
 function current(h: Harness, id: string): LocalizationOperation | null {
   const f = h.store.lookup(id);
   return f.ok ? f.operation : null;
@@ -54,7 +73,12 @@ export async function runDirectSubmissionSynthetic(h: Harness, operationId: stri
   if (!lock.ok) return { ok: false, reason: `repository busy: operation ${lock.heldBy.operationId} holds ${lock.heldBy.purpose}` };
   try {
     h.store.markSynthetic(operationId);
-    const pre = reconcileRecords(op.payload.records, op.payload.sha256, "BEFORE_SUBMISSION", await deps.preCheck());
+    const prior = h.store.payloadUse(op.payload.sha256);
+    if (prior.exportedBy.length || prior.submittedBy.length) {
+      h.store.transition(operationId, "BLOCKED", { kind: "BLOCKED_REASON", reasons: [`these exact payload bytes were already ${prior.submittedBy.length ? "submitted" : "exported (possibly submitted manually)"} by operation ${[...prior.submittedBy, ...prior.exportedBy][0] ?? ""}: never submitted directly again`] });
+      return { ok: true, operation: op, api: null };
+    }
+    const pre = reconcileRecords(op.payload.records, { payloadSha256: op.payload.sha256, receipt: null }, "BEFORE_SUBMISSION", await deps.preCheck());
     if (pre.outcome === "CONFLICT") {
       h.store.record(operationId, (o) => void (o.remote = { outcome: pre.outcome, provenance: pre.provenance, productionEligible: false, records: pre.records, checkedAt: new Date().toISOString(), notes: pre.notes }));
       h.store.transition(operationId, "REMOTE_CONFLICT", { kind: "PRE_SUBMISSION_CHECK", outcome: "CONFLICT" });
@@ -72,10 +96,16 @@ export async function runDirectSubmissionSynthetic(h: Harness, operationId: stri
     if (!auth.ok) return { ok: false, reason: auth.reason };
     const entered = h.store.transition(operationId, "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" });
     if (!entered.ok) return { ok: false, reason: entered.reason };
-    h.manifests.save(manifestOf(op, "SUBMISSION"));
+    // Write-ahead evidence: when the in-progress record cannot be saved, nothing is sent (fail closed, never retried).
+    const recorded = saveOrReason(h, op, "SUBMISSION");
+    if (recorded !== null) {
+      h.store.transition(operationId, "BLOCKED", { kind: "SUBMISSION_RESULT", classification: "NOT_SENT", mutationOutcome: "NOT_SENT", conflict: false });
+      h.store.record(operationId, (o) => void (o.blockers = [`operation evidence could not be recorded before submission (${recorded}); nothing was sent`]));
+      return { ok: true, operation: op, api: null };
+    }
     const records = op.payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId }));
     const api = await sendBulkUpsert(prepareRequest({ json: op.payload.json, sha256: op.payload.sha256, payload: records }, deps.destinationCanonical), deps.transport, { timeoutMs: deps.timeoutMs, maxResponseBytes: deps.maxResponseBytes, contract: deps.contract });
-    h.store.record(operationId, (o) => void (o.submission = { classification: api.classification, mutationOutcome: api.mutationOutcome, httpStatus: api.httpStatus, at: new Date().toISOString(), notes: [...api.notes] }));
+    h.store.record(operationId, (o) => void (o.submission = { classification: api.classification, mutationOutcome: api.mutationOutcome, httpStatus: api.httpStatus, receipt: api.receipt, at: new Date().toISOString(), notes: [...api.notes] }));
     const conflict = api.classification === "REMOTE_KEY_CONFLICT" && api.mutationOutcome === "VERIFIED_NOT_APPLIED";
     const t = h.store.transition(operationId, conflict ? "REMOTE_CONFLICT" : api.mutationOutcome === "UNKNOWN" ? "REMOTE_OUTCOME_UNKNOWN" : api.mutationOutcome === "NOT_SENT" || api.mutationOutcome === "VERIFIED_NOT_APPLIED" ? "BLOCKED" : "AWAITING_REMOTE_VERIFICATION", {
       kind: "SUBMISSION_RESULT",
@@ -87,7 +117,7 @@ export async function runDirectSubmissionSynthetic(h: Harness, operationId: stri
     // HTTP success is never creation proof: verify every record through the (synthetic) read-back.
     const after = t.operation.state;
     if (after === "AWAITING_REMOTE_VERIFICATION" || after === "REMOTE_OUTCOME_UNKNOWN") applyReconciliation(h.store, op, await deps.readBack());
-    h.manifests.save(manifestOf(op, null));
+    finalSave(h, op);
     return { ok: true, operation: op, api };
   } finally {
     h.coordinator.release(repoKey, lock.token);
@@ -128,7 +158,13 @@ export async function runSourceReplacementSynthetic(h: Harness, operationId: str
     const entered = h.store.transition(operationId, "REPLACEMENT_IN_PROGRESS", { kind: "REPLACEMENT_AUTHORIZATION_CONSUMED" });
     if (!entered.ok) return { ok: false, reason: entered.reason };
     h.store.record(operationId, (o) => void (o.replacement = { status: "PARTIAL", stage: "WRITE", files: deps.replacementPlan.files.map((f) => ({ path: f.path, outcome: "NOT_ATTEMPTED", detail: "not attempted" })), gitMetadataUnchanged: null, at: new Date().toISOString(), reasons: [] }));
-    h.manifests.save(manifestOf(op, "REPLACEMENT"));
+    // Write-ahead evidence: when the in-progress record cannot be saved, no file is touched (fail closed, never retried).
+    const recorded = saveOrReason(h, op, "REPLACEMENT");
+    if (recorded !== null) {
+      h.store.record(operationId, (o) => void (o.replacement = { status: "FAILED_BEFORE_WRITE", stage: "WRITE", files: deps.replacementPlan.files.map((f) => ({ path: f.path, outcome: "NOT_ATTEMPTED", detail: "not attempted: operation evidence could not be recorded" })), gitMetadataUnchanged: null, at: new Date().toISOString(), reasons: [`operation evidence could not be recorded before writing (${recorded})`] }));
+      h.store.transition(operationId, "BLOCKED", { kind: "WRITER_REPORT", status: "FAILED_BEFORE_WRITE", written: 0 });
+      return { ok: true, operation: op };
+    }
     let consumed = false;
     const onFile = async (f: FileOutcome): Promise<void> => {
       h.store.record(operationId, (o) => {
@@ -153,7 +189,7 @@ export async function runSourceReplacementSynthetic(h: Harness, operationId: str
     } catch (error) {
       // An unexpected interruption: never report success, never retry, never roll back.
       h.store.transition(operationId, "RECOVERY_REQUIRED", { kind: "INTERRUPTED", detail: `interrupted during replacement: ${error instanceof Error ? error.message : String(error)}` });
-      h.manifests.save(manifestOf(op, null));
+      finalSave(h, op);
       return { ok: true, operation: op };
     }
     h.store.record(operationId, (o) => {
@@ -163,7 +199,7 @@ export async function runSourceReplacementSynthetic(h: Harness, operationId: str
     const written = report.files.filter((f) => f.outcome === "WRITTEN_VERIFIED" || f.outcome === "WRITTEN_UNVERIFIED" || f.outcome === "WRITE_FAILED_CONTENT_UNKNOWN").length;
     const t = h.store.transition(operationId, report.status === "COMPLETE" ? "COMPLETED" : report.status === "PARTIAL" ? "RECOVERY_REQUIRED" : "BLOCKED", { kind: "WRITER_REPORT", status: report.status, written });
     if (!t.ok) throw new Error(t.reason);
-    h.manifests.save(manifestOf(op, null));
+    finalSave(h, op);
     return { ok: true, operation: op };
   } finally {
     h.coordinator.release(repoKey, lock.token);

@@ -47,6 +47,7 @@ export function registerHealthTool(ctx: ToolContext): void {
       title: "Localization MCP health",
       description:
         "Read-only. Reports server identity, runtime, phase, configuration status and that all mutations are disabled. Makes no network request.",
+      inputSchema: z.strictObject({}),
       outputSchema: HealthOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

@@ -174,3 +174,8 @@ Use host-provided style variables and theme (MCP Apps `useHostStyleVariables` / 
 4. If elicitation is unavailable, mutation is disabled and the review is read-only (`ARCHITECTURE.md` §6.3).
 
 The fallback's weaker review experience (summary in dialog, details in chat) is an owner decision (OD-003).
+
+## 7. PHASE 10 note
+
+No UI change. The PHASE 10 end-to-end test (AC-111) drives the production review page's server contract through the official MCP Apps `AppBridge`/`App` pair (native structured result, app-originated updates, Apply, narrowing, brands, tags, endpoint, source diff, confirmation). It is synthetic protocol evidence, not Cursor GUI evidence (BLK-007).
+

@@ -88,10 +88,12 @@
 - Exit: replacement matrix passes on the first adapter (EOL, BOM, mode, ranges, imports/hooks, out-of-scope refusal); golden-file preservation tests pass.
 
 ### PHASE 09 — Verification, Recovery & Execution Integrity
+- **Status (2026-12-09, PHASE 10 brief):** **technically approved** within documented limitations; ADR-076…078 accepted.
 - **Status (2026-12-09):** implementation checkpoint reached — operation lifecycle (ADR-076), per-record reconciliation, in-process repository coordination and memory-only manifests (ADR-077), read-only recovery inspection, exact historical JSON retention, review section I, synthetic execution harness (ADR-078); 4 tools (38 total). Production mutation disabled (BLK-001…007, BLK-009); owner review pending.
 - Exit: partial success, unknown outcome and recovery tests pass; journal allows reconstruction after simulated crash at each state; lock behavior tested.
 
 ### PHASE 10 — Security & End-to-End Testing
+- **Status (2026-12-09):** implementation checkpoint reached — complete synthetic E2E workflow (AC-111…113), six confirmed defects fixed (ADR-079…081, 084, 085), OD-053 rule-driven binding (ADR-082), state-directory foundation not activated (ADR-083), compiled reachability audit (AC-114), production writer assessment (ADR-086); 38 tools unchanged; 637 tests. Owner review pending.
 - Exit: every row of the `SECURITY_POLICY.md` §3 threat table has linked test evidence or a documented accepted residual risk; full E2E mock suite passes; manual Cursor checklist completed.
 
 ### PHASE 11 — Local Installation, Cursor Integration & Internal Distribution

@@ -39,9 +39,9 @@ const ProbeStateOutput = z.object({
 
 const SessionIdInput = z.string().min(1).max(64).describe("probeSessionId from the localization_probe_app result of THIS view.");
 
-const StateInput = z.object({ probeSessionId: SessionIdInput });
+const StateInput = z.strictObject({ probeSessionId: SessionIdInput });
 
-const ActionInput = z.object({
+const ActionInput = z.strictObject({
   probeSessionId: SessionIdInput,
   selectedBrandIds: z
     .array(z.enum(DIAGNOSTIC_BRAND_IDS))
@@ -127,6 +127,7 @@ export function registerAppProbe(ctx: ToolContext): void {
       title: "Open MCP Apps compatibility probe",
       description:
         "Harmless diagnostic. Opens an interactive MCP App (brand checkboxes, Select All, synthetic request preview) to test whether the host renders MCP Apps. Synthetic data only; no API request; nothing is modified.",
+      inputSchema: z.strictObject({}),
       outputSchema: ProbeStateOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       _meta: { ui: { resourceUri: APP_PROBE_URI, visibility: ["model", "app"] } },

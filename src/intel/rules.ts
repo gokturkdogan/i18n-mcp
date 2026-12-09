@@ -24,7 +24,9 @@ import type { FileCategory } from "./inventory.js";
 export type RuleKind = FileCategory | "referenced-document";
 export type RuleMode = "ALWAYS" | "GLOB" | "AGENT_REQUESTED" | "MANUAL" | "REFERENCE_DOCUMENT" | "NOT_LOADED_BY_HOST" | "UNKNOWN";
 export type Applicability = "APPLIES" | "POTENTIAL" | "NOT_APPLICABLE";
-export type ConstraintKind = "CASE_STYLE" | "REQUIRED_PREFIX" | "MAX_LENGTH" | "ALLOWED_CHARACTERS" | "SEGMENT_SEPARATOR" | "SEGMENT_COUNT";
+export type ConstraintKind = "CASE_STYLE" | "REQUIRED_PREFIX" | "MAX_LENGTH" | "ALLOWED_CHARACTERS" | "SEGMENT_SEPARATOR" | "SEGMENT_COUNT" | "BINDING_STYLE" | "I18N_IMPORT_STYLE";
+/** PHASE 10 (OD-053): localization binding preferences — not key constraints (key checks ignore them). */
+export const BINDING_CONSTRAINT_KINDS: ReadonlySet<ConstraintKind> = new Set(["BINDING_STYLE", "I18N_IMPORT_STYLE"]);
 export type CaseStyle = "camelCase" | "PascalCase" | "snake_case" | "SCREAMING_SNAKE_CASE" | "kebab-case";
 
 export interface RuleConstraint {
@@ -319,8 +321,43 @@ const PLACEHOLDER_WORDS = /^(feature|features|namespace|module|page|component|do
 const FORMAT_EXAMPLE = /`([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)`/;
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, bir: 1, iki: 2, üç: 3, dört: 4, beş: 5, altı: 6 };
 
-function extractFromLine(line: string): Array<Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">> {
-  const out: Array<Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">> = [];
+type Extracted = Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">;
+
+// PHASE 10 (OD-053): FIXED patterns for localization binding statements (never built from repository text).
+const BINDING_CUE = /\b(use|uses|using|prefer|prefers|preferred|always|must|should|required)\b|kullan(?:ın|ınız|ılmalı|ılır|malı|ılacak)\b|tercih/i;
+const REJECT_GLOBAL_T = /(?:instead of|rather than|\bnot\b|\bnever\b|\bavoid\b|don't use|do not use|no)[^.;]{0,40}\$t\b|\$t\b[^.;]{0,24}(?:yerine|kullanmay|kullanılmamalı|yasak|forbidden|not allowed|deprecated)/i;
+const REJECT_COMPOSER = /(?:instead of|rather than|\bnot\b|\bnever\b|\bavoid\b|don't use|do not use)[^.;]{0,40}\buseI18n\b|\buseI18n\b[^.;]{0,24}(?:yerine|kullanmay|kullanılmamalı|yasak|forbidden|not allowed|deprecated)/i;
+const EXPLICIT_IMPORT = /import\s*\{?\s*useI18n\s*\}?\s*from|explicit(?:ly)?\s+import|import\s+(?:it\s+|useI18n\s+)?explicitly|açıkça\s+import|import\s+edilmeli|import\s+edin\b/i;
+const AUTO_IMPORT = /auto-?import|otomatik(?:\s+olarak)?\s+import|(?:do not|don't|never|no need to)\s+import|import\s+(?:etmeyin|edilmemeli|etmeye\s+gerek)/i;
+const AUTO_IMPORT_NEGATED = /(?:\bnot\b|\bnever\b|don't|without)\s+(?:rely(?:ing)?\s+on\s+|use\s+|using\s+)?(?:the\s+)?(?:nuxt\s+)?auto-?imports?/i;
+
+/** Binding preferences named in one rule line: which translation call new expressions use, and how useI18n is imported. */
+export function bindingFromLine(line: string): Extracted[] {
+  const out: Extracted[] = [];
+  const composer = /\buseI18n\b/.test(line);
+  const global = /\$t\b/.test(line);
+  if (!composer && !global) return out;
+  const rg = REJECT_GLOBAL_T.test(line);
+  const rc = composer && REJECT_COMPOSER.test(line);
+  if (rg && !rc) out.push({ kind: "BINDING_STYLE", value: "COMPOSER_T", status: "EXPLICIT_ENFORCEABLE", ...(composer ? {} : { note: "derived from a rejection of $t (the only other supported binding is t from useI18n)" }) });
+  else if (rc && !rg) out.push({ kind: "BINDING_STYLE", value: "GLOBAL_T", status: "EXPLICIT_ENFORCEABLE", ...(global ? {} : { note: "derived from a rejection of useI18n" }) });
+  else if (rg && rc) out.push({ kind: "BINDING_STYLE", value: "COMPOSER_T|GLOBAL_T", status: "AMBIGUOUS", note: "both bindings are rejected or the rejection cannot be attributed" });
+  else if (composer && global) {
+    if (BINDING_CUE.test(line)) out.push({ kind: "BINDING_STYLE", value: "COMPOSER_T|GLOBAL_T", status: "AMBIGUOUS", note: "names both bindings without a recognizable preference" });
+  } else if (BINDING_CUE.test(line)) out.push({ kind: "BINDING_STYLE", value: composer ? "COMPOSER_T" : "GLOBAL_T", status: "EXPLICIT_ENFORCEABLE" });
+  if (composer) {
+    const negatedAuto = AUTO_IMPORT_NEGATED.test(line);
+    const explicit = EXPLICIT_IMPORT.test(line) || negatedAuto;
+    const auto = AUTO_IMPORT.test(line) && !negatedAuto;
+    if (explicit && !auto) out.push({ kind: "I18N_IMPORT_STYLE", value: "EXPLICIT_IMPORT", status: "EXPLICIT_ENFORCEABLE" });
+    else if (auto && !explicit) out.push({ kind: "I18N_IMPORT_STYLE", value: "AUTO_IMPORT", status: "EXPLICIT_ENFORCEABLE" });
+    else if (auto && explicit) out.push({ kind: "I18N_IMPORT_STYLE", value: "EXPLICIT_IMPORT|AUTO_IMPORT", status: "AMBIGUOUS", note: "names explicit and automatic imports" });
+  }
+  return out;
+}
+
+function extractFromLine(line: string): Extracted[] {
+  const out: Extracted[] = bindingFromLine(line);
   const keyWord = KEY_WORD.test(line);
   const nonKey = NON_KEY_CONTEXT.test(line);
   if (nonKey && !keyWord) return out; // not about keys at all
@@ -383,7 +420,7 @@ function interpret(rule: RuleRecord, body: string, lineOffset: number): void {
     if (!relevant) return;
     for (const m of l.matchAll(/`([A-Za-z][\w-]*(?:[.:][\w-]+)+)`/g)) if (rule.exampleKeys.length < 20) rule.exampleKeys.push(m[1] as string);
     if (fence || flagged.length > 0 || l.trim() === "") return;
-    const keyLine = KEY_WORD.test(l) || LOC_STRONG.test(l);
+    const keyLine = KEY_WORD.test(l) || LOC_STRONG.test(l) || /\$t\b/.test(l);
     const found = keyLine ? extractFromLine(l) : [];
     for (const c of found) {
       rule.constraints.push({ ...c, constraintId: `${rule.ruleId}#L${line}:${c.kind}`, ruleId: rule.ruleId, path: rule.path, line });

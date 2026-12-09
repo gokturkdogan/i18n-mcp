@@ -10,13 +10,14 @@ export const SYNTHETIC_CONTRACT: ResponseContract = {
   provenance: "SYNTHETIC_TEST_ONLY",
   parse(_status, body) {
     try {
-      const data = JSON.parse(Buffer.from(body).toString("utf8")) as { results?: unknown };
+      const data = JSON.parse(Buffer.from(body).toString("utf8")) as { results?: unknown; receipt?: unknown };
       if (!Array.isArray(data.results)) return { ok: false };
       const records = data.results.map((r: { key?: unknown; tenantId?: unknown; storeId?: unknown; result?: unknown }) => {
         if (typeof r.key !== "string" || typeof r.tenantId !== "number" || typeof r.storeId !== "number" || !["CREATED", "ALREADY_EXISTS", "FAILED"].includes(r.result as string)) throw new Error("bad");
         return { key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: r.result as "CREATED" | "ALREADY_EXISTS" | "FAILED" };
       });
-      return { ok: true, records };
+      // SYNTHETIC per-request receipt (PHASE 10 attribution); the real API's equivalent is unknown (BLK-002/BLK-003).
+      return { ok: true, records, receipt: typeof data.receipt === "string" ? data.receipt : null };
     } catch {
       return { ok: false };
     }

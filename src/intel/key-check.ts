@@ -1,5 +1,5 @@
 import type { CoverageStatus, DynamicPattern, KeyEntry, KeyIndex } from "./key-index.js";
-import { effectiveApplicability, type CaseStyle, type RuleConstraint, type RuleRecord } from "./rules.js";
+import { BINDING_CONSTRAINT_KINDS, effectiveApplicability, type CaseStyle, type RuleConstraint, type RuleRecord } from "./rules.js";
 
 /**
  * Deterministic, read-only key conflict checker (REPOSITORY_INTELLIGENCE §9).
@@ -95,6 +95,9 @@ export function violates(c: Pick<RuleConstraint, "kind" | "value">, key: string,
       const bad = [...key].find((ch) => !ok(ch));
       return bad === undefined ? null : `character ${JSON.stringify(bad)} not in [${c.value}]`;
     }
+    case "BINDING_STYLE":
+    case "I18N_IMPORT_STYLE":
+      return null; // binding preferences (OD-053) are not key constraints
   }
 }
 
@@ -219,9 +222,9 @@ export function evaluateRules(rules: readonly RuleRecord[], key: string, sourceP
     if (!r.localizationRelevant) continue;
     const a = effectiveApplicability(r, byPath, sourcePath);
     if (a.status === "NOT_APPLICABLE") continue;
-    review += r.statements.length + r.constraints.filter((c) => c.status === "AMBIGUOUS").length;
+    review += r.statements.length + r.constraints.filter((c) => c.status === "AMBIGUOUS" && !BINDING_CONSTRAINT_KINDS.has(c.kind)).length;
     for (const c of r.constraints) {
-      if (c.status !== "EXPLICIT_ENFORCEABLE") continue;
+      if (c.status !== "EXPLICIT_ENFORCEABLE" || BINDING_CONSTRAINT_KINDS.has(c.kind)) continue;
       (a.status === "APPLIES" ? applies : potential).push(c);
     }
   }

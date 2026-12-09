@@ -368,7 +368,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
       title: "Discover repository localization profile (read-only)",
       description:
         "Builds an immutable, server-owned repository intelligence profile for the repository of a VALID Git scope: repository rules (Cursor rules, AGENTS.md, localization docs), frameworks, localization mechanisms and a repository-wide index of existing localization keys with coverage. Reads repository files but never modifies anything and never expands the Git scope. Generates no keys or translations.",
-      inputSchema: z.object({ scopeId: ScopeId.describe("A VALID scopeId from localization_scan_git_scope or localization_narrow_git_scope.") }),
+      inputSchema: z.strictObject({ scopeId: ScopeId.describe("A VALID scopeId from localization_scan_git_scope or localization_narrow_git_scope.") }),
       outputSchema: DiscoverOutput,
       annotations: { ...ro, idempotentHint: false },
     },
@@ -401,7 +401,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
       title: "Get repository profile section (read-only)",
       description:
         "Returns ONE bounded section of an existing server-owned repository profile: summary, rules, applicability, frameworks, localization, keyIndex (paginated, optional keyPrefix filter), coverage, unresolved (dynamic key patterns) or exclusions. Never returns complete source files.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         profileId: ProfileId,
         section: z.enum(SECTIONS).default("summary"),
         offset: z.int().min(0).max(10_000_000).default(0),
@@ -524,7 +524,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
       title: "Check proposed keys against existing keys (read-only, diagnostic)",
       description:
         "Checks diagnostic key values against the profile's repository-wide existing key index and the applicable, mechanically enforceable repository naming rules. Reports CONFLICT, INVALID_RULE, UNCERTAIN, NOT_FOUND_IN_REPOSITORY_INDEX, INDEX_STALE or INDEX_UNAVAILABLE per key. Never generates, reserves or submits keys; the localization API is NOT checked.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         profileId: ProfileId,
         scopeId: ScopeId.optional().describe("Optional scope (e.g. a narrowed scope) of the SAME repository used to validate sourcePath values. Defaults to the profile's scope."),
         keys: z
@@ -617,7 +617,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
       title: "Revalidate repository profile (read-only)",
       description:
         "Fully re-checks a profile: repository identity, associated Git scope, HEAD/branch, the relevant file inventory and the content hash of every input file. A stale profile stays stale (never silently refreshed); run localization_discover_repository for a new profile.",
-      inputSchema: z.object({ profileId: ProfileId }),
+      inputSchema: z.strictObject({ profileId: ProfileId }),
       outputSchema: ValidateOutput,
       annotations: { ...ro, idempotentHint: true },
     },

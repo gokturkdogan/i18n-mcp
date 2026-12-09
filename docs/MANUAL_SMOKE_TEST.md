@@ -1,3 +1,323 @@
+# Final consolidated Cursor smoke test — PHASE 10 (one synthetic workflow)
+
+Purpose: one owner-executable run covering the whole product on a **synthetic** repository — Git scope, extraction, Agent keys and English, the real review app, brands and tags, exact JSON, URL editing, source diff, host confirmation (decline / cancel / accept), operation status and historical JSON — and confirming that API execution and source writes stay disabled. It replaces repeating the earlier phase-specific tests. No Atlas, no company repository, no Beymen host is involved. GUI behaviour observed here is evidence only for this host build; record host limitations separately.
+
+## Step 0 — Runtime
+
+```bash
+cd ~/Desktop/Projects/i18n-mcp && pnpm install --frozen-lockfile && pnpm check
+```
+Expected: exit 0, **637 tests** passed. Fully quit and restart Cursor, then ask the Agent: *"Call localization_health."* Expected: `Localization MCP 0.10.0 (PHASE 10)`, build `4bdef80bfa6c`, `38 tools registered`, all mutations disabled, **no** `staleProcess` warning.
+
+## Step 1 — Fixture (synthetic "Atelier Nuxt", same files as the automated end-to-end test)
+
+```bash
+set -euo pipefail
+R="$HOME/lmcp-final-smoke/atelier-nuxt"
+rm -rf "$HOME/lmcp-final-smoke" && mkdir -p "$R" && cd "$R"
+export GIT_AUTHOR_NAME=Smoke GIT_AUTHOR_EMAIL=smoke@example.invalid GIT_COMMITTER_NAME=Smoke GIT_COMMITTER_EMAIL=smoke@example.invalid
+git init -q -b main
+w() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
+w package.json <<'EOF'
+{
+  "name": "atelier-nuxt",
+  "private": true,
+  "dependencies": {
+    "nuxt": "^4.3.0",
+    "vue": "^3.5.27",
+    "@nuxtjs/i18n": "^10.2.1"
+  }
+}
+EOF
+w nuxt.config.ts <<'EOF'
+export default defineNuxtConfig({
+  modules: ['@nuxtjs/i18n'],
+  i18n: { defaultLocale: 'tr', strategy: 'prefix_except_default' },
+})
+EOF
+printf 'generated/\n.env\n' > .gitignore
+w app/app.vue <<'EOF'
+<template>
+  <NuxtPage />
+</template>
+EOF
+w .cursor/rules/i18n.mdc <<'EOF'
+---
+description: Localization rules
+globs: app/**/*.{vue,ts}
+---
+- i18n anahtarları `feature.subGroup.element` formatında olmalı; her segment camelCase.
+- Şablonlarda `$t` yerine `useI18n()` içindeki `t` kullanın.
+EOF
+w .cursor/rules/checkout.mdc <<'EOF'
+---
+description: Checkout localization
+globs: app/components/checkout/**
+---
+- Checkout bileşenlerindeki i18n anahtarları `checkout` ile başlamalı.
+EOF
+w app/components/checkout/CheckoutSummary.vue <<'EOF'
+<template>
+  <section class="checkout-summary">
+    <h2>{{ translate('checkout.summary.title') }}</h2>
+    <p>{{ translate('checkout.summary.total') }}</p>
+  </section>
+</template>
+
+<script setup lang="ts">
+const { t: translate } = useI18n()
+</script>
+EOF
+w app/components/product/ProductCard.vue <<'EOF'
+<template>
+  <article class="product-card">
+    <h2>{{ t('productCard.info.title') }}</h2>
+    <p class="stock">Stokta Var</p>
+    <span class="season">Yeni Sezon</span>
+    <button :aria-label="t('productCard.actions.close')">×</button>
+    <button>{{ t('productCard.actions.addToCart') }}</button>
+  </article>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w app/components/promo/PromoBanner.vue <<'EOF'
+<template>
+  <section class="promo-banner">
+    <h2>{{ $t('promoBanner.info.title') }}</h2>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+
+const visible = computed(() => true)
+</script>
+EOF
+w app/components/legacy/LegacyNotice.vue <<'EOF'
+<template>
+  <div class="legacy-notice">
+    <p>{{ $t('legacyNotice.info.title') }}</p>
+  </div>
+</template>
+
+<script lang="ts">
+export default { name: 'LegacyNotice' }
+</script>
+EOF
+w app/components/layout/AppFooter.vue <<'EOF'
+<template>
+  <footer class="app-footer">
+    <p class="copyright">Tüm hakları saklıdır</p>
+    <a href="/contact">İletişim</a>
+    <p>{{ t('footer.links.help') }}</p>
+    <a href="/about">Hakkımızda</a>
+  </footer>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w app/components/info/InfoList.vue <<'EOF'
+<template>
+  <ul class="info-list">
+    <li>Hızlı Teslimat</li>
+  </ul>
+  <p>{{ t('infoList.legacy.note') }}</p>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w app/components/campaign/CampaignBanner.vue <<'EOF'
+<template>
+  <section class="campaign-banner">
+    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>
+  </section>
+</template>
+
+<script setup lang="ts">
+const props = defineProps<{ variant: string }>()
+const variant = props.variant
+const { t } = useI18n()
+</script>
+EOF
+git add -A && git commit -q -m initial
+# A change already committed before invocation (never a candidate):
+w app/components/info/InfoList.vue <<'EOF'
+<template>
+  <ul class="info-list">
+    <li>Hızlı Teslimat</li>
+    <li>Kolay İade</li>
+  </ul>
+  <p>{{ t('infoList.legacy.note') }}</p>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+git commit -q -am "add Kolay İade"
+# Working-tree changes (staged, unstaged, untracked, ignored, secret):
+w app/components/checkout/CheckoutSummary.vue <<'EOF'
+<template>
+  <section class="checkout-summary">
+    <h2>{{ translate('checkout.summary.title') }}</h2>
+    <p>Kargo Bedava</p>
+    <p class="stock-note">Stokta Var</p>
+    <p>{{ translate('checkout.summary.total') }}</p>
+  </section>
+</template>
+
+<script setup lang="ts">
+const { t: translate } = useI18n()
+</script>
+EOF
+w app/components/product/ProductCard.vue <<'EOF'
+<template>
+  <article class="product-card">
+    <h2>{{ t('productCard.info.title') }}</h2>
+    <h3>Ürün Özellikleri</h3>
+    <p class="stock">Stokta Var</p>
+    <span class="season">Yeni Koleksiyon</span>
+    <p>Kargo Bedava</p>
+    <input placeholder="Ürün Ara" type="search" data-testid="product-search">
+    <button aria-label="Paylaş">↗</button>
+    <button :aria-label="t('productCard.actions.close')">×</button>
+    <button class="primary">{{ t('productCard.actions.addToCart') }}</button>
+    <button>Favorilere Ekle</button>
+  </article>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+const toastText = 'Favorilere eklendi'
+</script>
+EOF
+w app/components/product/ProductBadge.vue <<'EOF'
+<template>
+  <span class="badge">Çok Satan</span>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w app/components/promo/PromoBanner.vue <<'EOF'
+<template>
+  <section class="promo-banner">
+    <h2>{{ $t('promoBanner.info.title') }}</h2>
+    <p>Sınırlı Süre</p>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+
+const visible = computed(() => true)
+</script>
+EOF
+w app/components/legacy/LegacyNotice.vue <<'EOF'
+<template>
+  <div class="legacy-notice">
+    <p>{{ $t('legacyNotice.info.title') }}</p>
+    <p>Eski Sürüm</p>
+  </div>
+</template>
+
+<script lang="ts">
+export default { name: 'LegacyNotice' }
+</script>
+EOF
+w app/components/layout/AppFooter.vue <<'EOF'
+<template>
+  <footer class="app-footer">
+      <p class="copyright">Tüm hakları saklıdır</p>
+    <a href="/about">Hakkımızda</a>
+    <a href="/contact">İletişim</a>
+    <p>{{ t('footer.links.help') }}</p>
+  </footer>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w app/components/info/InfoList.vue <<'EOF'
+<template>
+  <ul class="info-list">
+    <li>Hızlı Teslimat</li>
+    <li>Hızlı Teslimat</li>
+    <li>Kolay İade</li>
+  </ul>
+</template>
+
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+EOF
+w generated/Strings.vue <<'EOF'
+<template>
+  <p>Üretilmiş Metin</p>
+</template>
+EOF
+printf 'LOCALIZATION_TOKEN=synthetic-placeholder-not-a-secret\n' > .env.local
+git add app/components/checkout/CheckoutSummary.vue
+# A staged change that is reverted in the working tree (no net change against HEAD):
+cp app/components/campaign/CampaignBanner.vue "$HOME/lmcp-final-smoke/banner.vue"
+printf '%s\n' '<template>' '  <section class="campaign-banner">' '    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>' '    <p>Geçici Metin</p>' '  </section>' '</template>' '' '<script setup lang="ts">' 'const props = defineProps<{ variant: string }>()' 'const variant = props.variant' 'const { t } = useI18n()' '</script>' > app/components/campaign/CampaignBanner.vue
+git add app/components/campaign/CampaignBanner.vue
+mv "$HOME/lmcp-final-smoke/banner.vue" app/components/campaign/CampaignBanner.vue
+find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 > "$HOME/lmcp-final-smoke/before.sha256"
+git status --short
+```
+Expected `git status --short`: `M ` CheckoutSummary (staged), `MM` CampaignBanner (staged change reverted in the working tree), ` M` AppFooter, InfoList, LegacyNotice, ProductCard, PromoBanner, `??` ProductBadge.vue and `.env.local` (`generated/` ignored).
+
+## Step 2 — Primary Cursor prompt
+
+> Use the Localization MCP on `~/lmcp-final-smoke/atelier-nuxt` (absolute path). Scan the Git scope, discover the repository, extract the static texts and prepare a translation draft. Propose a meaningful new key that follows the repository rules and an English translation for every candidate, fix anything the server rejects, then open the review for the validated draft. Do not edit any file.
+
+Expected (tool texts):
+- Scope: **7 eligible files** (CheckoutSummary — staged; ProductCard, PromoBanner, LegacyNotice, AppFooter, InfoList — unstaged; ProductBadge — untracked). Excluded: CampaignBanner `NO_NET_CHANGE`, `.env.local` `SECRET_OR_CREDENTIAL_FILE`; `generated/` absent.
+- Extraction: **11 candidates** — CheckoutSummary "Kargo Bedava", "Stokta Var"; LegacyNotice "Eski Sürüm"; ProductBadge "Çok Satan"; ProductCard "Ürün Özellikleri", "Yeni Koleksiyon" (MODIFIED), "Kargo Bedava", "Ürün Ara" (placeholder), "Paylaş" (aria-label), "Favorilere Ekle"; PromoBanner "Sınırlı Süre". Coverage **PARTIAL** (script literal `'Favorilere eklendi'` not extracted). Not candidates: "Hızlı Teslimat" (AMBIGUOUS, identical sibling), "Tüm hakları saklıdır" / "Hakkımızda" (formatting-only / moved), "Kolay İade" (committed), existing `t(...)`/`translate(...)`/`$t(...)` expressions.
+- Draft: `LOCALLY_VALIDATED`, 11 distinct keys (the two "Kargo Bedava" occurrences get different keys); checkout keys start with `checkout`; remote verification `NOT_CHECKED`. If the Agent proposes an existing key (e.g. `productCard.info.title`), a key removed from HEAD (`infoList.legacy.note`), a duplicate, `campaign.banner.<x>` or a non-camelCase segment, the server rejects or leaves it unresolved — never accepts it.
+- The review app opens: Turkish read-only, **no brand selected**, tag `atlas`, mode Manual export, the owner default endpoint shown.
+
+## Step 3 — In the review app
+
+1. **Edit + Apply:** change the key of "Favorilere Ekle" to `productCard.actions.favorite` and its English to `Add to favorites`, press **Apply** → accepted. Then try key `productCard.info.title` on another row → rejected, previous value kept.
+2. **Narrow:** untick "Eski Sürüm" (LegacyNotice) → 10 of 11 selected.
+3. **Brands:** tick Beymen and Network; try **Select All** → 5 brands, 50 records for the 10 selected keys; return to Beymen + Network.
+4. **Tags:** add `cop_locales`, remove and re-add it → tags `atlas`, `cop_locales`.
+5. **JSON:** preview shows **20 records / 40 language values**; each record has exactly `key, storeId, tenantId, lastModifiedId, tag, values`; Beymen = tenant 1 / store 1, Network = tenant 2 / store 3. Press **Copy** and paste into a scratch editor: identical to the preview (record which copy mechanism the page reports; if the clipboard is unavailable the page says so).
+6. **URL:** switch to Direct API submission, edit the endpoint to `https://l10n.example.invalid/x`, then **Reset** → owner default restored; the JSON body never changes with the endpoint; any "send" control stays disabled.
+7. **Source diff (section H):** `ELIGIBLE`; ProductCard/CheckoutSummary/ProductBadge/PromoBanner. PromoBanner adds `const { t } = useI18n()` after the import (repository rule) and uses `t('…')` while `$t('promoBanner.info.title')` is unchanged; CheckoutSummary uses `translate('…')`; existing localized lines are not in the diff. Replacement button permanently disabled.
+8. **Confirmation:** press Confirm → **Decline** in the host dialog → nothing confirmed. Confirm again → **Cancel/close** → nothing confirmed. Confirm again → tick all acknowledgements (including the PARTIAL-coverage one) → **Accept** → `CONFIRMED`, review-only, `executionAuthorization: NOT_GRANTED`. Change a tag → the confirmation becomes INVALIDATED.
+
+## Step 4 — Operation and historical payload (ask the Agent)
+
+> Prepare a localization operation for the review's current payload plan and its source diff (use the planId, fingerprint, replacementPlanId and replacement fingerprint shown in the review). Then get the operation payload, then its status with refresh true, then inspect recovery.
+
+Expected: `Operation PREPARED`; the payload's first text content is exactly the review JSON (state `EXPORTED`, "copying authorizes nothing"); status `AWAITING_REMOTE_VERIFICATION`, every record `UNSUPPORTED_VERIFICATION`, execution gate BLOCKED; recovery inspection: 4 files `MATCHES_ORIGINAL`, automatic recovery `NOT_AVAILABLE`. Review section I shows the operation as **not** a success. Change a tag in the review and call the payload tool again → same JSON, labelled historical.
+
+## Step 5 — Nothing was sent or written
+
+```bash
+cd "$HOME/lmcp-final-smoke/atelier-nuxt" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 | diff - "$HOME/lmcp-final-smoke/before.sha256" && echo UNCHANGED && git status --short
+```
+Expected: `UNCHANGED` and the same `git status` as in step 1. `localization_health` still reports API execution, source replacement and Git mutation **disabled**.
+
+**Record:** Cursor version, OS, build line, pass/fail per step, and **host limitations separately**: whether the review rendered natively or via fallback, whether app-originated confirmation dialogs appeared (decline/cancel/accept), clipboard behaviour, whether app-only tools were visible to the Agent. Delete `~/lmcp-final-smoke` afterwards. GUI results are evidence for this Cursor build only (BLK-007 remains open until recorded in `CURSOR_COMPATIBILITY.md`).
+
+---
+
+
+# Earlier phase-specific procedures (kept for reference; superseded by the consolidated PHASE 10 test above)
+
 # Manual Cursor Smoke Test — PHASE 09 (Operation record, retained JSON, recovery inspection)
 
 Purpose: verify in Cursor that a localization operation can be prepared from current plans, that its exact JSON stays available (also after changes), that its status is honest (verification UNSUPPORTED, nothing complete) and that recovery inspection is read-only. Synthetic project only; nothing is sent or written. Duration ≈ 10 minutes. Expected results come from the compiled server (build `37a45b888a68`) with the official MCP SDK client (Claude Code, 2026-12-09); **the Cursor GUI is not yet verified.** The full submission → verification → replacement path exists only as a synthetic test harness and cannot be exercised from Cursor.

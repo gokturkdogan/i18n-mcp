@@ -43,11 +43,22 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     }
     expect("restrict it to the current user (chmod 600)").not.toMatch(writeApis);
     expect(SOURCES.length).toBeGreaterThan(10);
-    // PHASE 08: the guarded internal replacement writer is the ONLY module allowed write primitives (CLAUDE.md:
-    // "writes only through the replacement engine"); it has no production caller (next test).
+    // PHASE 08: the guarded internal replacement writer is the ONLY module allowed write primitives for target
+    // repositories (CLAUDE.md: "writes only through the replacement engine"); it has no production caller (next test).
+    // PHASE 10: the owner-local state-directory foundation (OD-016) may write ONLY inside its private state directory;
+    // like the writer it has no production importer (next test). Write-capable open flags count as write primitives.
     const WRITER = join("src", "replace", "writer.ts");
+    const STATE_DIR = join("src", "operation", "state-dir.ts");
+    const writeFlags = /\bO_(WRONLY|RDWR|CREAT|APPEND|TRUNC)\b|\bopen(Sync)?\s*\([^)]*,\s*["'][wa]\+?["']/;
+    expect("openSync(p, C.O_WRONLY | C.O_CREAT)").toMatch(writeFlags);
+    expect('open(p, "w")').toMatch(writeFlags);
     expect(SOURCES.some((s) => s.file === WRITER)).toBe(true);
-    for (const { file, text } of SOURCES) if (file !== WRITER) expect(text, file).not.toMatch(writeApis);
+    expect(SOURCES.some((s) => s.file === STATE_DIR)).toBe(true);
+    for (const { file, text } of SOURCES) {
+      if (file === WRITER || file === STATE_DIR) continue;
+      expect(text, file).not.toMatch(writeApis);
+      expect(text, file).not.toMatch(writeFlags);
+    }
   });
 
   it("PHASE 08/09: no production module reaches the internal writer or a request path (only the test-only synthetic harness does, and nothing imports it)", () => {
@@ -63,6 +74,8 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
         if (file !== join("src", "api", "client.ts")) expect(text, file).not.toMatch(/sendBulkUpsert/);
       }
       expect(text, file).not.toMatch(/synthetic-executor(\.js)?["']/);
+      // PHASE 10: nothing imports the state-directory foundation (durable storage stays inactive in production).
+      expect(text, file).not.toMatch(/state-dir(\.js)?["']/);
     }
     // No configuration or environment switch can enable writes (no bypass flags anywhere in the source).
     for (const { file, text } of SOURCES) expect(text, file).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE/);

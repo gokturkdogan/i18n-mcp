@@ -77,7 +77,7 @@ export interface DiffFile {
 export interface DiffResult {
   code?: string;
   message?: string;
-  replacementPlan: { replacementPlanId: string; fingerprint: string; eligibility: string; counts: { selected: number; files: number; replacements: number; bindingAdditions: number; blocked: number }; blocked: Array<{ candidateId: string; reason: string; detail: string; requiredEdit: string | null }>; fileErrors: Array<{ path: string; code: string }>; coverageRestrictions: string[] };
+  replacementPlan: { replacementPlanId: string; fingerprint: string; eligibility: string; counts: { selected: number; files: number; replacements: number; bindingAdditions: number; blocked: number }; blocked: Array<{ candidateId: string; path: string; reason: string; detail: string; requiredEdit: string | null }>; fileErrors: Array<{ path: string; code: string }>; coverageRestrictions: string[] };
   files: DiffFile[];
   execution: { status: string; gate: { status: string; productionReplacementEnabled: boolean; prerequisites: Array<{ id: string; status: string; detail: string }> } };
   repositoryModified: boolean;

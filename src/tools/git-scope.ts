@@ -104,7 +104,7 @@ const ValidateOutput = z.object({
 });
 
 const NarrowInput = z
-  .object({
+  .strictObject({
     scopeId: ScopeId,
     keepPaths: z.array(z.string().min(1).max(4096)).max(5000).optional().describe("Paths (already eligible in the parent) to keep."),
     removePaths: z.array(z.string().min(1).max(4096)).max(5000).optional().describe("Paths (already eligible in the parent) to remove."),
@@ -226,7 +226,7 @@ export function registerGitScopeTools(ctx: ToolContext): void {
       title: "Scan Git scope (read-only)",
       description:
         "Resolves the active repository (explicit workspacePath, LOCALIZATION_MCP_WORKSPACE, MCP roots) and creates an immutable, server-owned Git scope snapshot of the NET working-tree changes vs HEAD (staged + unstaged + non-ignored untracked). Read-only: no file, index or reference is modified. Returns file/line-range evidence only, not localization candidates.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         workspacePath: z.string().min(1).max(4096).optional().describe("Absolute path of the repository open in Cursor."),
         useRoots: z.boolean().default(true).describe("Also consult MCP roots/list when the client advertises it."),
       }),
@@ -306,7 +306,7 @@ export function registerGitScopeTools(ctx: ToolContext): void {
     {
       title: "Get Git scope (read-only)",
       description: "Returns the summary, eligible files with changed line ranges and excluded paths of ONE existing server-owned scope. Never returns file contents or files outside the scope.",
-      inputSchema: z.object({ scopeId: ScopeId }),
+      inputSchema: z.strictObject({ scopeId: ScopeId }),
       outputSchema: GetOutput,
       annotations: { ...ro, idempotentHint: true },
     },
@@ -344,7 +344,7 @@ export function registerGitScopeTools(ctx: ToolContext): void {
       title: "Revalidate Git scope (read-only)",
       description:
         "Re-checks an existing scope against the current repository (identity, HEAD, branch, index, changed-path inventory, file contents). A stale scope stays stale; a changed repository needs a new scan.",
-      inputSchema: z.object({ scopeId: ScopeId }),
+      inputSchema: z.strictObject({ scopeId: ScopeId }),
       outputSchema: ValidateOutput,
       annotations: { ...ro, idempotentHint: true },
     },

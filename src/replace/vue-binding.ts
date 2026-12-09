@@ -1,6 +1,7 @@
 import type * as TS from "typescript";
 import type { TemplateChildNode } from "@vue/compiler-dom";
 import { declaredTemplateNames, directives, expressionAst, NODE, VUE_I18N_GLOBAL_FUNCTIONS, walkBabel, type BabelNode, type ElementNode, type ParsedSfc } from "../vue/sfc.js";
+import { NO_BINDING_RULES, type BindingRulePolicy } from "./binding-rules.js";
 
 /**
  * Localization binding resolution for Vue SFC replacement (PHASE 08, REPLACEMENT_POLICY §5).
@@ -14,6 +15,13 @@ import { declaredTemplateNames, directives, expressionAst, NODE, VUE_I18N_GLOBAL
  * already uses it; (3) a minimal addition (`const { t } = useI18n()`, plus `import { useI18n } from 'vue-i18n'` when
  * no auto-import is established) inside the existing `<script setup>` block — the GIT_SCOPE_POLICY §8.4 exception —
  * only when no identifier conflict exists. Anything else is blocked with a diagnostic; nothing is guessed.
+ *
+ * PHASE 10 (OD-053): applicable repository rules (BINDING_STYLE, I18N_IMPORT_STYLE — see binding-rules.ts) refine this
+ * order without ever weakening it: a COMPOSER_T rule prefers the existing composer, else a minimal §8.4 addition (existing
+ * `$t` expressions are left unchanged); a GLOBAL_T rule uses `$t` only where the template already proves it is available
+ * and otherwise BLOCKS (never adds a composer against the rule, never assumes `$t`); EXPLICIT_IMPORT adds an explicit
+ * import even under the Nuxt auto-import (`#imports`); AUTO_IMPORT without established auto-import evidence BLOCKS.
+ * Conflicting applicable rules, and unresolved (ambiguous / POTENTIAL) rules contradicting the result, BLOCK.
  */
 
 export type BindingSource = "EXISTING_COMPOSER" | "EXISTING_GLOBAL_T" | "ADDED_COMPOSER";
@@ -38,6 +46,7 @@ interface ScriptFacts {
   useI18nLocal: string | null;
   useI18nDeclaredOtherwise: boolean;
   vueI18nImportWithoutUseI18n: boolean;
+  nuxtImportsWithoutUseI18n: boolean;
   topLevelNames: Set<string>;
   usesIdentifierT: boolean;
   lastImportEnd: number | null;
@@ -51,7 +60,7 @@ function scriptFacts(ts: typeof TS, content: string, lang: string | null, nuxtAu
   const kind = lang === "ts" || lang === "tsx" ? ts.ScriptKind.TS : ts.ScriptKind.JS;
   const sf = ts.createSourceFile(kind === ts.ScriptKind.TS ? "setup.ts" : "setup.js", content, ts.ScriptTarget.Latest, true, kind);
   const parseErrors = ((sf as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics ?? []).length > 0;
-  const facts: ScriptFacts = { composerT: null, composerWithoutT: false, composerObject: false, useI18nLocal: null, useI18nDeclaredOtherwise: false, vueI18nImportWithoutUseI18n: false, topLevelNames: new Set(), usesIdentifierT: false, lastImportEnd: null, firstStatementStart: null, semicolons: false, quote: "'", parseErrors };
+  const facts: ScriptFacts = { composerT: null, composerWithoutT: false, composerObject: false, useI18nLocal: null, useI18nDeclaredOtherwise: false, vueI18nImportWithoutUseI18n: false, nuxtImportsWithoutUseI18n: false, topLevelNames: new Set(), usesIdentifierT: false, lastImportEnd: null, firstStatementStart: null, semicolons: false, quote: "'", parseErrors };
   const declare = (n: TS.BindingName): void => {
     if (ts.isIdentifier(n)) facts.topLevelNames.add(n.text);
     else for (const el of n.elements) if (!ts.isOmittedExpression(el)) declare(el.name);
@@ -81,6 +90,7 @@ function scriptFacts(ts: typeof TS, content: string, lang: string | null, nuxtAu
         }
       }
       if (mod === "vue-i18n" && !importsUseI18n) facts.vueI18nImportWithoutUseI18n = true;
+      if (mod === "#imports" && !importsUseI18n) facts.nuxtImportsWithoutUseI18n = true;
       continue;
     }
     if (ts.isVariableStatement(st)) {
@@ -181,7 +191,28 @@ function eolOfLineEndingAt(text: string, nlIndexPlusOne: number): string {
  * `nuxtAutoImport`: the profile's Nuxt auto-import evidence for this path (ADR-056); `vueI18nEvidenced`: vue-i18n /
  * @nuxtjs/i18n is a recognized mechanism of the repository profile.
  */
-export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, options: { nuxtAutoImport: boolean; vueI18nEvidenced: boolean }): BindingResolution {
+export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, options: { nuxtAutoImport: boolean; vueI18nEvidenced: boolean; rules?: BindingRulePolicy }): BindingResolution {
+  const result = resolveFrameworkAndRules(ts, text, sfc, options, options.rules ?? NO_BINDING_RULES);
+  if (!result.ok) return result;
+  const rules = options.rules ?? NO_BINDING_RULES;
+  // Unresolved (ambiguous or only POTENTIALLY applicable) rule statements block a result they contradict.
+  const importAdded = result.insertions.some((i) => i.kind === "IMPORT_ADDITION");
+  for (const u of rules.style.unresolved) {
+    if ((u.value === "GLOBAL_T" && result.name !== "$t") || (u.value === "COMPOSER_T" && result.name === "$t")) {
+      return { ok: false, reason: "RULE_UNRESOLVED", detail: `rule ${u.constraintId} (${u.value}, ${u.reason}) contradicts the selected binding ${result.name}; not resolved automatically`, requiredEdit: null };
+    }
+  }
+  if (result.source === "ADDED_COMPOSER") {
+    for (const u of rules.importStyle.unresolved) {
+      if ((u.value === "EXPLICIT_IMPORT" && !importAdded) || (u.value === "AUTO_IMPORT" && importAdded)) {
+        return { ok: false, reason: "RULE_UNRESOLVED", detail: `rule ${u.constraintId} (${u.value}, ${u.reason}) contradicts the planned useI18n import; not resolved automatically`, requiredEdit: null };
+      }
+    }
+  }
+  return result;
+}
+
+function resolveFrameworkAndRules(ts: typeof TS, text: string, sfc: ParsedSfc, options: { nuxtAutoImport: boolean; vueI18nEvidenced: boolean }, rules: BindingRulePolicy): BindingResolution {
   const block = (reason: string, detail: string, requiredEdit: string | null = null): BindingResolution => ({ ok: false, reason, detail, requiredEdit });
   if (!options.vueI18nEvidenced) return block("LOCALIZATION_MECHANISM_NOT_ESTABLISHED", "vue-i18n / @nuxtjs/i18n is not an established localization mechanism of this repository profile");
   if (!sfc.ok || !sfc.template) return block("TEMPLATE_NOT_ANALYSABLE", sfc.templateProblem ?? "no analysable template");
@@ -192,8 +223,18 @@ export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, o
   const setup = setups[0] ?? null;
   const facts = setup ? scriptFacts(ts, text.slice(setup.contentStart, setup.contentEnd), setup.lang, options.nuxtAutoImport) : null;
   if (facts?.parseErrors) return block("SCRIPT_PARSE_ERRORS", "the <script setup> block has syntax errors; no binding can be established");
-  if (facts?.composerT) return { ok: true, name: facts.composerT, source: "EXISTING_COMPOSER", insertions: [], detail: `existing \`${facts.composerT}\` from useI18n() in <script setup>` };
-  if (templateUsesGlobalT(sfc.template)) return { ok: true, name: "$t", source: "EXISTING_GLOBAL_T", insertions: [], detail: "the template already uses the global $t" };
+  if (rules.style.conflict) return block("RULE_CONFLICT", `binding style: ${rules.style.conflict}`);
+  if (rules.importStyle.conflict) return block("RULE_CONFLICT", `useI18n import style: ${rules.importStyle.conflict}`);
+  const pref = rules.style.value;
+  const byRule = pref ? ` (repository rule ${rules.style.constraintIds.join(", ")}: ${pref})` : "";
+  const usesGlobalT = templateUsesGlobalT(sfc.template);
+  if (pref === "GLOBAL_T") {
+    if (usesGlobalT) return { ok: true, name: "$t", source: "EXISTING_GLOBAL_T", insertions: [], detail: `the template already uses the global $t${byRule}` };
+    if (facts?.composerT) return block("RULE_CONFLICT", `the repository rule ${rules.style.constraintIds.join(", ")} prefers $t, but this component uses \`${facts.composerT}\` from useI18n() and never $t, so $t availability is not established here; using \`${facts.composerT}\` would contradict the rule`, "$t('…') once $t availability is established, or a rule exception");
+    return block("RULE_REQUIRES_UNESTABLISHED_BINDING", `the repository rule ${rules.style.constraintIds.join(", ")} prefers $t, but this component does not use $t, so its availability is not established; adding a useI18n() binding would contradict the rule`);
+  }
+  if (facts?.composerT) return { ok: true, name: facts.composerT, source: "EXISTING_COMPOSER", insertions: [], detail: `existing \`${facts.composerT}\` from useI18n() in <script setup>${byRule}` };
+  if (pref === null && usesGlobalT) return { ok: true, name: "$t", source: "EXISTING_GLOBAL_T", insertions: [], detail: "the template already uses the global $t" };
   const wanted = "const { t } = useI18n()";
   if (!setup || !facts) return block("NO_SCRIPT_SETUP_BLOCK", "no <script setup> block exists; creating a script block is not permitted", `<script setup> … ${wanted} … </script>`);
   if (facts.composerWithoutT || facts.composerObject) return block("COMPOSER_WITHOUT_T", "useI18n() is already called without a `t` binding; changing it or adding a second call is not permitted", `add \`t\` to the existing useI18n() destructuring`);
@@ -201,8 +242,14 @@ export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, o
   if (facts.usesIdentifierT || facts.topLevelNames.has("t") || scripts.some((b) => b !== setup && /(?<![\w$.])t(?![\w$])/.test(text.slice(b.contentStart, b.contentEnd))) || templateExpressionTexts(sfc.template).some((e) => /(?<![\w$.])t(?![\w$])/.test(e))) {
     return block("IDENTIFIER_CONFLICT", "an identifier named `t` already exists or is referenced; a new `t` binding could change behavior", wanted);
   }
-  const needImport = facts.useI18nLocal === null && !options.nuxtAutoImport;
-  if (needImport && facts.vueI18nImportWithoutUseI18n) return block("IMPORT_MERGE_REQUIRED", "an import from 'vue-i18n' exists without useI18n; merging into it is not permitted", "import { useI18n } from 'vue-i18n'");
+  let needImport = facts.useI18nLocal === null && !options.nuxtAutoImport;
+  const importRule = rules.importStyle.value;
+  if (importRule === "AUTO_IMPORT" && needImport) return block("RULE_CONFLICT", `the repository rule ${rules.importStyle.constraintIds.join(", ")} says useI18n is auto-imported, but the repository profile establishes no Nuxt auto-import for this file; omitting the import is not safe`, "import { useI18n } from 'vue-i18n'");
+  // An explicit-import rule under the Nuxt auto-import adds Nuxt's explicit form (`#imports`), never an unproven package import.
+  const importModule = needImport ? "vue-i18n" : "#imports";
+  if (importRule === "EXPLICIT_IMPORT" && facts.useI18nLocal === null && !needImport) needImport = true;
+  if (needImport && importModule === "vue-i18n" && facts.vueI18nImportWithoutUseI18n) return block("IMPORT_MERGE_REQUIRED", "an import from 'vue-i18n' exists without useI18n; merging into it is not permitted", "import { useI18n } from 'vue-i18n'");
+  if (needImport && importModule === "#imports" && facts.nuxtImportsWithoutUseI18n) return block("IMPORT_MERGE_REQUIRED", "an import from '#imports' exists without useI18n; merging into it is not permitted", "import { useI18n } from '#imports'");
   const callee = facts.useI18nLocal ?? "useI18n";
   const content = text.slice(setup.contentStart, setup.contentEnd);
   const semi = facts.semicolons ? ";" : "";
@@ -226,7 +273,9 @@ export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, o
   const firstLine = facts.firstStatementStart !== null ? text.slice(text.lastIndexOf("\n", setup.contentStart + facts.firstStatementStart - 1) + 1, setup.contentStart + facts.firstStatementStart) : "";
   const indent = /^[ \t]*$/.test(firstLine) ? firstLine : "";
   const insertions: BindingInsertion[] = [];
-  if (needImport) insertions.push({ kind: "IMPORT_ADDITION", offset: at, text: `${indent}import { useI18n } from ${facts.quote}vue-i18n${facts.quote}${semi}${eol}` });
+  if (needImport) insertions.push({ kind: "IMPORT_ADDITION", offset: at, text: `${indent}import { useI18n } from ${facts.quote}${importModule}${facts.quote}${semi}${eol}` });
   insertions.push({ kind: "BINDING_ADDITION", offset: at, text: `${indent}const { t } = ${callee}()${semi}${eol}` });
-  return { ok: true, name: "t", source: "ADDED_COMPOSER", insertions, detail: needImport ? "adds an explicit vue-i18n import and `const { t } = useI18n()` in <script setup>" : "adds `const { t } = useI18n()` in <script setup> (useI18n available through the established import or Nuxt auto-import)" };
+  const ruleNotes = [byRule ? `binding${byRule}` : "", importRule ? `import (repository rule ${rules.importStyle.constraintIds.join(", ")}: ${importRule})` : "", pref === "COMPOSER_T" && usesGlobalT ? "existing $t expressions are left unchanged" : ""].filter(Boolean);
+  const base = needImport ? `adds an explicit ${importModule} import and \`const { t } = useI18n()\` in <script setup>` : "adds `const { t } = useI18n()` in <script setup> (useI18n available through the established import or Nuxt auto-import)";
+  return { ok: true, name: "t", source: "ADDED_COMPOSER", insertions, detail: ruleNotes.length ? `${base}; ${ruleNotes.join("; ")}` : base };
 }

@@ -8,10 +8,11 @@ import { OPERATION_STATES } from "./model.js";
  *
  * Contains identities, hashes, relative paths and outcome summaries only: no localization values, no JSON body, no
  * source contents, no environment, no credentials. It is NEVER an authorization and its paths are never executed or
- * used outside the path guard. Durable storage is NOT enabled: the production store keeps serialized manifests in
- * memory (lost on restart) because the owner-local state directory and retention (OD-016, ADR-013) are not approved
- * and a durable writer would be a second write-capable module. The `ManifestStore` interface lets tests simulate a
- * restart (interrupted operations, corrupt records) with the exact production codec.
+ * used outside the path guard. Durable storage is NOT enabled in production: the running server keeps serialized
+ * manifests in memory (lost on restart). PHASE 10 adds the owner-local state-directory foundation (`state-dir.ts`,
+ * OD-016 accepted for synthetic testing only) with the same codec; no production module imports it until the owner
+ * authorizes persistence of company operation metadata (BLK-009). The `ManifestStore` interface lets tests exercise
+ * restarts (interrupted operations, corrupt records) with the exact production codec.
  */
 
 export const MANIFEST_MAX_BYTES = 64 * 1024;
@@ -67,7 +68,7 @@ export function parseManifest(text: string): ManifestParse {
 }
 
 export interface ManifestStore {
-  readonly durability: "MEMORY_ONLY" | "SIMULATED_DURABLE_TEST";
+  readonly durability: "MEMORY_ONLY" | "SIMULATED_DURABLE_TEST" | "DURABLE_STATE_DIRECTORY_TEST";
   save(m: OperationManifest): void;
   /** Every stored record, parsed with the strict codec (corrupt records are reported, never trusted). */
   loadAll(): Array<{ key: string; result: ManifestParse }>;

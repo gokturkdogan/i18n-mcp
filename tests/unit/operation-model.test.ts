@@ -6,6 +6,8 @@ import { reconcileRecords, type ExpectedRecord, type RemoteReadback } from "../.
 import { createOperationStore, type OperationIdentity } from "../../src/operation/store.js";
 
 const H = "a".repeat(64);
+/** PHASE 10: creation is attributed to an operation by body hash AND the receipt of its own submission. */
+const A = { payloadSha256: H, receipt: "rcpt-1" };
 const expected: ExpectedRecord[] = ["k.a.one", "k.a.two", "k.a.three"].flatMap((key) =>
   [
     [1, 1],
@@ -16,7 +18,7 @@ const rb = (over: (r: RemoteReadback["rows"][number]) => RemoteReadback["rows"][
   provenance,
   createOnly,
   rows: expected.flatMap((e) => {
-    const r = over({ key: e.key, tenantId: e.tenantId, storeId: e.storeId, state: "PRESENT", tr: e.tr, en: e.en, createdByRequestSha256: H, preExisting: false });
+    const r = over({ key: e.key, tenantId: e.tenantId, storeId: e.storeId, state: "PRESENT", tr: e.tr, en: e.en, createdByRequestSha256: H, createdByReceipt: "rcpt-1", preExisting: false });
     return r ? [r] : [];
   }),
 });
@@ -89,38 +91,46 @@ describe("REQ-REC-007 operation state machine (explicit transitions, evidence, t
 
 describe("REQ-REC-008 per-record reconciliation against the exact payload inventory", () => {
   it("all six records verified only when every record was created by THIS body with exact values; synthetic or non-create-only evidence is never production-eligible", () => {
-    const r = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb());
+    const r = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb());
     expect(r).toMatchObject({ outcome: "VERIFIED", counts: { expected: 6, verified: 6 }, productionEligible: false });
-    expect(reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", true)).productionEligible).toBe(true);
-    expect(reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", false)).productionEligible).toBe(false);
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", true)).productionEligible).toBe(true);
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", false)).productionEligible).toBe(false);
   });
 
   it("missing, wrong tenant/store, Turkish or English mismatch, conflicts, partial brands, unattributed or foreign creation, absent read-back", () => {
-    const missing = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.two" ? { ...x, state: "ABSENT" } : x)));
+    const missing = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.two" ? { ...x, state: "ABSENT" } : x)));
     expect(missing).toMatchObject({ outcome: "PARTIAL", counts: { verified: 4, failed: 2 } });
-    const wrongStore = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => (x.tenantId === 2 ? { ...x, storeId: 99 } : x)));
+    const wrongStore = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.tenantId === 2 ? { ...x, storeId: 99 } : x)));
     expect(wrongStore).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 3, unknown: 3 } });
     expect(wrongStore.unexpectedRows).toHaveLength(3);
-    const tr = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 1 ? { ...x, tr: "Başka" } : x)));
+    const tr = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 1 ? { ...x, tr: "Başka" } : x)));
     expect(tr.records.find((x) => x.state === "VALUE_MISMATCH")?.detail).toMatch(/Turkish/);
-    const en = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 2 ? { ...x, en: "Other" } : x)));
+    const en = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 2 ? { ...x, en: "Other" } : x)));
     expect(en).toMatchObject({ outcome: "PARTIAL" });
     expect(en.records.find((x) => x.state === "VALUE_MISMATCH")?.detail).toMatch(/English/);
-    expect(reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.three" ? { ...x, preExisting: true } : x)))).toMatchObject({ outcome: "CONFLICT", counts: { conflicts: 2 } });
-    const unattributed = reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: null })));
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.three" ? { ...x, preExisting: true } : x)))).toMatchObject({ outcome: "CONFLICT", counts: { conflicts: 2 } });
+    const unattributed = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: null })));
     expect(unattributed).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
     expect(unattributed.records[0]?.detail).toMatch(/matching values are not creation proof/);
-    expect(reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: "b".repeat(64) }))).outcome).toBe("UNKNOWN");
-    expect(reconcileRecords(expected, H, "AFTER_SUBMISSION", rb((x) => ({ ...x, tr: null, en: null }))).records[0]?.state).toBe("CREATION_CONFIRMED");
-    const none = reconcileRecords(expected, H, "AFTER_SUBMISSION", null);
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: "b".repeat(64) }))).outcome).toBe("UNKNOWN");
+    // PHASE 10: identical body bytes are reusable evidence — a different or missing receipt is never this operation's creation.
+    const replayed = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByReceipt: "rcpt-OTHER" })));
+    expect(replayed).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
+    expect(replayed.records[0]?.detail).toMatch(/DIFFERENT submission/);
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByReceipt: null }))).counts.verified).toBe(0);
+    const noReceipt = reconcileRecords(expected, { payloadSha256: H, receipt: null }, "AFTER_SUBMISSION", rb());
+    expect(noReceipt).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
+    expect(noReceipt.records[0]?.detail).toMatch(/no submission receipt/);
+    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, tr: null, en: null }))).records[0]?.state).toBe("CREATION_CONFIRMED");
+    const none = reconcileRecords(expected, A, "AFTER_SUBMISSION", null);
     expect(none).toMatchObject({ outcome: "UNSUPPORTED", provenance: "NONE", counts: { unsupported: 6 } });
     expect(none.notes.join(" ")).toMatch(/BLK-002/);
   });
 
   it("before submission: absent everywhere is CLEAR (not a create-only guarantee), any existing record is a CONFLICT, unknown is UNKNOWN", () => {
-    expect(reconcileRecords(expected, H, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "ABSENT" }))).outcome).toBe("CLEAR");
-    expect(reconcileRecords(expected, H, "BEFORE_SUBMISSION", rb((x) => (x.key === "k.a.one" ? x : { ...x, state: "ABSENT" }))).outcome).toBe("CONFLICT");
-    expect(reconcileRecords(expected, H, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "UNKNOWN" }))).outcome).toBe("UNKNOWN");
+    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "ABSENT" }))).outcome).toBe("CLEAR");
+    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => (x.key === "k.a.one" ? x : { ...x, state: "ABSENT" }))).outcome).toBe("CONFLICT");
+    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "UNKNOWN" }))).outcome).toBe("UNKNOWN");
   });
 });
 

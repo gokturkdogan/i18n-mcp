@@ -338,6 +338,8 @@ States: `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION`, `SUBMISSION_IN_P
 
 `SUBMISSION_IN_PROGRESS` and `REPLACEMENT_IN_PROGRESS` are each entered at most once per operation (no retry, no residual request). Only server code calls `transition()`; no tool accepts a state, success flag, remote result or authorization. Operations reachable through production tools can only become `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION` or `STALE`: every other transition needs evidence that no production path can produce while BLK-001…007 and BLK-009 are open. Synthetic evidence marks an operation `SYNTHETIC_TEST` permanently (`productionEligible` false). A completed or historical operation never becomes an authorization.
 
+**PHASE 10 additions (ADR-079…083).** Entering `SUBMISSION_IN_PROGRESS` additionally requires that no operation exported or submitted the same payload bytes (bounded payload ledger, fail closed when full). Reconciliation attributes creation only through this operation's submission receipt. The executor saves the in-progress record before any mutation (failure → `BLOCKED`, nothing sent/written) and records, never throws, a failed save after a transition. The owner-local state-directory foundation (durable manifests, cross-process hard-link locks) exists but is not used by the running server (BLK-009).
+
 ## 8. Concurrency
 
 - **Implemented (PHASE 09):** in-process `RepositoryCoordinator` keyed by the canonical Git common directory: explicit acquisition with a random owner token, release only with that token, no expiry, no stealing, no files. Cross-process coordination is NOT implemented (BLK-009; it needs the OD-016 state directory). The target design below remains the plan.
