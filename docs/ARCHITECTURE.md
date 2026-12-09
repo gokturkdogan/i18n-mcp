@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — all design elements here are **[PROVISIONAL]** unless labeled otherwise |
-| Last updated | 2026-12-09 (PHASE 08 replacement planning and synthetic writer) |
+| Last updated | 2026-12-09 (PHASE 09 operation lifecycle, reconciliation, coordination, recovery inspection) |
 | Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs referenced below) |
 | Decisions | `DECISION_LOG.md` (ADR IDs) · Open items: `OPEN_DECISIONS.md` (OD/BLK IDs) |
 
@@ -153,6 +153,9 @@ A frozen, typed constant in source (see `BRAND_REGISTRY.md`). Not user-configura
 The approved post-image for every file is computed **before** approval and shown as the code diff, so the human approves the exact bytes that will be written.
 
 ### 4.10 Execution Recorder and Recovery Store (REQ-REC-*)
+
+**Implemented in PHASE 09 (records, no production mutation):** `src/operation/` — `model.ts` (states and the transition table, §7a), `store.ts` (bounded in-memory operations with frozen identity and the exact retained payload), `reconcile.ts` (per-record verification), `coordinator.ts` (in-process repository coordination), `manifest.ts` (strict checksummed recovery manifests behind a `ManifestStore` interface — memory-only in production), `recovery.ts` (read-only recovery inspection), `lifecycle.ts`; `synthetic-executor.ts` is a TEST-ONLY harness (no production importer) that drives the PHASE 06 client and the PHASE 08 writer through the lifecycle. Tools: `src/tools/operations.ts`. Differences from the target below: no durable journal or manifest (OD-016/OD-042 pending), no `localization_recover` mutation (recovery is inspection only), no cross-process lock (BLK-009).
+
 
 - Every state transition, request, response summary and per-record verification result is appended to a session journal in the local state dir **before** the next side effect (write-ahead), so a crash leaves a reconstructible state.
 - Recovery manifest = plan hash + verified records + pending patches + file pre-image hashes. No credentials, no headers.
@@ -317,8 +320,27 @@ Refinement of the owner's suggested states (owner-approval needed for the refine
 
 Transitions are implemented in one module with an explicit table; any undefined transition throws and is journaled.
 
+## 7a. Implemented operation lifecycle (PHASE 09) — supersedes §7 for the current build
+
+States: `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION`, `SUBMISSION_IN_PROGRESS`, `REMOTE_OUTCOME_UNKNOWN`, `REMOTE_PARTIAL`, `REMOTE_CONFLICT`, `REMOTE_VERIFIED`, `AWAITING_REPLACEMENT_APPROVAL`, `REPLACEMENT_IN_PROGRESS`, `COMPLETED`, `RECOVERY_REQUIRED`, `BLOCKED`, `STALE`, `CANCELLED`. Terminal (inspection only): `COMPLETED`, `REMOTE_CONFLICT`, `RECOVERY_REQUIRED`, `BLOCKED`, `STALE`, `CANCELLED`.
+
+| From | To (required server-produced evidence) |
+|---|---|
+| PREPARED | EXPORTED (export observed: exact JSON returned) · SUBMISSION_IN_PROGRESS (API_SUBMISSION authorization consumed) · REMOTE_CONFLICT (pre-submission check found an existing record) · STALE (full revalidation failed) · BLOCKED · CANCELLED |
+| EXPORTED | AWAITING_REMOTE_VERIFICATION (reconciliation unsupported/clear) · REMOTE_VERIFIED / REMOTE_PARTIAL / REMOTE_CONFLICT / REMOTE_OUTCOME_UNKNOWN (reconciliation outcome) · CANCELLED. **Never** a direct submission (duplicate) and never STALE (a possibly submitted payload keeps its record; only `sourceEvidence` becomes STALE). |
+| AWAITING_REMOTE_VERIFICATION | REMOTE_VERIFIED / REMOTE_PARTIAL / REMOTE_CONFLICT / REMOTE_OUTCOME_UNKNOWN (reconciliation) |
+| SUBMISSION_IN_PROGRESS | AWAITING_REMOTE_VERIFICATION (applied or partially applied per response — never verification) · REMOTE_CONFLICT (contract: existing records, nothing applied) · BLOCKED (not sent / nothing applied) · REMOTE_OUTCOME_UNKNOWN (unknown, timeout, interruption) |
+| REMOTE_OUTCOME_UNKNOWN | REMOTE_VERIFIED / REMOTE_PARTIAL / REMOTE_CONFLICT (reconciliation of the ORIGINAL payload only) |
+| REMOTE_PARTIAL | REMOTE_VERIFIED / REMOTE_CONFLICT (later complete reconciliation) |
+| REMOTE_VERIFIED | AWAITING_REPLACEMENT_APPROVAL (bound replacement plan fully revalidated) · COMPLETED (no replacement requested) · BLOCKED |
+| AWAITING_REPLACEMENT_APPROVAL | REPLACEMENT_IN_PROGRESS (SOURCE_REPLACEMENT authorization consumed) · BLOCKED |
+| REPLACEMENT_IN_PROGRESS | COMPLETED (writer COMPLETE) · RECOVERY_REQUIRED (writer PARTIAL, torn write or interruption) · BLOCKED (failed before any write) |
+
+`SUBMISSION_IN_PROGRESS` and `REPLACEMENT_IN_PROGRESS` are each entered at most once per operation (no retry, no residual request). Only server code calls `transition()`; no tool accepts a state, success flag, remote result or authorization. Operations reachable through production tools can only become `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION` or `STALE`: every other transition needs evidence that no production path can produce while BLK-001…007 and BLK-009 are open. Synthetic evidence marks an operation `SYNTHETIC_TEST` permanently (`productionEligible` false). A completed or historical operation never becomes an authorization.
+
 ## 8. Concurrency
 
+- **Implemented (PHASE 09):** in-process `RepositoryCoordinator` keyed by the canonical Git common directory: explicit acquisition with a random owner token, release only with that token, no expiry, no stealing, no files. Cross-process coordination is NOT implemented (BLK-009; it needs the OD-016 state directory). The target design below remains the plan.
 - One active mutating execution per repository: exclusive lock file `state/<repoId>/execution.lock` created with `O_EXCL`, containing PID and start time; stale-lock detection checks the PID is alive and requires human confirmation to break.
 - Key reservations: `state/<repoId>/reservations.json` updated under the same lock; reservations expire with their session.
 - Within a process, tool calls for one session are serialized (a per-session promise queue).

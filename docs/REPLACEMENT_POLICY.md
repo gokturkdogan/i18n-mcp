@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 08 — authoritative for replacement planning, source diffs and the internal writer. Supported contexts and the binding policy are **[PROVISIONAL]** (verified on synthetic Nuxt fixtures only; actual Atlas verification deferred, BLK-008d) |
-| Last updated | 2026-12-09 |
+| Last updated | 2026-12-09 (PHASE 09: §13 lifecycle integration) |
 | Production source replacement | **DISABLED.** No MCP tool, configuration value or environment variable writes source files |
 | Related | GIT_SCOPE_POLICY §7–§8.4, EXTRACTION_POLICY §6–§11, KEY_TRANSLATION_POLICY, API_CONTRACT §8–§11, ARCHITECTURE §4.9, SECURITY_POLICY §4.4h, ADR-012, ADR-072…075 |
 
@@ -204,14 +204,15 @@ Structural verification (localization calls present at every occurrence, unrelat
 
 After a successful synthetic write, the original scope, extraction, draft, payload plan and replacement plan are **expected** to be stale. They are never revived. A new scan sees the replacement as new working-tree changes, and `expectedChanges` lets PHASE 09 tell the operation's own changes apart from external interference. The target application, its builds and its scripts are never executed.
 
-## 13. PHASE 09 responsibilities
+## 13. PHASE 09 integration (operation lifecycle)
 
-PHASE 09 owns:
+- A source replacement belongs to a localization operation (`ARCHITECTURE.md` §7a) that binds the replacement plan fingerprint and per-file before/after hashes. It can only start from `REMOTE_VERIFIED` (every record `VALUES_VERIFIED`), after full revalidation of the bound plan, under repository coordination and with a single-use `SOURCE_REPLACEMENT` authorization; it is entered at most once. Writer outcomes map to `COMPLETED`, `RECOVERY_REQUIRED` (any file written, torn write or interruption) or `BLOCKED` (nothing written).
+- The writer reports each file's outcome before touching the next (`afterFileOutcome`), so the manifest records planned, attempted and confirmed files; an interruption leaves an `inProgress: REPLACEMENT` manifest that is classified as needing recovery.
+- Recovery is **inspection only** (`localization_inspect_recovery`): each planned file matches the original, matches the expected result, matches neither (manual intervention), is missing/unreadable, or is unsafe. No automatic rollback, retry, restore or Git command; original bytes are not backed up, so content matching neither hash cannot be reconstructed. Safe automatic recovery would need an owner-approved preimage backup policy and writer strategy (OD-052, OD-055).
+- After a replacement the original snapshots are expected to be stale; the operation keeps its historical evidence and exact payload, and `sourceEvidence` is `NOT_REVALIDATED_AFTER_EXECUTION`.
+- Production replacement remains DISABLED: the lifecycle executor is a test-only harness.
 
-- full verification and reconciliation, including manual-submission reconciliation;
-- recovery of partial outcomes and `WRITE_FAILED_CONTENT_UNKNOWN` files;
-- persistent execution records;
-- any production write path after the R3–R7 blockers are resolved and approved.
+Repository-rule-driven binding style (OD-053) was accepted by the owner within the §8.4 exception; the current implementation still derives the binding only from framework evidence (rule documents are untrusted data and are not interpreted) — rule-driven selection is not implemented.
 
 ## 14. Standard HTML
 

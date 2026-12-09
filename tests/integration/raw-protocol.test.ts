@@ -345,6 +345,40 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
+  it("PHASE 09: operation record, exact retained JSON, status and read-only recovery inspection through the compiled server (AC-096, AC-098)", async () => {
+    const repo = nuxtDraftRepo();
+    try {
+      applyDraftChangeSet(repo);
+      const before = ["app/components/product/ProductDetail.vue", "app/components/campaign/CampaignBanner.vue"].map((f) => readFileSync(resolve(repo.root, f), "utf8"));
+      const scopeId = ((await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false })).structuredContent as { scope: { scopeId: string } }).scope.scopeId;
+      const profileId = ((await call("localization_discover_repository", { scopeId })).structuredContent as { profile: { profileId: string } }).profile.profileId;
+      const extractionId = ((await call("localization_extract_static_texts", { scopeId, profileId })).structuredContent as { extraction: { extractionId: string } }).extraction.extractionId;
+      const prepared = (await call("localization_prepare_translation_draft", { extractionId })).structuredContent as { draft: { draftId: string }; candidates: Array<{ candidateId: string; tr: string; context: { component: string } }> };
+      const id = (tr: string, component: string) => prepared.candidates.find((c) => c.tr === tr && c.context.component === component)?.candidateId as string;
+      await call("localization_propose_translations", {
+        draftId: prepared.draft.draftId,
+        expectedRevision: 1,
+        proposals: [
+          { candidateId: id("Keşfet", "CampaignBanner"), key: "campaign.cta.discover", en: "Discover" },
+          { candidateId: id("Keşfet", "ProductDetail"), key: "productDetail.actions.discover", en: "Discover" },
+          { candidateId: id("Ücretsiz Kargo", "ProductDetail"), key: "productDetail.shipping.freeShipping", en: "Free Shipping" },
+        ],
+      });
+      const plan = (await call("localization_prepare_payload_plan", { draftId: prepared.draft.draftId, draftRevision: 2, brandIds: ["beymen", "network"] })).structuredContent as { plan: { planId: string; fingerprint: string }; json: string };
+      const diff = (await call("localization_prepare_source_diff", { planId: plan.plan.planId, expectedFingerprint: plan.plan.fingerprint })).structuredContent as { replacementPlan: { replacementPlanId: string; fingerprint: string } };
+      const op = (await call("localization_prepare_operation", { planId: plan.plan.planId, expectedFingerprint: plan.plan.fingerprint, replacementPlanId: diff.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.replacementPlan.fingerprint })).structuredContent as { operation: { operationId: string; state: string } };
+      expect(op.operation.state).toBe("PREPARED");
+      const payload = await call("localization_get_operation_payload", { operationId: op.operation.operationId });
+      expect(payload.content[0]?.text).toBe(plan.json);
+      expect(payload.structuredContent).toMatchObject({ authorization: "none", operation: { state: "EXPORTED" } });
+      expect((await call("localization_get_operation_status", { operationId: op.operation.operationId, refresh: true })).structuredContent).toMatchObject({ operation: { state: "AWAITING_REMOTE_VERIFICATION", remote: { expected: 6, verified: 0, productionEligible: false } }, executionGate: { status: "BLOCKED" } });
+      expect((await call("localization_inspect_recovery", { operationId: op.operation.operationId })).structuredContent).toMatchObject({ manualInterventionRequired: false, automaticRecovery: "NOT_AVAILABLE", summary: { MATCHES_ORIGINAL: 2 } });
+      expect(["app/components/product/ProductDetail.vue", "app/components/campaign/CampaignBanner.vue"].map((f) => readFileSync(resolve(repo.root, f), "utf8"))).toEqual(before);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   it("errors are structured too", async () => {
     const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
     expect(r.isError).toBe(true);

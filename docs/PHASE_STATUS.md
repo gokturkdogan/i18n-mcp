@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-09 |
-| Current phase | **PHASE 08 — Scoped Code Replacement Engine: implementation checkpoint reached (automated gates, compiled-server verification of source diff previews with the official SDK client; internal writer verified only on synthetic fixtures); production source replacement DISABLED; owner review and Cursor smoke test pending; actual Atlas verification deferred by the owner** |
-| Next phase | PHASE 09 — blocked until explicit owner approval (not started) |
+| Last updated | 2026-12-09 (PHASE 09) |
+| Current phase | **PHASE 09 — Verification, Reconciliation & Recovery: implementation checkpoint reached (automated gates, compiled-server verification of the operation tools with the official SDK client; complete and failed execution scenarios verified only through the synthetic test harness); production API execution and source replacement DISABLED; owner review and Cursor smoke test pending; actual Atlas verification deferred** |
+| Next phase | PHASE 10 — blocked until explicit owner approval (not started) |
 
 ## 1. Phase table
 
@@ -21,8 +21,8 @@
 | 05 Translation & Unique Key Generation | **Technically approved**; ADR-061…065 accepted within reported limitations | Owner, PHASE 06 brief, 2026-12-08 |
 | 06 Brand Registry & Localization API Integration | **Technically approved**; ADR-066/067 accepted (live transport disabled), ADR-068 accepted within its limitations, OD-041 foundation accepted | Owner, PHASE 07 brief, 2026-12-08 |
 | 07 Interactive Review & Human Approval | **Technically approved** within documented limitations; ADR-069…071 accepted within their reported limitations | Owner, PHASE 08 brief, 2026-12-09 |
-| 08 Scoped Code Replacement | Implementation checkpoint (exact source diffs, review section H, synthetic writer; production replacement disabled); owner review pending | — |
-| 09 Verification, Recovery & Execution Integrity | Not started | — |
+| 08 Scoped Code Replacement | **Technically approved** within documented limitations; ADR-072…075 accepted; OD-052 (in-place for synthetic development), OD-053, OD-054 decided | Owner, PHASE 09 brief, 2026-12-09 |
+| 09 Verification, Recovery & Execution Integrity | Implementation checkpoint (operation lifecycle, reconciliation, coordination, read-only recovery, retained JSON; synthetic harness only); owner review pending | — |
 | 10 Security & End-to-End Testing | Not started | — |
 | 11 Local Installation, Cursor Integration & Internal Distribution | Not started | — |
 
@@ -419,3 +419,29 @@ Compiled server (official MCP SDK client over stdio, test elicitation handler) o
 
 ### 13.4 Pending (owner)
 Owner review of PHASE 08, ADR-072…075 and OD-052…054; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 08); BLK-001…007, OD-040, OD-051 unchanged; actual Atlas verification (deferred, BLK-008d). PHASE 09 is not started and requires explicit approval.
+
+## 14. PHASE 09 record (Verification, Reconciliation & Recovery)
+
+### 14.1 Baseline and owner decisions
+Approved baseline (PHASE 09 brief §2): 0.8.0 / PHASE 08, build `00d94946265f` (re-computed before changes; owner commit `phase 08`), 34 tools, 586/586 tests in 46 files. Recorded: ADR-072…075 accepted within reported limitations; OD-052 in-place writer retained for synthetic development (production strategy and crash safety unresolved); OD-053 and OD-054 accepted; BLK-001…007 open; BLK-008d deferred; OD-040 provisional; OD-051 open.
+
+### 14.2 Implemented
+- `src/operation/` — lifecycle model and transition table (ADR-076), bounded operation store with frozen identity and exact retained JSON, per-record reconciliation, in-process repository coordinator, strict checksummed memory-only manifests and restart classification (ADR-077), read-only recovery inspection, lifecycle helpers; `synthetic-executor.ts` test-only harness (ADR-078). Writer: per-file outcome hook (`afterFileOutcome`). Tools (`src/tools/operations.ts`): `localization_prepare_operation`, `localization_get_operation_status`, `localization_get_operation_payload`, `localization_inspect_recovery` (38 tools). Review section I. Config `operations.*`; error codes `OPERATION_NOT_FOUND`, `OPERATION_EXISTS`, `OPERATION_LIMIT`. Version 0.9.0 / PHASE 09. No dependency added.
+- Policy decision taken during implementation (owner confirmation requested): durable manifests, cross-process locks and on-disk payload retention were NOT enabled because OD-016/ADR-013 (state directory, retention) and OD-042 (payload privacy) are unresolved; this is recorded as the new production blocker BLK-009 and OD-055 (preimage backup).
+- Defect found and fixed during testing: the synthetic executor refused a valid second replacement attempt after an authorization refusal left the operation in AWAITING_REPLACEMENT_APPROVAL.
+- Documentation: ARCHITECTURE §4.10/§7a/§8, API_CONTRACT §12, REPLACEMENT_POLICY §13, SECURITY_POLICY §4.4i, MCP_TOOL_CONTRACTS §0i, UI_SPECIFICATION §2a (I), PROJECT_REQUIREMENTS (REQ-UI-014, REQ-REC-007…012, AC-088…101), DECISION_LOG (ADR-072…075 accepted; ADR-076…078 proposed), OPEN_DECISIONS (OD-016, OD-042, OD-052…055, BLK-009), TEST_STRATEGY, MANUAL_SMOKE_TEST PHASE 09, CURSOR_COMPATIBILITY, roadmap, README, CLAUDE.md.
+
+### 14.3 Quality gates (actual runs, 2026-12-09, final build)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors or warnings |
+| `pnpm build` | 0 | ok |
+| `pnpm check` (typecheck → lint → build → test) | 0 | **612 passed** in 49 files (586 previous + 26 new), 0 failed, 0 skipped (the `test` step is the `pnpm test` run) |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server (official MCP SDK client over stdio) on the synthetic drafting fixture: `Localization MCP 0.9.0 (PHASE 09)`, build **`37a45b888a68`**, **38 tools**. Operation PREPARED (6 records, 2 affected files); duplicate → `OPERATION_EXISTS`; payload content[0] identical to the plan JSON, state EXPORTED, `authorization: none`; refreshed status AWAITING_REMOTE_VERIFICATION with all 6 records `UNSUPPORTED_VERIFICATION`; recovery inspection both files `MATCHES_ORIGINAL`; after a superseding plan the retained JSON is identical and labelled historical; a `state` input is rejected; fixture working files and `.git` unchanged. Synthetic complete and failed execution scenarios (full success, partial remote, unknown outcome, conflict, manual export, partial/torn writes, interruption, coordination) were verified only through the isolated test harness. **Not Cursor GUI evidence; not Atlas or real API evidence.**
+
+### 14.4 Pending (owner)
+Owner review of PHASE 09, ADR-076…078; decisions OD-016 (state directory and retention), OD-042 (durable payload retention), OD-052 (production write strategy), OD-055 (preimage backup), BLK-009; Cursor smoke test (`MANUAL_SMOKE_TEST.md` PHASE 09); BLK-001…007, OD-040, OD-051 unchanged; actual Atlas verification deferred (BLK-008d). PHASE 10 is not started and requires explicit approval.

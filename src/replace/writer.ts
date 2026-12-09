@@ -34,7 +34,7 @@ export interface WriterDeps {
   /** Atomically consumes a single-use SOURCE_REPLACEMENT authorization bound to this plan. */
   authorize(): { ok: true } | { ok: false; reason: string };
   /** Test-only fault/race injection points. */
-  hooks?: { beforeFileWrite?: (path: string) => Promise<void> | void; beforeOpen?: (path: string) => Promise<void> | void };
+  hooks?: { beforeFileWrite?: (path: string) => Promise<void> | void; beforeOpen?: (path: string) => Promise<void> | void; afterFileOutcome?: (outcome: FileOutcome) => Promise<void> | void };
   /** Test-only fault injection: replaces the in-place byte write. */
   fsOverrides?: { write?: (handle: FileHandle, bytes: Buffer) => Promise<void> };
 }
@@ -130,7 +130,11 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
   for (const d of dirs) entriesBefore.set(d, await dirEntries(d));
 
   let failure: string | null = null;
+  // Each file's final outcome is reported (e.g. to a recovery manifest) before the next file is touched.
+  let processed = -1;
   for (let i = 0; i < prepared.length; i += 1) {
+    if (processed >= 0) await deps.hooks?.afterFileOutcome?.({ ...(files[processed] as FileOutcome) });
+    processed = i;
     const p = prepared[i] as (typeof prepared)[number];
     const out = files[i] as FileOutcome;
     await deps.hooks?.beforeFileWrite?.(p.path);
@@ -203,6 +207,7 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
       break;
     }
   }
+  if (processed >= 0) await deps.hooks?.afterFileOutcome?.({ ...(files[processed] as FileOutcome) });
   const gitAfter = await gitMetadataDigest(deps.commonDir);
   const changed = [...new Set([...gitBefore.keys(), ...gitAfter.keys()])].filter((k) => gitBefore.get(k) !== gitAfter.get(k)).sort();
   const leftovers: string[] = [];

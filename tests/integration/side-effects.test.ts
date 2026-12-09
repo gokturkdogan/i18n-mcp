@@ -50,11 +50,19 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     for (const { file, text } of SOURCES) if (file !== WRITER) expect(text, file).not.toMatch(writeApis);
   });
 
-  it("PHASE 08: no production module imports the internal replacement writer (production source replacement is unreachable)", () => {
+  it("PHASE 08/09: no production module reaches the internal writer or a request path (only the test-only synthetic harness does, and nothing imports it)", () => {
+    const WRITER = join("src", "replace", "writer.ts");
+    const HARNESS = join("src", "operation", "synthetic-executor.ts");
+    expect(SOURCES.some((s) => s.file === HARNESS)).toBe(true);
     for (const { file, text } of SOURCES) {
-      if (file === join("src", "replace", "writer.ts")) continue;
-      expect(text, file).not.toMatch(/replace\/writer(\.js)?["']/);
-      expect(text, file).not.toMatch(/executeReplacementPlan/);
+      if (file === WRITER) continue;
+      // PHASE 09: the synthetic execution harness is the only importer of the writer and the only caller of the client's send function.
+      if (file !== HARNESS) {
+        expect(text, file).not.toMatch(/replace\/writer(\.js)?["']/);
+        expect(text, file).not.toMatch(/executeReplacementPlan/);
+        if (file !== join("src", "api", "client.ts")) expect(text, file).not.toMatch(/sendBulkUpsert/);
+      }
+      expect(text, file).not.toMatch(/synthetic-executor(\.js)?["']/);
     }
     // No configuration or environment switch can enable writes (no bypass flags anywhere in the source).
     for (const { file, text } of SOURCES) expect(text, file).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE/);

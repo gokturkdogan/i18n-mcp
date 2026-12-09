@@ -1,3 +1,28 @@
+# Manual Cursor Smoke Test — PHASE 09 (Operation record, retained JSON, recovery inspection)
+
+Purpose: verify in Cursor that a localization operation can be prepared from current plans, that its exact JSON stays available (also after changes), that its status is honest (verification UNSUPPORTED, nothing complete) and that recovery inspection is read-only. Synthetic project only; nothing is sent or written. Duration ≈ 10 minutes. Expected results come from the compiled server (build `37a45b888a68`) with the official MCP SDK client (Claude Code, 2026-12-09); **the Cursor GUI is not yet verified.** The full submission → verification → replacement path exists only as a synthetic test harness and cannot be exercised from Cursor.
+
+1. **Runtime** — PHASE 05 §0 (expect `pnpm check` exit 0 with **612 tests**), fully restart Cursor; `localization_health`: `Localization MCP 0.9.0 (PHASE 09)`, build `37a45b888a68`, `38 tools registered`.
+2. **Plans** — PHASE 05 §1 fixture and prompts until LOCALLY_VALIDATED; then payload plan (Beymen + Network, tag `atlas`) and `localization_prepare_source_diff` as in PHASE 08 steps 2–3.
+3. **Operation**
+   > Call `localization_prepare_operation` with the planId and fingerprint and the replacementPlanId and its fingerprint. Then call it again with the same plan.
+
+   Expected: `Operation PREPARED (record only; nothing sent or written)`, `0 of 6 record(s) verified`, `2 affected file(s)`; the second call fails with `OPERATION_EXISTS`.
+4. **Retained JSON**
+   > Call `localization_get_operation_payload` with the operationId. Show the first text content exactly.
+
+   Expected: exactly the payload plan's JSON (6 records); state now `EXPORTED`; "copying authorizes nothing".
+5. **Status**
+   > Call `localization_get_operation_status` with the operationId and refresh true.
+
+   Expected: `AWAITING_REMOTE_VERIFICATION`, `Remote: UNSUPPORTED`, all six records `UNSUPPORTED_VERIFICATION`, execution gate BLOCKED. Nothing is ever marked verified.
+6. **Recovery inspection + history** — `localization_inspect_recovery` → both files `MATCHES_ORIGINAL`, "No file requires manual intervention". Prepare another payload plan for the same draft (e.g. add tag `cop_locales`), then request the operation payload again → identical JSON, `HISTORICAL payload`.
+7. **Review section I** — open the review for the draft, tick Beymen, prepare an operation for the review's current plan (ask the agent with the planId/fingerprint shown in the review), change a tag: section I shows the operation (`PREPARED`/`EXPORTED`, "for an earlier payload (historical)" after the change). Click **Copy retained JSON**, **Inspect status**, **Inspect recovery**; record whether these app-originated calls work in Cursor. `git status --short` in the fixture still shows only your own changes.
+
+Evidence to record: Cursor version, build line, texts of steps 3–6, and whether the section I buttons worked. Delete the fixture afterwards.
+
+---
+
 # Manual Cursor Smoke Test — PHASE 08 (Source diff preview; replacement disabled)
 
 Purpose: verify in Cursor that a current payload plan yields the exact localization-only source diff, that the review shows it (section H), that stale evidence is detected, and that nothing is written. Synthetic project only; no request is sent anywhere; the MCP writes no file (the internal writer is not reachable from Cursor). Duration ≈ 10 minutes. Expected results come from the compiled server (build `00d94946265f`) with the official MCP SDK client (Claude Code, 2026-12-09); **the Cursor GUI is not yet verified.**

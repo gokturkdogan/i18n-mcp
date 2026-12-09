@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-09 (PHASE 08: REQ-UI-013, REQ-REP-009…012, AC-072…087; REQ-REP-001…008 implemented as preview + synthetic writer) |
+| Last updated | 2026-12-09 (PHASE 09: REQ-UI-014, REQ-REC-007…012, AC-088…101) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -223,6 +223,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-UI-011 | The review page embeds no repository data, loads no external resources, uses no network API or navigation and renders every repository-derived value as text. | [OWNER] (PHASE 07 brief §15) | UI_SPECIFICATION §2a, SECURITY_POLICY §4.4g |
 | REQ-UI-012 | The real review (PHASE 07) shows sections A–G of UI_SPECIFICATION §2a from the CURRENT revision of a fully revalidated translation draft: read-only Turkish values, explicit Apply for key/English edits (PHASE 05 validation), narrowing only inside the original eligibility boundary, five brands with Select All and no default, dynamic tags, the exact server JSON with honest copy status, the endpoint with reset and destination levels, Manual Export as the primary workflow and Direct API Submission visibly blocked. | [OWNER] (PHASE 07 brief §5–§10) | UI_SPECIFICATION §2a |
 | REQ-UI-013 | The review shows the server-built source replacement preview (affected files, counts, exact localization-only diff as inert text, binding additions, blocked contexts, plan identity, eligibility and execution blockers), withdraws it while changes are pending, never lets a stale or foreign result restore it, keeps the replacement action disabled and keeps JSON export independent of replacement support. | [OWNER] (PHASE 08 brief §17) | UI_SPECIFICATION §2a |
+| REQ-UI-014 | The review shows a compact operation status and recovery section with explicit non-success wording for unknown, partial, in-progress and recovery states, separate actions to copy the retained historical JSON and to inspect status and recovery, stale-response protection and disabled production controls. | [OWNER] (PHASE 09 brief §16) | UI_SPECIFICATION §2a |
 
 ### 5.10 Approval and execution integrity (REQ-APR)
 
@@ -268,6 +269,12 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REC-004 | Recovery may complete the original plan only for its own verified created keys; this is not general key reuse. | [OWNER] | ARCHITECTURE §4.10 |
 | REQ-REC-005 | Never create new arbitrary keys to hide an incomplete operation. | [OWNER] | ARCHITECTURE §4.10 |
 | REQ-REC-006 | Recovery data is stored locally with restrictive permissions and without credentials. | [OWNER] | SECURITY_POLICY §4.7 |
+| REQ-REC-007 | A server-owned operation lifecycle with an explicit transition table and typed evidence binds the existing plans; impossible transitions are rejected; mutation transitions happen at most once; no caller can assign states or supply success, results or authorization. | [OWNER] (PHASE 09 brief §5–§6) | ARCHITECTURE §7a |
+| REQ-REC-008 | Remote verification covers every key × selected tenant/store of the exact retained payload; only attributable creation with exact values verifies a record; partial, conflicting and unknown outcomes are never complete and never retried; synthetic evidence is never production-eligible; manual exports are reconciled only through a future read-back contract. | [OWNER] (PHASE 09 brief §7–§10) | API_CONTRACT §12 |
+| REQ-REC-009 | Mutating operations on one repository are coordinated (explicit acquisition, owner-only release, no stealing, no files in the target repository); write-boundary checks stay mandatory. Cross-process coordination requires an approved state directory. | [OWNER] (PHASE 09 brief §12) | ARCHITECTURE §8 |
+| REQ-REC-010 | Operations keep minimal, strict, checksummed recovery records (no values, bodies, sources or secrets) that never authorize anything; corrupt records are reported; durable storage only after an owner decision on location and retention. | [OWNER] (PHASE 09 brief §13) | SECURITY_POLICY §4.4i |
+| REQ-REC-011 | Source write failures yield exact per-file outcomes and RECOVERY_REQUIRED; recovery is read-only inspection classifying each file; no automatic rollback, retry, restore or Git recovery command. | [OWNER] (PHASE 09 brief §14) | REPLACEMENT_POLICY §11, §13 |
+| REQ-REC-012 | The exact generated JSON stays available for the lifetime of its operation record after export, submission, replacement and partial failures — never regenerated, never replaced, labelled historical, never an authorization; bounded in memory unless the owner approves durable retention (OD-042). | [OWNER] (PHASE 09 brief §15; resolves REQ-PAY-009 in memory) | MCP_TOOL_CONTRACTS §0i |
 
 ### 5.12a Payload export, tags and endpoint (REQ-PAY) — owner requirements, PHASE 03.1 brief
 
@@ -394,5 +401,19 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-085 | Partial multi-file and torn single-file failures are reported exactly, never as success, without rollback. | REQ-REP-012 |
 | AC-086 | External edits and file replacements during the operation are never overwritten. | REQ-REP-003, REQ-REP-012 |
 | AC-087 | Symlink escapes, wrong repositories, unauthorized paths, tampered edits and slice mismatches fail before any write. | REQ-REP-003, REQ-REP-012 |
+| AC-088 | A fully successful synthetic operation: one exact submission, all records verified, source replaced exactly, Git untouched, exact JSON retained, never production-eligible, never re-executable. | REQ-REC-007, REQ-REC-008, REQ-REC-012 |
+| AC-089 | Partial remote success (4 of 6) records all six outcomes, is never complete, blocks replacement and sends nothing else. | REQ-REC-008 |
+| AC-090 | A timeout yields REMOTE_OUTCOME_UNKNOWN without retry; only complete attributable reconciliation of the original payload resolves it. | REQ-REC-008 |
+| AC-091 | Pre-submission conflicts block without a request; success without attributable creation is never complete; caller-provided states and results are rejected. | REQ-REC-007, REQ-REC-008 |
+| AC-092 | Manual export: exact JSON, no duplicate submission, UNSUPPORTED verification in production, reconciliation only by read-back. | REQ-REC-008 |
+| AC-093 | Partial and torn writes → RECOVERY_REQUIRED with exact outcomes; read-only inspection; no rollback or retry; JSON retained. | REQ-REC-011, REQ-REC-012 |
+| AC-094 | Interrupted operations are recognized from manifests; corrupt or tampered manifests are reported, never trusted; manifests hold no values. | REQ-REC-010 |
+| AC-095 | Busy repositories are refused, other repositories are independent, locks are never stolen and always released; external edits are still detected; authorization purposes are never interchangeable. | REQ-REC-009, REQ-REP-011 |
+| AC-096 | Operations are prepared only from current plans (and their own source diff), once per payload plan, with server-owned identity. | REQ-REC-007 |
+| AC-097 | Before export stale evidence makes an operation STALE; after export the record survives with stale source evidence. | REQ-REC-007 |
+| AC-098 | The exact JSON stays available as a labelled historical payload after supersession with original brands and tags; nothing is persisted. | REQ-REC-012 |
+| AC-099 | Recovery inspection uses only the operation's own paths and hashes and is read-only. | REQ-REC-011 |
+| AC-100 | Operations of different repositories are independent. | REQ-REC-007, REQ-REC-009 |
+| AC-101 | The review shows the newest operation of its own plans; JSON export stays independent; production controls stay disabled. | REQ-UI-014 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft — **[PROVISIONAL]** tool surface, pending owner approval and PHASE 01 host verification |
-| Last updated | 2026-12-09 (PHASE 08 source diff tools) |
+| Last updated | 2026-12-09 (PHASE 09 operation tools) |
 
 ## 0. Implemented diagnostic tools (PHASE 01, corrected in PHASE 01.1) — all read-only
 
@@ -129,6 +129,19 @@ Model-visible, strict inputs (identifiers only), validated `structuredContent`, 
 | `localization_validate_source_diff` | `{ replacementPlanId, expectedFingerprint? }` | `{ status VALID / STALE / SUPERSEDED / EXPIRED / UNKNOWN_PLAN / FINGERPRINT_MISMATCH, fingerprint, reasons, execution, checkedAt }` — recomputes the plan from fully revalidated evidence; stale is permanent | `SCOPE_BUSY` |
 
 PHASE 08 review additions (§0g): the review state gains `replacement` (section H data, bounded by `replacement.maxDiffChars`), `replacementIssues` and `stale {reasons}`; confirmations gain `replacementFingerprint`. New error code: `REPLACEMENT_PLAN_NOT_FOUND`. Config `replacement.*` (`maxPlans` 8, `ttlMs` 30 min, `maxDiffChars` 200 000). Tool count: **34**.
+
+## 0i. Localization operation tools (PHASE 09) — records only; nothing sent, written or authorized
+
+Model-visible plain tools (the review page calls the read-only ones through the host; Cursor behavior unverified), strict identifier-only inputs, validated `structuredContent`. Semantics: `ARCHITECTURE.md` §7a, `API_CONTRACT.md` §12, `REPLACEMENT_POLICY.md` §13.
+
+| Tool | Input | Output | Failures |
+|---|---|---|---|
+| `localization_prepare_operation` | `{ planId, expectedFingerprint, replacementPlanId?, expectedReplacementFingerprint? }` (current plans, fully revalidated; the replacement plan must belong to the payload plan) | `operation` (summary: state PREPARED, evidence class, mode, payload/replacement identities, brands, tags, remote counts, replacement status, blockers, times), note | `PLAN_NOT_FOUND`, `PLAN_NOT_READY`, `REPLACEMENT_PLAN_NOT_FOUND`, `OPERATION_EXISTS` (one active operation per payload plan), `OPERATION_LIMIT`, `INVALID_INPUT`, `SCOPE_BUSY` |
+| `localization_get_operation_status` | `{ operationId, refresh = false }` | summary, per-record verification (≤ 500), history, per-file replacement outcomes, execution gate (BLOCKED), remote notes. `refresh` revalidates operations that started no mutation: PREPARED → STALE on failure; after export only `sourceEvidence: STALE`; remote verification UNSUPPORTED (BLK-002) | `OPERATION_NOT_FOUND` |
+| `localization_get_operation_payload` | `{ operationId }` | first text content = the exact retained JSON; `json`, `payloadSha256`, `historical` + reason, `authorization: "none"`. PREPARED → EXPORTED | `OPERATION_NOT_FOUND` |
+| `localization_inspect_recovery` | `{ operationId }` | per planned file: `MATCHES_ORIGINAL` / `MATCHES_EXPECTED_RESULT` / `MATCHES_NEITHER` / `MISSING_OR_UNREADABLE` / `UNSAFE_OR_AMBIGUOUS`, observed hash, execution outcome, manual action; `automaticRecovery: "NOT_AVAILABLE"` | `OPERATION_NOT_FOUND` |
+
+Review additions: `operation` (newest operation prepared from one of the review's own payload plans) and `operationCount`. New error codes: `OPERATION_NOT_FOUND`, `OPERATION_EXISTS`, `OPERATION_LIMIT`. Config `operations.*` (`maxOperations` 16, `ttlMs` 24 h; never evicts non-terminal operations). Tool count: **38**.
 
 The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 

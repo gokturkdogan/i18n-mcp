@@ -26,6 +26,7 @@ import { withSlot } from "./git-scope.js";
 import { createPlanForDraft, validatePlanFully } from "./payload-plan.js";
 import { computeReplacementFingerprint, type ReplacementPlan } from "../replace/store.js";
 import { buildReplacementEvidence, replacementGate, validateReplacementFully } from "./source-diff.js";
+import { operationSummary } from "../operation/lifecycle.js";
 
 /**
  * Interactive localization review (PHASE 07, UI_SPECIFICATION §2a, MCP_TOOL_CONTRACTS §0g).
@@ -131,6 +132,21 @@ const StateOut = z.object({
   replacement: ReplacementOut.nullable(),
   replacementIssues: z.array(z.string()),
   stale: z.object({ reasons: z.array(z.string()) }).nullable(),
+  operation: z
+    .object({
+      operationId: z.string(),
+      state: z.string(),
+      terminal: z.boolean(),
+      evidenceClass: z.string(),
+      workflowMode: z.string(),
+      currentPlan: z.boolean(),
+      remote: z.object({ outcome: z.string(), expected: z.int(), verified: z.int(), failed: z.int(), conflicts: z.int(), unresolved: z.int() }),
+      replacement: z.object({ status: z.string(), affectedFiles: z.int(), written: z.int(), failed: z.int(), notAttempted: z.int() }),
+      recoveryRequired: z.boolean(),
+      blockers: z.array(z.string()),
+    })
+    .nullable(),
+  operationCount: z.int(),
   confirmation: ConfirmationOut.nullable(),
   confirmationHistory: z.array(ConfirmationOut),
   separation: z.object({
@@ -157,6 +173,8 @@ interface Meta {
   planKey: string | null;
   replacementPlanId: string | null;
   replacementIssues: string[];
+  /** Every payload plan this review created (operations prepared from any of them are shown, newest first). */
+  planHistory: Set<string>;
 }
 const metas = new WeakMap<ReviewSession, Meta>();
 
@@ -228,6 +246,8 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
   const rp = plan ? currentReplacement(ctx, m) : null;
   const digest = plan ? bindingDigest(plan, { sessionId: s.sessionId, serverRevision: s.serverRevision, replacementFingerprint: rp?.fingerprint ?? null }) : null;
   let diffBudget = config.replacement.maxDiffChars;
+  const ops = ctx.operationStore.byPayloadPlan(m.planHistory).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  const latestOp = ops[0] ? operationSummary(ops[0]) : null;
   const warnings = [
     ...(draft.restrictions.partialExtraction ? ["PARTIAL extraction: some changed text could not be processed automatically and is not in this review (explicit acknowledgement required)."] : []),
     ...(draft.keyIndex.coverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`Repository key index coverage ${draft.keyIndex.coverage}: local key availability cannot be fully established.`] : []),
@@ -296,6 +316,8 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
       : null,
     replacementIssues: plan ? [...m.replacementIssues] : [],
     stale: s.stale ? { reasons: [...s.stale] } : null,
+    operation: latestOp ? { operationId: latestOp.operationId, state: latestOp.state, terminal: latestOp.terminal, evidenceClass: latestOp.evidenceClass, workflowMode: latestOp.workflowMode, currentPlan: latestOp.payloadPlan.planId === s.planId, remote: { outcome: latestOp.remote.outcome, expected: latestOp.remote.expected, verified: latestOp.remote.verified, failed: latestOp.remote.failed, conflicts: latestOp.remote.conflicts, unresolved: latestOp.remote.unresolved }, replacement: { ...latestOp.replacement }, recoveryRequired: latestOp.recoveryRequired, blockers: latestOp.blockers.slice(0, 5) } : null,
+    operationCount: ops.length,
     confirmation: conf ? confirmationOut(conf) : null,
     confirmationHistory: s.confirmationHistory.map(confirmationOut),
     separation: {
@@ -421,6 +443,7 @@ export function registerReviewTools(ctx: ToolContext): void {
             planKey: null,
             replacementPlanId: null,
             replacementIssues: [],
+            planHistory: new Set(),
           });
           const st = snapshot(ctx, config, s);
           const text = [
@@ -559,6 +582,7 @@ export function registerReviewTools(ctx: ToolContext): void {
             const created = createPlanForDraft(ctx, draft, s.selection.brandIds, s.selection.tags, s.selection.workflowMode, s.selection.workflowMode === "DIRECT_API_SUBMISSION" ? s.selection.endpoint : undefined);
             if (created.ok) {
               s.planId = created.plan.planId;
+              m.planHistory.add(created.plan.planId);
               m.planKey = key;
               s.planIssues = [];
               await refreshReplacement(ctx, config, m, created.plan);

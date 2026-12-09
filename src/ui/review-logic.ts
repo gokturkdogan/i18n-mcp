@@ -56,6 +56,20 @@ export interface ReviewServerState {
   replacementIssues: string[];
   /** Permanent staleness reasons (the review only reports once stale). */
   stale: string[] | null;
+  /** PHASE 09 compact operation status (newest operation prepared from one of this review's plans). */
+  operation: null | {
+    operationId: string;
+    state: string;
+    terminal: boolean;
+    evidenceClass: string;
+    workflowMode: string;
+    currentPlan: boolean;
+    remote: { outcome: string; expected: number; verified: number; failed: number; conflicts: number; unresolved: number };
+    replacement: { status: string; affectedFiles: number; written: number; failed: number; notAttempted: number };
+    recoveryRequired: boolean;
+    blockers: string[];
+  };
+  operationCount: number;
 }
 
 export interface ReviewViewState {
@@ -122,6 +136,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
   const sr = (v.sourceReplacement ?? {}) as Record<string, unknown>;
   const build = (v.build ?? {}) as Record<string, unknown>;
   const rep = (v.replacement ?? null) as Record<string, unknown> | null;
+  const op = (v.operation ?? null) as Record<string, unknown> | null;
   return {
     ok: true,
     state: {
@@ -149,6 +164,8 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       sourceReplacementReason: typeof sr.reason === "string" ? sr.reason : "",
       replacement: rep !== null && typeof rep === "object" && typeof rep.fingerprint === "string" && typeof rep.replacementPlanId === "string" && Array.isArray(rep.files) && Array.isArray(rep.blocked) ? (rep as unknown as ReviewServerState["replacement"]) : null,
       replacementIssues: Array.isArray(v.replacementIssues) ? v.replacementIssues.map(String) : [],
+      operation: op !== null && typeof op === "object" && typeof op.operationId === "string" && typeof op.state === "string" && op.remote !== null && typeof op.remote === "object" && op.replacement !== null && typeof op.replacement === "object" ? (op as unknown as ReviewServerState["operation"]) : null,
+      operationCount: typeof v.operationCount === "number" ? v.operationCount : 0,
       stale: v.stale !== null && typeof v.stale === "object" && Array.isArray((v.stale as Record<string, unknown>).reasons) ? ((v.stale as Record<string, unknown>).reasons as unknown[]).map(String) : null,
     },
   };
@@ -253,6 +270,22 @@ export function visibleReplacement(s: ReviewViewState): ReviewServerState["repla
   if (!st || !st.replacement || st.stale || s.dirty || s.inFlight || s.refresh) return null;
   if (s.keep || s.queuedEdits.length || Object.keys(s.edits).length) return null;
   return st.replacement;
+}
+
+/**
+ * Display lines for the operation section. Only COMPLETED is a success; unknown, partial, in-progress and recovery
+ * states are spelled out as NOT a success; synthetic evidence is labelled.
+ */
+export function operationLines(op: ReviewServerState["operation"]): string[] {
+  if (!op) return ["No localization operation has been prepared from this review (localization_prepare_operation)."];
+  const verdict =
+    op.state === "COMPLETED" ? "completed" : op.state === "REMOTE_OUTCOME_UNKNOWN" ? "UNKNOWN remote outcome — NOT a success" : op.state === "REMOTE_PARTIAL" ? "PARTIAL — NOT a success" : op.state === "RECOVERY_REQUIRED" ? "RECOVERY REQUIRED — NOT a success" : op.state.endsWith("IN_PROGRESS") ? "in progress — NOT a success" : op.terminal ? "ended without success" : "pending";
+  return [
+    "Operation " + op.operationId + ": " + op.state + " (" + verdict + ")" + (op.evidenceClass === "SYNTHETIC_TEST" ? " · SYNTHETIC evidence" : "") + (op.currentPlan ? "" : " · for an earlier payload (historical)"),
+    "Remote records: " + op.remote.verified + " of " + op.remote.expected + " verified · " + op.remote.failed + " failed · " + op.remote.conflicts + " conflict(s) · " + op.remote.unresolved + " unresolved (" + op.remote.outcome + ")",
+    "Source replacement: " + op.replacement.status + " · " + op.replacement.affectedFiles + " affected file(s) · " + op.replacement.written + " written · " + op.replacement.failed + " failed · " + op.replacement.notAttempted + " not attempted" + (op.recoveryRequired ? " · RECOVERY REQUIRED" : ""),
+    ...op.blockers.map((b) => "Blocker: " + b),
+  ];
 }
 
 /** Selected candidate IDs as displayed (pending local narrowing included). */
@@ -371,4 +404,4 @@ export function reviewCountsLine(st: ReviewServerState | null): string {
   return `${c.logicalKeys} logical key(s) × ${c.brands} brand(s) = ${c.records} records · ${c.languageValues} language values`;
 }
 
-export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, visibleReplacement, displayedSelection, reduceReview, reviewCountsLine];
+export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, visibleReplacement, operationLines, displayedSelection, reduceReview, reviewCountsLine];

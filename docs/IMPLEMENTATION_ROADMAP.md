@@ -83,10 +83,12 @@
 - Exit: approval tests pass (AC-010…AC-013); MCP Apps view and text fallback verified manually in Cursor; if no trusted channel works in the team's Cursor version, mutation stays disabled and this is reported (REQ-APR-006).
 
 ### PHASE 08 — Scoped Code Replacement
+- **Status (2026-12-09, PHASE 09 brief):** **technically approved** within documented limitations; ADR-072…075 accepted; OD-052 (in-place for synthetic development), OD-053 and OD-054 decided by the owner.
 - **Status (2026-12-09):** implementation checkpoint reached — exact replacement plans and localization-only source diffs (3 read-only tools, 34 total), Vue binding resolution with the §8.4 addition policy, review section H, guarded internal writer verified only on synthetic fixtures (ADR-072…075, `REPLACEMENT_POLICY.md`). Production replacement DISABLED; owner review pending.
 - Exit: replacement matrix passes on the first adapter (EOL, BOM, mode, ranges, imports/hooks, out-of-scope refusal); golden-file preservation tests pass.
 
 ### PHASE 09 — Verification, Recovery & Execution Integrity
+- **Status (2026-12-09):** implementation checkpoint reached — operation lifecycle (ADR-076), per-record reconciliation, in-process repository coordination and memory-only manifests (ADR-077), read-only recovery inspection, exact historical JSON retention, review section I, synthetic execution harness (ADR-078); 4 tools (38 total). Production mutation disabled (BLK-001…007, BLK-009); owner review pending.
 - Exit: partial success, unknown outcome and recovery tests pass; journal allows reconstruction after simulated crash at each state; lock behavior tested.
 
 ### PHASE 10 — Security & End-to-End Testing

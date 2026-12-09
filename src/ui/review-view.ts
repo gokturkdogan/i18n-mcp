@@ -15,6 +15,9 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   let fallbackRequested = false;
   let timer = null;
   let renderedServer = null;
+  let opSeq = 0;
+  let opPending = false;
+  let opShownFor = null;
   const byId = (id) => document.getElementById(id);
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
 
@@ -182,6 +185,12 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     byId("confirm").disabled = !json || s.confirm.status === "pending";
     byId("confirm-status").textContent = (s.confirm.status !== "idle" ? "Last confirmation request: " + s.confirm.status.toUpperCase() + (s.confirm.detail ? " — " + s.confirm.detail : "") + ". " : "") + "Server confirmation state: " + st.separation.reviewConfirmation + ". Execution authorization: NOT_GRANTED.";
     byId("fallback-hint").textContent = json && st.plan ? "If no host dialog appears, ask the agent: \"Call localization_confirm_review with reviewSessionId " + st.reviewSessionId + ", planId " + st.plan.planId + " and expectedFingerprint " + st.plan.fingerprint + "\" and compare review code " + st.plan.reviewCode + " in the dialog." : "";
+    const opList = byId("operation-summary");
+    opList.textContent = "";
+    for (const line of operationLines(st.operation)) opList.append(el("li", line));
+    const hasOp = !!st.operation;
+    for (const b of ["op-copy-historical", "op-status", "op-recovery"]) byId(b).disabled = !hasOp || opPending;
+    if (!hasOp || (opShownFor && opShownFor !== st.operation.operationId)) { byId("op-detail").textContent = ""; opShownFor = null; }
     const sep = byId("separation");
     sep.textContent = "";
     for (const k of Object.keys(st.separation)) sep.append(el("li", k + ": " + st.separation[k]));
@@ -241,6 +250,49 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     dispatch({ type: "copy-result", method });
   }
 
+  // Operation actions: each response is shown only if it answers the newest request for the current operation.
+  function opCall(name, onResult) {
+    const st = state.server;
+    if (!st || !st.operation) return;
+    const seq = ++opSeq;
+    const opId = st.operation.operationId;
+    opPending = true;
+    byId("op-message").textContent = "Requesting…";
+    render();
+    app
+      .callServerTool({ name, arguments: { operationId: opId } })
+      .then((res) => {
+        if (seq !== opSeq || !state.server || !state.server.operation || state.server.operation.operationId !== opId) return;
+        opPending = false;
+        const sc = res && res.structuredContent;
+        if (!res || res.isError || !sc || typeof sc !== "object") { byId("op-message").textContent = "Rejected by the server."; render(); return; }
+        opShownFor = opId;
+        onResult(res, sc);
+        render();
+      })
+      .catch((error) => {
+        if (seq !== opSeq) return;
+        opPending = false;
+        byId("op-message").textContent = "Request failed: " + (error && error.message ? error.message : String(error));
+        render();
+      });
+  }
+  function showDetail(lines) {
+    const d = byId("op-detail");
+    d.textContent = "";
+    for (const line of lines) d.append(el("li", line));
+  }
+  async function copyHistorical(res, sc) {
+    const text = typeof sc.json === "string" ? sc.json : "";
+    const area = byId("op-json");
+    area.hidden = false;
+    area.value = text;
+    let method = null;
+    try { if (text && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); method = "clipboard API"; } } catch (e) { method = null; }
+    if (!method && text) { try { area.focus(); area.select(); if (document.execCommand && document.execCommand("copy")) method = "selection copy"; } catch (e) { method = null; } }
+    if (!method) { area.focus(); area.select(); }
+    byId("op-message").textContent = (method ? "Retained JSON copied (" + method + ")" : "Retained JSON not copied — select it manually") + " · SHA-256 " + sc.payloadSha256 + (sc.historical ? " · HISTORICAL" : "") + " · copying authorizes nothing.";
+  }
   function confirmReview() {
     const st = state.server;
     if (!exportableJson(state) || !st || !st.plan) return;
@@ -262,6 +314,20 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   byId("discard").addEventListener("click", () => { renderedServer = null; dispatch({ type: "discard-edits" }); });
   byId("copy").addEventListener("click", () => { copyJson(); });
   byId("confirm").addEventListener("click", confirmReview);
+  byId("op-copy-historical").addEventListener("click", () => opCall("localization_get_operation_payload", (res, sc) => { copyHistorical(res, sc); }));
+  byId("op-status").addEventListener("click", () => opCall("localization_get_operation_status", (res, sc) => {
+    byId("op-message").textContent = "Status loaded.";
+    const recs = Array.isArray(sc.records) ? sc.records : [];
+    const lines = recs.slice(0, 50).map((r) => r.key + " @ " + r.tenantId + "/" + r.storeId + ": " + r.state);
+    if (recs.length > 50) lines.push("… " + (recs.length - 50) + " more record(s)");
+    for (const f of Array.isArray(sc.replacementFiles) ? sc.replacementFiles : []) lines.push("file " + f.path + ": " + f.outcome);
+    for (const b of (sc.executionGate && Array.isArray(sc.executionGate.blockers) ? sc.executionGate.blockers : [])) lines.push("execution blocker: " + b);
+    showDetail(lines);
+  }));
+  byId("op-recovery").addEventListener("click", () => opCall("localization_inspect_recovery", (res, sc) => {
+    byId("op-message").textContent = sc.manualInterventionRequired ? "MANUAL INTERVENTION REQUIRED for at least one file." : "No file requires manual intervention.";
+    showDetail((Array.isArray(sc.files) ? sc.files : []).map((f) => f.path + ": " + f.classification + " (execution " + f.executionOutcome + ") — " + f.manualAction));
+  }));
 
   function applyTheme(context) {
     const theme = context && context.theme;

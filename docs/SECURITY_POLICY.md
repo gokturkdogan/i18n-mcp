@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 draft. Threats to protect against are **[OWNER]**; controls are **[PROVISIONAL]** until implemented and tested |
-| Last updated | 2026-12-09 (§4.4h PHASE 08) |
+| Last updated | 2026-12-09 (§4.4i PHASE 09) |
 
 ## 1. Assets
 
@@ -139,6 +139,13 @@
 - Production source replacement is DISABLED: the writer (`src/replace/writer.ts`) has no production caller; static tests forbid write primitives elsewhere, imports of the writer and bypass flags (`FORCE_REPLACE`, `SKIP_VERIFICATION`, `ALLOW_UNVERIFIED_WRITE`). Synthetic authorization and remote evidence exist only in tests.
 - The writer reads through the path guard (no symlinks on the path, regular files inside the repository, `O_NOFOLLOW`), verifies before-hashes, slices and inode identity twice before opening the same file write-only without following links, writes in place (ADR-012), reads back and verifies; it never runs Git and reports any change of `.git` metadata. External edits are never overwritten; there is no automatic retry or rollback. Residual risk: filesystem races cannot be fully excluded (TOCTOU); a process with write access to the repository can still interfere between checks.
 - Review hardening (ADR-075): stale evidence turns a review permanently STALE and removes its confirmation; the view no longer re-requests endlessly after errors; the diff is rendered as text only.
+
+### 4.4i Operations, reconciliation and recovery (PHASE 09)
+- Operation states change only through server code with typed evidence; tools accept identifiers only (no state, success flag, remote result, authorization, path or command). Operation records and manifests never authorize anything; historical payload export authorizes nothing.
+- Nothing is persisted: operations, the retained exact JSON and manifests live in memory (bounded, expiring). Durable manifests, payload retention on disk and cross-process locks need an approved owner-local state directory (OD-016, OD-042) — until then a restart loses in-flight evidence (BLK-009 for any production mutation).
+- Manifests are strict, checksummed, size-bounded, path-validated (relative, no `..`) and contain no localization values, JSON bodies, source contents, environment or credentials; a corrupt or tampered manifest is reported, never trusted.
+- The synthetic execution harness (`src/operation/synthetic-executor.ts`) is the only importer of the writer and the only caller of the client's send function; static tests assert that nothing imports the harness. Synthetic evidence permanently marks an operation `SYNTHETIC_TEST`.
+- Recovery inspection reads through the path guard only; it never writes, restores or runs Git (`reset`, `checkout`, `restore`, `stash`, `clean`, `add`, `commit` are not in the Git allowlist).
 
 ### 4.5 Secrets
 

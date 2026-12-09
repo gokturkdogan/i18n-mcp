@@ -1,6 +1,6 @@
 import type { ToolInfo } from "../diagnostics/capabilities.js";
 
-/** The complete tool surface (PHASE 07). Every tool is read-only. */
+/** The complete tool surface (PHASE 09). No tool sends a request, writes a source file or mutates Git. */
 export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_health", visibility: ["model"] },
   { name: "localization_get_capabilities", visibility: ["model"] },
@@ -36,4 +36,8 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_prepare_source_diff", visibility: ["model"] },
   { name: "localization_get_source_diff", visibility: ["model"] },
   { name: "localization_validate_source_diff", visibility: ["model"] },
+  { name: "localization_prepare_operation", visibility: ["model"] },
+  { name: "localization_get_operation_status", visibility: ["model"] },
+  { name: "localization_get_operation_payload", visibility: ["model"] },
+  { name: "localization_inspect_recovery", visibility: ["model"] },
 ];

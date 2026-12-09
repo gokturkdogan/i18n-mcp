@@ -7,7 +7,7 @@ import { addTagsFromInput, removeTag } from "../../src/payload/tags.js";
 import { PAYLOAD_DEMO_HELPERS } from "../../src/ui/payload-demo-logic.js";
 import { selectAllState, toggleAll, toggleBrand } from "../../src/ui/probe-logic.js";
 import { buildReviewHtml } from "../../src/ui/review-html.js";
-import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, reduceReview, REVIEW_FUNCTIONS, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
+import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, operationLines, reduceReview, REVIEW_FUNCTIONS, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "../../src/ui/review-view.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
@@ -236,5 +236,33 @@ describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 0
     for (const id of ["replacement-summary", "replacement-files", "replacement-blocked", "replacement-blockers", "stale"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<button type="button" id="replace" disabled>Replace source text \(disabled\)<\/button>/);
     expect(REVIEW_VIEW_SCRIPT).toMatch(/el\("pre", f\.diff/);
+  });
+});
+
+describe("REQ-UI-014 operation status and recovery section (PHASE 09)", () => {
+  const op = (state: string, over: Record<string, unknown> = {}) => ({ operationId: "op-1", state, terminal: ["COMPLETED", "RECOVERY_REQUIRED", "BLOCKED", "STALE", "CANCELLED", "REMOTE_CONFLICT"].includes(state), evidenceClass: "PRODUCTION", workflowMode: "MANUAL_EXPORT", currentPlan: true, remote: { outcome: "UNKNOWN", expected: 6, verified: 4, failed: 2, conflicts: 0, unresolved: 0 }, replacement: { status: "PARTIAL", affectedFiles: 2, written: 1, failed: 1, notAttempted: 0 }, recoveryRequired: state === "RECOVERY_REQUIRED", blockers: [], ...over });
+
+  it("never presents unknown, partial, in-progress or recovery states as a success; labels synthetic and historical evidence", () => {
+    expect(operationLines(null)[0]).toMatch(/No localization operation/);
+    expect(operationLines(op("REMOTE_OUTCOME_UNKNOWN"))[0]).toMatch(/UNKNOWN remote outcome — NOT a success/);
+    expect(operationLines(op("REMOTE_PARTIAL"))[0]).toMatch(/PARTIAL — NOT a success/);
+    expect(operationLines(op("SUBMISSION_IN_PROGRESS"))[0]).toMatch(/in progress — NOT a success/);
+    expect(operationLines(op("RECOVERY_REQUIRED")).join(" ")).toMatch(/RECOVERY REQUIRED — NOT a success.*RECOVERY REQUIRED/);
+    expect(operationLines(op("COMPLETED", { evidenceClass: "SYNTHETIC_TEST", currentPlan: false }))[0]).toMatch(/completed\) · SYNTHETIC evidence · for an earlier payload \(historical\)/);
+    expect(operationLines(op("REMOTE_PARTIAL"))[1]).toBe("Remote records: 4 of 6 verified · 2 failed · 0 conflict(s) · 0 unresolved (UNKNOWN)");
+  });
+
+  it("adopts a well-formed operation section, ignores a malformed one; the page has the actions and keeps production controls disabled", () => {
+    const good = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ operation: op("EXPORTED"), operationCount: 1 }) } });
+    expect(good.server?.operation?.operationId).toBe("op-1");
+    const bad = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ operation: { operationId: 5 } }) } });
+    expect(bad.server?.operation).toBeNull();
+    const html = buildReviewHtml();
+    for (const id of ["operation-summary", "op-copy-historical", "op-status", "op-recovery", "op-json", "op-detail", "op-message"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<button type="button" id="direct" disabled>/);
+    expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    // Late operation responses are dropped (sequence check) and copying reports honestly.
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/if \(seq !== opSeq/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/copying authorizes nothing/);
   });
 });

@@ -97,6 +97,12 @@ export function buildReviewHtml(): string {
 <ul class="plain small" id="replacement-blocked"></ul>
 <ul class="plain small mono" id="replacement-blockers"></ul>
 <p><button type="button" id="replace" disabled>Replace source text (disabled)</button> <span class="muted small" id="replace-reason"></span></p>
+
+<h2>I. Operation status and recovery</h2>
+<ul class="plain small mono" id="operation-summary"></ul>
+<div class="row"><button type="button" class="secondary" id="op-copy-historical" disabled>Copy retained JSON</button><button type="button" class="secondary" id="op-status" disabled>Inspect status</button><button type="button" class="secondary" id="op-recovery" disabled>Inspect recovery</button><span class="muted small" id="op-message" aria-live="polite"></span></div>
+<textarea id="op-json" readonly hidden aria-label="Retained historical JSON (select to copy manually)"></textarea>
+<ul class="plain small mono" id="op-detail"></ul>
 <h3>Status dimensions</h3>
 <ul class="plain small mono" id="separation"></ul>
 

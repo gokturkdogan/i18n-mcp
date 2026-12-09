@@ -114,6 +114,13 @@ export const ConfigSchema = z.strictObject({
       maxEntries: z.int().min(10).max(1_000).default(200),
     })
     .prefault({}),
+  /** Localization operations (PHASE 09): bounded in-memory records with the exact retained payload. Nothing is persisted. */
+  operations: z
+    .strictObject({
+      maxOperations: z.int().min(1).max(64).default(16),
+      ttlMs: z.int().min(60_000).max(7 * 24 * 60 * 60 * 1000).default(24 * 60 * 60 * 1000),
+    })
+    .prefault({}),
   /** Source replacement plans (PHASE 08). In memory only; preview only — production replacement is disabled. */
   replacement: z
     .strictObject({
