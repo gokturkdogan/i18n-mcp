@@ -2,26 +2,20 @@ import { describe, expect, it } from "vitest";
 import { createRepositoryCoordinator } from "../../src/operation/coordinator.js";
 import { classifyStoredManifests, createManifestStore, MANIFEST_MAX_BYTES, parseManifest, serializeManifest, type OperationManifest } from "../../src/operation/manifest.js";
 import { allowedTransition, OPERATION_STATES, TERMINAL_STATES, TRANSITIONS } from "../../src/operation/model.js";
-import { reconcileRecords, type ExpectedRecord, type RemoteReadback } from "../../src/operation/reconcile.js";
-import { createOperationStore, type OperationIdentity } from "../../src/operation/store.js";
+import { analyzeBulkUpsertResponse } from "../../src/api/bulkupsert-response.js";
+import { recordResponse } from "../../src/operation/lifecycle.js";
+import { createOperationStore, type ExpectedRecord, type OperationIdentity } from "../../src/operation/store.js";
 
 const H = "a".repeat(64);
-/** PHASE 10: creation is attributed to an operation by body hash AND the receipt of its own submission. */
-const A = { payloadSha256: H, receipt: "rcpt-1" };
 const expected: ExpectedRecord[] = ["k.a.one", "k.a.two", "k.a.three"].flatMap((key) =>
   [
     [1, 1],
     [2, 3],
   ].map(([tenantId, storeId]) => ({ key, tenantId: tenantId as number, storeId: storeId as number, tr: `TR ${key}`, en: `EN ${key}` })),
 );
-const rb = (over: (r: RemoteReadback["rows"][number]) => RemoteReadback["rows"][number] | null = (r) => r, provenance: RemoteReadback["provenance"] = "SYNTHETIC_TEST", createOnly = true): RemoteReadback => ({
-  provenance,
-  createOnly,
-  rows: expected.flatMap((e) => {
-    const r = over({ key: e.key, tenantId: e.tenantId, storeId: e.storeId, state: "PRESENT", tr: e.tr, en: e.en, createdByRequestSha256: H, createdByReceipt: "rcpt-1", preExisting: false });
-    return r ? [r] : [];
-  }),
-});
+/** Owner-shaped bulkupsert response (two languages: synthetic) for the given expected records. */
+const response = (rows: ExpectedRecord[], isSuccess: unknown = true) => JSON.stringify({ data: { upsertedDataList: rows.map((e) => ({ key: e.key, storeId: e.storeId, tenantId: e.tenantId, createTime: "0001-01-01T00:00:00", lastModifiedId: 0, tags: ["atlas"], values: [{ value: e.tr, languageCode: "tr", id: "x" }, { value: e.en, languageCode: "en", id: "y" }], id: "z" })) }, isSuccess });
+const withTags = expected.map((e) => ({ ...e, tags: ["atlas"] }));
 const identity: OperationIdentity = {
   repository: { root: "/r", commonDir: "/r/.git", name: "r" },
   scope: { scopeId: "s", fingerprint: "f" },
@@ -39,19 +33,25 @@ const identity: OperationIdentity = {
 };
 
 describe("REQ-REC-007 operation state machine (explicit transitions, evidence, terminal states)", () => {
-  it("allows only listed transitions with the right evidence; terminal states have none", () => {
+  it("AC-135 allows only listed transitions with the right evidence; terminal states have none; response-confirmed states replace remote verification", () => {
     expect(allowedTransition("PREPARED", "EXPORTED", { kind: "EXPORT_OBSERVED" })).toBe(true);
-    expect(allowedTransition("PREPARED", "REMOTE_VERIFIED", { kind: "RECONCILIATION", outcome: "VERIFIED" })).toBe(false);
+    expect(allowedTransition("PREPARED", "DIRECT_RESPONSE_CONFIRMED", { kind: "SUBMISSION_RESULT", classification: "UPSERT_CONFIRMED", mutationOutcome: "CONFIRMED" })).toBe(false); // only after SUBMISSION_IN_PROGRESS
     expect(allowedTransition("EXPORTED", "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" })).toBe(false); // no duplicate submission after export
     expect(allowedTransition("EXPORTED", "STALE", { kind: "EVIDENCE_STALE", reasons: [] })).toBe(false); // an exported payload keeps its record
-    expect(allowedTransition("AWAITING_REMOTE_VERIFICATION", "REMOTE_VERIFIED", { kind: "RECONCILIATION", outcome: "PARTIAL" })).toBe(false);
-    expect(allowedTransition("REMOTE_PARTIAL", "AWAITING_REPLACEMENT_APPROVAL", { kind: "REPLACEMENT_PLAN_CURRENT" })).toBe(false);
+    expect(allowedTransition("EXPORTED", "MANUAL_RESPONSE_CONFIRMED", { kind: "MANUAL_RESPONSE", outcome: "CONFIRMED" })).toBe(true);
+    expect(allowedTransition("EXPORTED", "DIRECT_RESPONSE_CONFIRMED", { kind: "MANUAL_RESPONSE", outcome: "CONFIRMED" })).toBe(false); // a pasted response is never "direct"
+    expect(allowedTransition("SUBMISSION_IN_PROGRESS", "DIRECT_RESPONSE_CONFIRMED", { kind: "SUBMISSION_RESULT", classification: "UPSERT_CONFIRMED", mutationOutcome: "CONFIRMED" })).toBe(true);
+    expect(allowedTransition("SUBMISSION_IN_PROGRESS", "DIRECT_RESPONSE_CONFIRMED", { kind: "SUBMISSION_RESULT", classification: "INCOMPLETE_RESPONSE", mutationOutcome: "PARTIAL" })).toBe(false);
+    expect(allowedTransition("REMOTE_PARTIAL", "REPLACEMENT_IN_PROGRESS", { kind: "REPLACEMENT_AUTHORIZATION_CONSUMED" })).toBe(false); // partial never enables replacement
     expect(allowedTransition("REMOTE_OUTCOME_UNKNOWN", "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" })).toBe(false); // no automatic retry
-    expect(allowedTransition("SUBMISSION_IN_PROGRESS", "REMOTE_VERIFIED", { kind: "SUBMISSION_RESULT", classification: "VERIFIED_SUCCESS", mutationOutcome: "VERIFIED_APPLIED", conflict: false })).toBe(false); // a response is never verification
+    expect(allowedTransition("REMOTE_OUTCOME_UNKNOWN", "MANUAL_RESPONSE_CONFIRMED", { kind: "MANUAL_RESPONSE", outcome: "CONFIRMED" })).toBe(true);
+    expect(allowedTransition("DIRECT_RESPONSE_CONFIRMED", "REPLACEMENT_IN_PROGRESS", { kind: "REPLACEMENT_AUTHORIZATION_CONSUMED" })).toBe(true);
+    expect(allowedTransition("DIRECT_RESPONSE_CONFIRMED", "BLOCKED", { kind: "EVIDENCE_STALE", reasons: [] })).toBe(false); // a stale diff keeps the API result
     expect(allowedTransition("REPLACEMENT_IN_PROGRESS", "COMPLETED", { kind: "WRITER_REPORT", status: "PARTIAL", written: 1 })).toBe(false);
     expect(allowedTransition("REPLACEMENT_IN_PROGRESS", "BLOCKED", { kind: "WRITER_REPORT", status: "FAILED_BEFORE_WRITE", written: 0 })).toBe(true);
     for (const t of TERMINAL_STATES) expect(TRANSITIONS[t]).toEqual([]);
-    expect(OPERATION_STATES).toHaveLength(15);
+    expect(OPERATION_STATES).toHaveLength(13);
+    expect(OPERATION_STATES).not.toContain("REMOTE_CONFLICT");
   });
 
   it("the store rejects impossible transitions, never repeats a mutation transition, records history and keeps identity and payload frozen", () => {
@@ -59,9 +59,9 @@ describe("REQ-REC-007 operation state machine (explicit transitions, evidence, t
     const c = store.create(identity, { json: "[]", sha256: H, records: expected });
     if (!c.ok) throw new Error("x");
     const id = c.operation.operationId;
-    expect(store.transition(id, "COMPLETED", { kind: "NO_REPLACEMENT_REQUESTED" })).toMatchObject({ ok: false });
+    expect(store.transition(id, "COMPLETED", { kind: "CANCEL_REQUEST" })).toMatchObject({ ok: false });
     expect(store.transition(id, "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" }).ok).toBe(true);
-    expect(store.transition(id, "REMOTE_OUTCOME_UNKNOWN", { kind: "SUBMISSION_RESULT", classification: "TIMEOUT", mutationOutcome: "UNKNOWN", conflict: false }).ok).toBe(true);
+    expect(store.transition(id, "REMOTE_OUTCOME_UNKNOWN", { kind: "SUBMISSION_RESULT", classification: "TIMEOUT", mutationOutcome: "UNKNOWN" }).ok).toBe(true);
     expect(c.operation.history.map((x) => `${x.from}>${x.to}`)).toEqual(["PREPARED>SUBMISSION_IN_PROGRESS", "SUBMISSION_IN_PROGRESS>REMOTE_OUTCOME_UNKNOWN"]);
     expect(Object.isFrozen(c.operation.identity) && Object.isFrozen(c.operation.payload)).toBe(true);
     // Non-repeatable: even a hypothetical path back could never enter SUBMISSION_IN_PROGRESS twice.
@@ -89,48 +89,32 @@ describe("REQ-REC-007 operation state machine (explicit transitions, evidence, t
   });
 });
 
-describe("REQ-REC-008 per-record reconciliation against the exact payload inventory", () => {
-  it("all six records verified only when every record was created by THIS body with exact values; synthetic or non-create-only evidence is never production-eligible", () => {
-    const r = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb());
-    expect(r).toMatchObject({ outcome: "VERIFIED", counts: { expected: 6, verified: 6 }, productionEligible: false });
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", true)).productionEligible).toBe(true);
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => x, "ESTABLISHED_CONTRACT", false)).productionEligible).toBe(false);
+describe("REQ-REC-008 per-record results come only from the bulkupsert response (no lookup, no read-back)", () => {
+  const op = () => {
+    const store = createOperationStore({ maxOperations: 4, ttlMs: 60_000 });
+    const c = store.create(identity, { json: "[]", sha256: H, records: expected });
+    if (!c.ok) throw new Error("x");
+    return { store, o: c.operation };
+  };
+
+  it("AC-135 a complete response confirms every key × tenant/store; an incomplete one records exactly which records are missing", () => {
+    const a = op();
+    recordResponse(a.store, a.o, "DIRECT_RESPONSE", analyzeBulkUpsertResponse(response(expected), withTags), []);
+    expect(a.o.remote).toMatchObject({ outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" });
+    expect(a.o.remote.records.every((r) => r.state === "CONFIRMED")).toBe(true);
+    const b = op();
+    recordResponse(b.store, b.o, "MANUAL_RESPONSE", analyzeBulkUpsertResponse(response(expected.filter((e) => e.tenantId === 1)), withTags), ["pasted"]);
+    expect(b.o.remote).toMatchObject({ outcome: "INCOMPLETE", origin: "MANUAL_RESPONSE" });
+    expect(b.o.remote.records.filter((r) => r.state === "MISSING_IN_RESPONSE").map((r) => `${r.tenantId}/${r.storeId}`)).toEqual(["2/3", "2/3", "2/3"]);
   });
 
-  it("missing, wrong tenant/store, Turkish or English mismatch, conflicts, partial brands, unattributed or foreign creation, absent read-back", () => {
-    const missing = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.two" ? { ...x, state: "ABSENT" } : x)));
-    expect(missing).toMatchObject({ outcome: "PARTIAL", counts: { verified: 4, failed: 2 } });
-    const wrongStore = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.tenantId === 2 ? { ...x, storeId: 99 } : x)));
-    expect(wrongStore).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 3, unknown: 3 } });
-    expect(wrongStore.unexpectedRows).toHaveLength(3);
-    const tr = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 1 ? { ...x, tr: "Başka" } : x)));
-    expect(tr.records.find((x) => x.state === "VALUE_MISMATCH")?.detail).toMatch(/Turkish/);
-    const en = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.one" && x.tenantId === 2 ? { ...x, en: "Other" } : x)));
-    expect(en).toMatchObject({ outcome: "PARTIAL" });
-    expect(en.records.find((x) => x.state === "VALUE_MISMATCH")?.detail).toMatch(/English/);
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => (x.key === "k.a.three" ? { ...x, preExisting: true } : x)))).toMatchObject({ outcome: "CONFLICT", counts: { conflicts: 2 } });
-    const unattributed = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: null })));
-    expect(unattributed).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
-    expect(unattributed.records[0]?.detail).toMatch(/matching values are not creation proof/);
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByRequestSha256: "b".repeat(64) }))).outcome).toBe("UNKNOWN");
-    // PHASE 10: identical body bytes are reusable evidence — a different or missing receipt is never this operation's creation.
-    const replayed = reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByReceipt: "rcpt-OTHER" })));
-    expect(replayed).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
-    expect(replayed.records[0]?.detail).toMatch(/DIFFERENT submission/);
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, createdByReceipt: null }))).counts.verified).toBe(0);
-    const noReceipt = reconcileRecords(expected, { payloadSha256: H, receipt: null }, "AFTER_SUBMISSION", rb());
-    expect(noReceipt).toMatchObject({ outcome: "UNKNOWN", counts: { verified: 0 } });
-    expect(noReceipt.records[0]?.detail).toMatch(/no submission receipt/);
-    expect(reconcileRecords(expected, A, "AFTER_SUBMISSION", rb((x) => ({ ...x, tr: null, en: null }))).records[0]?.state).toBe("CREATION_CONFIRMED");
-    const none = reconcileRecords(expected, A, "AFTER_SUBMISSION", null);
-    expect(none).toMatchObject({ outcome: "UNSUPPORTED", provenance: "NONE", counts: { unsupported: 6 } });
-    expect(none.notes.join(" ")).toMatch(/BLK-002/);
-  });
-
-  it("before submission: absent everywhere is CLEAR (not a create-only guarantee), any existing record is a CONFLICT, unknown is UNKNOWN", () => {
-    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "ABSENT" }))).outcome).toBe("CLEAR");
-    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => (x.key === "k.a.one" ? x : { ...x, state: "ABSENT" }))).outcome).toBe("CONFLICT");
-    expect(reconcileRecords(expected, A, "BEFORE_SUBMISSION", rb((x) => ({ ...x, state: "UNKNOWN" }))).outcome).toBe("UNKNOWN");
+  it("AC-135 a failed or malformed response (or none: timeout) leaves every record UNKNOWN_OUTCOME — never confirmed, never NOT_SUBMITTED", () => {
+    for (const a of [analyzeBulkUpsertResponse(response(expected, false), withTags), analyzeBulkUpsertResponse("{", withTags), null]) {
+      const x = op();
+      recordResponse(x.store, x.o, "DIRECT_RESPONSE", a, ["timeout"]);
+      expect(x.o.remote.outcome).toBe("UNKNOWN");
+      expect(new Set(x.o.remote.records.map((r) => r.state))).toEqual(new Set(["UNKNOWN_OUTCOME"]));
+    }
   });
 });
 
@@ -151,7 +135,7 @@ describe("REQ-REC-009 repository coordination (in-process, explicit, no stealing
 });
 
 describe("REQ-REC-010 recovery manifest codec (strict, bounded, checksummed, no values)", () => {
-  const m: OperationManifest = { v: 1, operationId: "11111111-2222-4333-8444-555555555555", repository: { root: "/r", commonDir: "/r/.git", name: "r" }, payloadSha256: H, replacementFingerprint: null, state: "REPLACEMENT_IN_PROGRESS", inProgress: "REPLACEMENT", files: [{ path: "app/X.vue", beforeSha256: H, afterSha256: H, outcome: "PLANNED" }], remote: { expected: 6, verified: 6, failed: 0, conflicts: 0, unknown: 0, outcome: "VERIFIED" }, createdAt: "t", updatedAt: "t" };
+  const m: OperationManifest = { v: 2, operationId: "11111111-2222-4333-8444-555555555555", repository: { root: "/r", commonDir: "/r/.git", name: "r" }, payloadSha256: H, replacementFingerprint: null, state: "REPLACEMENT_IN_PROGRESS", inProgress: "REPLACEMENT", files: [{ path: "app/X.vue", beforeSha256: H, afterSha256: H, outcome: "PLANNED" }], remote: { expected: 6, confirmed: 6, failed: 0, unknown: 0, outcome: "CONFIRMED" }, createdAt: "t", updatedAt: "t" };
 
   it("round-trips; rejects tampering, malformed text, oversized records, unsafe paths and unknown fields", () => {
     expect(parseManifest(serializeManifest(m))).toEqual({ ok: true, manifest: m });

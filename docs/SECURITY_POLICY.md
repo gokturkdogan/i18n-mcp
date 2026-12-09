@@ -160,6 +160,14 @@
 - Prerequisite diagnostics never relax checks: an old or missing Git keeps Git tools failing closed.
 - The MCP SDK packages install transitive HTTP/SSE client libraries (`THIRD_PARTY_NOTICES.md`); the server never imports them (static and compiled-graph audits).
 
+### 4.4l Activation (owner decisions, ADR-089…094)
+- One network module (`http-transport.ts`): POST only, pinned DNS, refused metadata/link-local/unspecified/multicast/loopback addresses (loopback only via a TEST-ONLY option never set in `src/`), no proxy, no redirects, bounded response, no retry. Plain HTTP only for the owner default or an owner file entry with `allowInsecureHttp`. Private ranges are allowed for the internal endpoint; nothing else widens access.
+- No generic HTTP, shell, file-write or patch tool exists; the three execution tools take identifiers and expected hashes only (never URL, body, path, state or approval) and each requires a host dialog naming exactly what happens; a review confirmation, app button, Agent statement or argument never authorizes.
+- Owner policy (`activation`) lives only in the owner config file; defaults DISABLED; it enables nothing by itself.
+- Responses are untrusted data: parsed strictly against the exact payload, rendered as text; a pasted response is owner-provided evidence recorded only after a host-confirmed origin statement.
+- Durable records hold no payload values, source or secrets; no preimage backups; no rollback; no Git mutation.
+- Development rule unchanged: no request to a real Beymen host from code or tests (loopback test servers only); the first real request is the owner-approved test.
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

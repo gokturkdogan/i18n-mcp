@@ -101,7 +101,7 @@ const EXPECTED_JSON = JSON.stringify(
     [
       [1, 1],
       [3, 2],
-    ].map(([storeId, tenantId]) => ({ key, storeId, tenantId, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] })),
+    ].map(([storeId, tenantId]) => ({ key, storeId, tenantId, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] })),
   ),
   null,
   2,
@@ -115,14 +115,14 @@ describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => 
     const p = await prepare(f.h, { draftId: f.draftId, draftRevision: f.revision, brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
     expect(p.isError, p.text).toBe(false);
     expect(p.sc.json).toBe(EXPECTED_JSON);
-    expect(p.sc.plan).toMatchObject({ workflowMode: "MANUAL_EXPORT", counts: { logicalKeys: 3, brands: 2, records: 6, languageValues: 12 }, destination: null, remoteVerification: { status: "NOT_CHECKED", rows: 6 }, lastModifiedId: { value: 1, status: "PROVISIONAL_UNVERIFIED" }, gate: { status: "BLOCKED" } });
+    expect(p.sc.plan).toMatchObject({ workflowMode: "MANUAL_EXPORT", counts: { logicalKeys: 3, brands: 2, records: 6, languageValues: 12 }, destination: null, remoteVerification: { status: "NOT_CHECKED", rows: 6 }, lastModifiedId: { value: 0, status: "OWNER_CONFIRMED" }, gate: { status: "BLOCKED" } });
     expect(p.text).toMatch(/3 logical key\(s\) × 2 brand\(s\) = 6 records, 12 language values/);
     const ex = await call(f.h, "localization_get_payload_plan", { planId: p.sc.plan?.planId, section: "export" });
     // The first content item is exactly the JSON array — nothing else (no diagnostics, no fences, no footer).
     expect(ex.content[0]?.text).toBe(EXPECTED_JSON);
     expect(Object.keys((JSON.parse(ex.content[0]?.text ?? "[]") as Array<Record<string, unknown>>)[0] ?? {})).toEqual(["key", "storeId", "tenantId", "lastModifiedId", "tag", "values"]);
     expect(ex.content[1]?.text).toMatch(/NOT verified against remote localization records/);
-    expect(ex.sc.plan?.export.warnings.join(" ")).toMatch(/remote verification NOT_CHECKED/);
+    expect(ex.sc.plan?.export.warnings.join(" ")).toMatch(/the API upserts: submitting this JSON updates existing remote records/);
     expect(snapshotRepo(f.repo.root)).toEqual(before);
     expect(blockedAttempts).toEqual([]);
   });
@@ -167,15 +167,18 @@ describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => 
     expect((await call(f.h, "localization_validate_payload_plan", { planId: custom.planId, expectedFingerprint: a.fingerprint })).sc.status).toBe("FINGERPRINT_MISMATCH");
   });
 
-  it("AC-060 destination policy: default is allowlisted but plain HTTP and unapproved; custom URLs need the owner file; invalid syntax is reported; execution always BLOCKED", async () => {
+  it("AC-060 destination policy: the default is allowlisted with authorized internal HTTP (owner decision) but never approved by itself; custom URLs need the owner file; invalid syntax is reported; without the owner storage policy direct submission stays BLOCKED (P7)", async () => {
     const home = makeTempDir("lmcp-home-");
     const f = await setup(home);
     const base = { draftId: f.draftId, draftRevision: f.revision, brandIds: ["beymen"], workflowMode: "DIRECT_API_SUBMISSION" };
     const def = (await prepare(f.h, base)).sc;
     expect(def.plan?.destination).toMatchObject({ canonical: DEFAULT_LOCALIZATION_ENDPOINT, allowlisted: true, allowlistSource: "COMPILED_IN_OWNER_DEFAULT", transport: "PLAIN_HTTP", approvedForLiveExecution: false });
     const unmet = (p?: Plan) => p?.gate.prerequisites.filter((x) => x.status === "NOT_SATISFIED").map((x) => x.id);
-    expect(unmet(def.plan)).toEqual(["P5", "P6", "P7", "P8"]);
-    expect(def.missingApiEvidence?.length).toBe(16);
+    // Activation: the owner API contract is established (no P5) and the default's HTTP is authorized (no P6); only the
+    // owner storage policy for durable records and locks (P7) is missing in this harness.
+    expect(unmet(def.plan)).toEqual(["P7"]);
+    expect(def.plan?.destination).toMatchObject({ transportAcceptable: true });
+    expect(def.missingApiEvidence?.length).toBe(5);
     const custom = (await prepare(f.h, { ...base, endpoint: "https://l10n.example.invalid/api/bulkupsert" })).sc.plan;
     expect(custom?.destination).toMatchObject({ allowlisted: false, transport: "HTTPS" });
     // Owner-controlled destinations file (outside the repository) allowlists the exact URL; still not approved.
@@ -185,7 +188,7 @@ describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => 
     chmodSync(file, 0o600);
     const owned = (await prepare(f.h, { ...base, endpoint: "https://l10n.example.invalid/api/bulkupsert" })).sc.plan;
     expect(owned?.destination).toMatchObject({ allowlisted: true, allowlistSource: "OWNER_DESTINATIONS_FILE", approvedForLiveExecution: false });
-    expect(unmet(owned)).toEqual(["P5", "P6", "P8"]);
+    expect(unmet(owned)).toEqual(["P7"]);
     // Changing the owner file after planning makes the plan stale (destination identity is re-checked).
     writeFileSync(file, JSON.stringify({ version: 1, destinations: [] }));
     expect((await call(f.h, "localization_validate_payload_plan", { planId: owned?.planId })).sc.reasons?.map((r) => r.code)).toContain("DESTINATION_POLICY_CHANGED");

@@ -68,7 +68,7 @@ describe("PHASE 03.1 payload export demo tools", () => {
     const json = sc.preview?.json as string;
     expect(text).toContain(json);
     const parsed = JSON.parse(json) as Array<Record<string, unknown>>;
-    expect(parsed[0]).toEqual({ key: "diagnosticDiscoverKey", storeId: 1, tenantId: 1, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
+    expect(parsed[0]).toEqual({ key: "diagnosticDiscoverKey", storeId: 1, tenantId: 1, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
     expect(parsed.map((p) => `${p.tenantId as number}/${p.storeId as number}`)).toEqual(["1/1", "2/3", "1/1", "2/3"]);
   });
 

@@ -179,3 +179,10 @@ The fallback's weaker review experience (summary in dialog, details in chat) is 
 
 No UI change. The PHASE 10 end-to-end test (AC-111) drives the production review page's server contract through the official MCP Apps `AppBridge`/`App` pair (native structured result, app-originated updates, Apply, narrowing, brands, tags, endpoint, source diff, confirmation). It is synthetic protocol evidence, not Cursor GUI evidence (BLK-007).
 
+## 8. Activation UI (no redesign)
+
+- Section G "Send to API (POST, host-confirmed)": enabled only when the server reports `directSubmission.enabled` (DIRECT mode, allowlisted destination with authorized transport, owner policy, current plan, no earlier send/export of this payload). Pressing it prepares the operation if needed and calls `localization_execute_api_submission`; the HOST dialog shows endpoint, method, brands, tags, record count, payload hash and the upsert effect.
+- Section H "Replace source text (host-confirmed)": enabled only when `sourceReplacement.enabled` (complete confirmed response bound to the current diff, owner writer policy, durable records).
+- Section I: "Prepare operation for the current payload", a bounded (1 MB) paste field + "Validate pasted response (host-confirmed)" enabled only when `manualResponse.enabled` (exported payload, no confirmed response yet), and response status lines (expected / confirmed / missing-mismatched / unresolved, outcome, origin).
+- The view sends identifiers and expected hashes only; all response- and source-derived text is rendered with `textContent`. Native/fallback delivery, Cursor dialogs and clipboard remain owner-verified items (BLK-007).
+

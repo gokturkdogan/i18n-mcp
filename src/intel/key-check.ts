@@ -119,7 +119,7 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     indexCoverage: ctx.index?.coverage.status ?? "FAILED",
     messageSources: ctx.index?.coverage.messageSources ? { ...ctx.index.coverage.messageSources } : { repositoryLocal: "UNKNOWN", runtimeLoading: "UNKNOWN", remoteApiChecked: false, remote: "NOT_CHECKED" },
     availability: "NOT_ESTABLISHED",
-    remoteVerification: { status: "NOT_CHECKED", reasons: [{ code: "REMOTE_VERIFICATION_NOT_PERFORMED", detail: "remote key existence is verified only by a future approved API contract (PHASE 06)" }] },
+    remoteVerification: { status: "NOT_CHECKED", reasons: [{ code: "REMOTE_VERIFICATION_NOT_PERFORMED", detail: "remote key existence is never checked (no remote lookup; bulkupsert upserts an existing remote record)" }] },
     remoteApi: "NOT_CHECKED",
     sessionReservations: "NOT_CHECKED (PHASE 05)",
   };

@@ -42,6 +42,11 @@ export interface ReviewServerState {
   separation: Record<string, string>;
   directSubmissionReasons: string[];
   sourceReplacementReason: string;
+  /** Server-computed availability (activation): the view only enables the buttons; every action is host-confirmed. */
+  directSubmissionEnabled: boolean;
+  sourceReplacementEnabled: boolean;
+  manualResponseEnabled: boolean;
+  manualResponseReason: string;
   /** PHASE 08 source diff preview (server-built, inert text) or null. */
   replacement: null | {
     replacementPlanId: string;
@@ -61,10 +66,12 @@ export interface ReviewServerState {
     operationId: string;
     state: string;
     terminal: boolean;
-    evidenceClass: string;
     workflowMode: string;
     currentPlan: boolean;
-    remote: { outcome: string; expected: number; verified: number; failed: number; conflicts: number; unresolved: number };
+    payloadSha256: string;
+    replacementPlanId: string | null;
+    replacementFingerprint: string | null;
+    remote: { outcome: string; origin: string; expected: number; confirmed: number; missingOrMismatched: number; unresolved: number };
     replacement: { status: string; affectedFiles: number; written: number; failed: number; notAttempted: number };
     recoveryRequired: boolean;
     blockers: string[];
@@ -134,6 +141,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
   const sep = (v.separation ?? {}) as Record<string, string>;
   const ds = (v.directSubmission ?? {}) as Record<string, unknown>;
   const sr = (v.sourceReplacement ?? {}) as Record<string, unknown>;
+  const mr = (v.manualResponse ?? {}) as Record<string, unknown>;
   const build = (v.build ?? {}) as Record<string, unknown>;
   const rep = (v.replacement ?? null) as Record<string, unknown> | null;
   const op = (v.operation ?? null) as Record<string, unknown> | null;
@@ -162,6 +170,10 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       separation: sep,
       directSubmissionReasons: Array.isArray(ds.reasons) ? ds.reasons.map(String) : [],
       sourceReplacementReason: typeof sr.reason === "string" ? sr.reason : "",
+      directSubmissionEnabled: ds.enabled === true,
+      sourceReplacementEnabled: sr.enabled === true,
+      manualResponseEnabled: mr.enabled === true,
+      manualResponseReason: typeof mr.reason === "string" ? mr.reason : "",
       replacement: rep !== null && typeof rep === "object" && typeof rep.fingerprint === "string" && typeof rep.replacementPlanId === "string" && Array.isArray(rep.files) && Array.isArray(rep.blocked) ? (rep as unknown as ReviewServerState["replacement"]) : null,
       replacementIssues: Array.isArray(v.replacementIssues) ? v.replacementIssues.map(String) : [],
       operation: op !== null && typeof op === "object" && typeof op.operationId === "string" && typeof op.state === "string" && op.remote !== null && typeof op.remote === "object" && op.replacement !== null && typeof op.replacement === "object" ? (op as unknown as ReviewServerState["operation"]) : null,
@@ -235,7 +247,9 @@ export type ReviewEvent =
   | { type: "request-failed"; revision: number; error: string }
   | { type: "copy-result"; method: string | null }
   | { type: "confirm-sent" }
-  | { type: "confirm-result"; isError: boolean; structured: unknown; error: string | null };
+  | { type: "confirm-result"; isError: boolean; structured: unknown; error: string | null }
+  /** After an execution action: fetch the authoritative server state again (nothing else changes locally). */
+  | { type: "refresh" };
 
 /** Arguments of the next localization_update_review request (null when nothing has to be sent). */
 export function nextReviewArguments(s: ReviewViewState): Record<string, unknown> | null {
@@ -273,16 +287,32 @@ export function visibleReplacement(s: ReviewViewState): ReviewServerState["repla
 }
 
 /**
- * Display lines for the operation section. Only COMPLETED is a success; unknown, partial, in-progress and recovery
- * states are spelled out as NOT a success; synthetic evidence is labelled.
+ * Display lines for the operation section. Only COMPLETED and a confirmed response are successes; unknown, partial,
+ * in-progress and recovery states are spelled out as NOT a success. A confirmed response never claims new creation.
  */
 export function operationLines(op: ReviewServerState["operation"]): string[] {
-  if (!op) return ["No localization operation has been prepared from this review (localization_prepare_operation)."];
+  if (!op) return ["No localization operation has been prepared from this review yet."];
   const verdict =
-    op.state === "COMPLETED" ? "completed" : op.state === "REMOTE_OUTCOME_UNKNOWN" ? "UNKNOWN remote outcome — NOT a success" : op.state === "REMOTE_PARTIAL" ? "PARTIAL — NOT a success" : op.state === "RECOVERY_REQUIRED" ? "RECOVERY REQUIRED — NOT a success" : op.state.endsWith("IN_PROGRESS") ? "in progress — NOT a success" : op.terminal ? "ended without success" : "pending";
+    op.state === "COMPLETED"
+      ? "completed"
+      : op.state === "DIRECT_RESPONSE_CONFIRMED"
+        ? "API response confirmed every record (created or updated)"
+        : op.state === "MANUAL_RESPONSE_CONFIRMED"
+          ? "pasted response confirmed every record (owner-provided evidence)"
+          : op.state === "REMOTE_OUTCOME_UNKNOWN"
+            ? "UNKNOWN remote outcome — NOT a success"
+            : op.state === "REMOTE_PARTIAL"
+              ? "PARTIAL — NOT a success"
+              : op.state === "RECOVERY_REQUIRED"
+                ? "RECOVERY REQUIRED — NOT a success"
+                : op.state.endsWith("IN_PROGRESS")
+                  ? "in progress — NOT a success"
+                  : op.terminal
+                    ? "ended without success"
+                    : "pending";
   return [
-    "Operation " + op.operationId + ": " + op.state + " (" + verdict + ")" + (op.evidenceClass === "SYNTHETIC_TEST" ? " · SYNTHETIC evidence" : "") + (op.currentPlan ? "" : " · for an earlier payload (historical)"),
-    "Remote records: " + op.remote.verified + " of " + op.remote.expected + " verified · " + op.remote.failed + " failed · " + op.remote.conflicts + " conflict(s) · " + op.remote.unresolved + " unresolved (" + op.remote.outcome + ")",
+    "Operation " + op.operationId + ": " + op.state + " (" + verdict + ")" + (op.currentPlan ? "" : " · for an earlier payload (historical)"),
+    "Response status: " + op.remote.outcome + (op.remote.origin === "MANUAL_RESPONSE" ? " (pasted, host-confirmed)" : op.remote.origin === "DIRECT_RESPONSE" ? " (direct)" : "") + " · expected " + op.remote.expected + " · confirmed " + op.remote.confirmed + " · missing/mismatched " + op.remote.missingOrMismatched + " · unresolved " + op.remote.unresolved,
     "Source replacement: " + op.replacement.status + " · " + op.replacement.affectedFiles + " affected file(s) · " + op.replacement.written + " written · " + op.replacement.failed + " failed · " + op.replacement.notAttempted + " not attempted" + (op.recoveryRequired ? " · RECOVERY REQUIRED" : ""),
     ...op.blockers.map((b) => "Blocker: " + b),
   ];
@@ -388,6 +418,8 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
       return { ...s, copy: e.method ? "copied (" + e.method + ")" : "not copied — select the JSON text manually" };
     case "confirm-sent":
       return { ...s, confirm: { status: "pending", detail: "Waiting for the host confirmation dialog…" } };
+    case "refresh":
+      return { ...s, refresh: true };
     case "confirm-result": {
       if (e.error) return { ...s, confirm: { status: "error", detail: e.error }, refresh: true };
       const r = (e.structured ?? {}) as Record<string, unknown>;

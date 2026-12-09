@@ -22,7 +22,7 @@ const CHANGED = (REPLACE_BASELINE[PD] as string).replace("    <p>Ürün Açıkla
 interface Op {
   code?: string;
   details?: { operationId?: string };
-  operation: { operationId: string; state: string; evidenceClass: string; brands: string[]; tags: string[]; replacementPlan: { files: number } | null; remote: { expected: number; outcome: string; productionEligible: boolean }; replacement: { status: string; affectedFiles: number }; sourceEvidence: string; blockers: string[] };
+  operation: { operationId: string; state: string; brands: string[]; tags: string[]; replacementPlan: { files: number } | null; remote: { expected: number; outcome: string; productionEligible: boolean }; replacement: { status: string; affectedFiles: number }; sourceEvidence: string; blockers: string[] };
 }
 
 async function setup(homedir?: string) {
@@ -45,7 +45,7 @@ describe("PHASE 09 operation tools (AC-096…AC-101)", { timeout: 150_000 }, () 
     const before = snapshotRepo(f.repo.root);
     const op = await f.prepare();
     expect(op.isError, op.text).toBe(false);
-    expect(op.sc.operation).toMatchObject({ state: "PREPARED", evidenceClass: "PRODUCTION", brands: ["beymen", "network"], tags: ["atlas"], replacementPlan: { files: 1 }, remote: { expected: 6, outcome: "NOT_CHECKED", productionEligible: false }, replacement: { status: "NOT_STARTED", affectedFiles: 1 } });
+    expect(op.sc.operation).toMatchObject({ state: "PREPARED", brands: ["beymen", "network"], tags: ["atlas"], replacementPlan: { files: 1 }, remote: { expected: 6, outcome: "NOT_SUBMITTED", origin: "NONE", confirmed: 0 }, replacement: { status: "NOT_STARTED", affectedFiles: 1 } });
     expect((await f.prepare()).sc).toMatchObject({ code: "OPERATION_EXISTS", details: { operationId: op.sc.operation.operationId } });
     expect((await call(f.h, "localization_prepare_operation", { planId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", expectedFingerprint: "x" })).sc).toMatchObject({ code: "PLAN_NOT_FOUND" });
     expect((await f.prepare({ expectedFingerprint: "wrong" })).sc).toMatchObject({ code: "PLAN_NOT_READY" });
@@ -73,9 +73,10 @@ describe("PHASE 09 operation tools (AC-096…AC-101)", { timeout: 150_000 }, () 
     expect((await payloadOf(g.h, b)).sc.operation.state).toBe("EXPORTED");
     g.repo.write(PD, CHANGED.replace("Keşfet", "Keşfet!"));
     const t = await status(g.h, b, true);
-    expect(t.sc.operation).toMatchObject({ state: "AWAITING_REMOTE_VERIFICATION", sourceEvidence: "STALE" });
+    // Activation: an exported operation waits in EXPORTED for a pasted bulkupsert response (no read-back exists).
+    expect(t.sc.operation).toMatchObject({ state: "EXPORTED", sourceEvidence: "STALE" });
     expect(t.sc.operation.blockers.join(" ")).toMatch(/source evidence changed after export/);
-    expect(new Set(t.sc.records.map((r) => r.state))).toEqual(new Set(["UNSUPPORTED_VERIFICATION"]));
+    expect(new Set(t.sc.records.map((r) => r.state))).toEqual(new Set(["NOT_SUBMITTED"]));
   });
 
   it("AC-098 exact JSON retained as a labelled historical payload after supersession; original brands and tags kept; bounded retention; nothing persisted", async () => {
@@ -150,7 +151,7 @@ describe("PHASE 09 operation tools (AC-096…AC-101)", { timeout: 150_000 }, () 
     expect(a).toMatchObject({ operation: null, operationCount: 0 });
     const op = await call<Op>(h, "localization_prepare_operation", { planId: a.plan?.planId, expectedFingerprint: a.plan?.fingerprint });
     const b = (await update({})).sc;
-    expect(b.operation).toMatchObject({ operationId: op.sc.operation.operationId, state: "PREPARED", currentPlan: true, remote: { expected: 3, verified: 0 }, replacement: { status: "NOT_PLANNED" } });
+    expect(b.operation).toMatchObject({ operationId: op.sc.operation.operationId, state: "PREPARED", currentPlan: true, remote: { expected: 3, confirmed: 0, outcome: "NOT_SUBMITTED" }, replacement: { status: "NOT_PLANNED" } });
     const c = (await update({ tags: ["atlas", "x1"] })).sc;
     expect(c.operation).toMatchObject({ operationId: op.sc.operation.operationId, currentPlan: false });
     expect(c.plan?.json).toContain('"x1"');

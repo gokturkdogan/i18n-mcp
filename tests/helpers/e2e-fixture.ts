@@ -221,7 +221,7 @@ export const BRAND_CONTRACT: Array<[string, number, number]> = [
 /** The exact request body for the given brands (registry order) and tags: logical keys × brands, `JSON.stringify(…, null, 2)`. */
 export function expectedPayload(rows: Array<[string, string, string]>, brands: Array<[number, number]>, tags: string[]): string {
   return JSON.stringify(
-    rows.flatMap(([key, tr, en]) => brands.map(([tenantId, storeId]) => ({ key, storeId, tenantId, lastModifiedId: 1, tag: tags, values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] }))),
+    rows.flatMap(([key, tr, en]) => brands.map(([tenantId, storeId]) => ({ key, storeId, tenantId, lastModifiedId: 0, tag: tags, values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] }))),
     null,
     2,
   );

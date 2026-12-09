@@ -28,7 +28,9 @@ describe("configuration (OD-020)", () => {
     if (!result.ok) return;
     expect(result.fileFound).toBe(false);
     expect(result.config).toEqual(defaultConfig());
-    expect(result.config.api.mode).toBe("disabled");
+    // Activation: no field authorizes execution; the owner activation policy defaults to DISABLED.
+    expect(result.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED" });
+    expect(result.config.api).toMatchObject({ timeoutMs: 30_000, maxResponseBytes: 1024 * 1024 });
     expect(result.configPath).toBe(join(home, ".config", "localization-mcp", "config.json"));
   });
 

@@ -63,13 +63,60 @@ export function confirmationMessage(p: PayloadPlan, code: string, repoName: stri
     ...(p.entries.length > 12 ? [`  … ${p.entries.length - 12} more`] : []),
     `Brands: ${p.brands.map((b) => `${b.displayName} (${b.tenantId}/${b.storeId})`).join(", ")}`,
     `Tags: ${p.tags.join(", ")} · Records: ${p.counts.records} · Body SHA-256: ${p.sha256.slice(0, 16)}…`,
-    `Mode: ${p.workflowMode}${p.destination ? ` · Endpoint: ${p.destination.canonical ?? p.destination.entered ?? "(invalid)"} (live execution NOT approved by this dialog)` : ""}`,
+    `Mode: ${p.workflowMode}${p.destination ? ` · Endpoint: ${p.destination.canonical ?? p.destination.entered ?? "(invalid)"} (NOT sent by this dialog: sending needs its own confirmation)` : ""}`,
     source
-      ? `Source diff (preview only; source replacement is DISABLED): ${source.replacements} replacement(s) in ${source.files} file(s), ${source.additions} binding/import addition(s), ${source.blocked} blocked · diff fingerprint ${source.fingerprint.slice(0, 16)}`
-      : "Source diff: not available for this review (source replacement is DISABLED).",
+      ? `Source diff (preview; replacing needs its own confirmation): ${source.replacements} replacement(s) in ${source.files} file(s), ${source.additions} binding/import addition(s), ${source.blocked} blocked · diff fingerprint ${source.fingerprint.slice(0, 16)}`
+      : "Source diff: not available for this review.",
     ...(p.extraction.coverage === "PARTIAL" ? ["Coverage: PARTIAL — some changed text could not be processed automatically and is NOT in this plan."] : []),
-    "Remote key uniqueness was NOT checked. Confirming records your review of exactly this plan; any later change invalidates it.",
+    "The API upserts (existing remote records with these keys would be updated). Confirming records your review of exactly this plan — it sends nothing and changes no file; any later change invalidates it.",
   ].join("\n");
+}
+
+export interface HostConfirmationField {
+  key: string;
+  title: string;
+  description: string;
+}
+
+/**
+ * Shared trusted host-dialog core (review confirmation and the two execution confirmations). Only an `accept` with
+ * every required boolean ticked confirms; everything else confirms nothing and is never retried automatically.
+ */
+export async function runHostConfirmation(options: {
+  clientCapabilities: ClientCapabilities | undefined;
+  elicit: ElicitFn;
+  timeoutMs: number;
+  message: string;
+  fields: readonly HostConfirmationField[];
+  signal?: AbortSignal;
+}): Promise<{ outcome: ReviewConfirmationOutcome; detail: string; values: Record<string, boolean> | null }> {
+  if (!elicitationFormSupported(options.clientCapabilities)) return { outcome: "unsupported", detail: "The client did not advertise form elicitation; no dialog was requested.", values: null };
+  const properties: Record<string, { type: "boolean"; title: string; description: string; default: boolean }> = {};
+  for (const f of options.fields) properties[f.key] = { type: "boolean", title: f.title, description: f.description, default: false };
+  let result: { action: string; content?: Record<string, unknown> | undefined };
+  try {
+    result = await options.elicit(
+      { mode: "form", message: options.message, requestedSchema: { type: "object", properties, required: Object.keys(properties) } },
+      options.signal ? { timeout: options.timeoutMs, signal: options.signal } : { timeout: options.timeoutMs },
+    );
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof SdkError && error.code === SdkErrorCode.ConnectionClosed)) return { outcome: "aborted", detail: "The call was cancelled or the connection closed while the dialog was pending.", values: null };
+    if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) return { outcome: "timed_out", detail: `No answer within ${options.timeoutMs} ms.`, values: null };
+    if (error instanceof SdkError && error.code === SdkErrorCode.InvalidResult) return { outcome: "invalid", detail: "The client's response failed protocol validation.", values: null };
+    if (error instanceof ProtocolError && error.code === (ProtocolErrorCode.InvalidParams as number)) return { outcome: "invalid", detail: `Malformed confirmation response: ${error.message}`, values: null };
+    if (error instanceof ProtocolError && error.code === (ProtocolErrorCode.MethodNotFound as number)) return { outcome: "unsupported", detail: "The client rejected the elicitation request as unknown.", values: null };
+    if (error instanceof ProtocolError || error instanceof SdkError) return { outcome: "unknown", detail: `Elicitation failed: ${error.message}`, values: null };
+    throw error;
+  }
+  if (result.action === "decline") return { outcome: "declined", detail: "The developer declined.", values: null };
+  if (result.action === "cancel") return { outcome: "cancelled", detail: "The dialog was cancelled or dismissed.", values: null };
+  if (result.action !== "accept") return { outcome: "invalid", detail: "Unrecognized elicitation action.", values: null };
+  const c = result.content ?? {};
+  const vals = Object.keys(properties).map((k) => c[k]);
+  if (vals.some((v) => typeof v !== "boolean")) return { outcome: "invalid", detail: "Accepted, but a required confirmation field was missing or not a boolean.", values: null };
+  const values = Object.fromEntries(Object.keys(properties).map((k) => [k, c[k] === true]));
+  if (vals.some((v) => v !== true)) return { outcome: "accepted_unconfirmed", detail: "Accepted without ticking every required confirmation: not a confirmation.", values };
+  return { outcome: "accepted", detail: "Accepted with every required confirmation ticked.", values };
 }
 
 export async function runReviewElicitation(options: {
@@ -80,34 +127,12 @@ export async function runReviewElicitation(options: {
   partial: boolean;
   signal?: AbortSignal;
 }): Promise<{ outcome: ReviewConfirmationOutcome; detail: string; acknowledgements: { reviewedExactPlan: boolean; translationsReviewed: boolean; partialCoverageAcknowledged: boolean | null } | null }> {
-  if (!elicitationFormSupported(options.clientCapabilities)) return { outcome: "unsupported", detail: "The client did not advertise form elicitation; no dialog was requested.", acknowledgements: null };
-  const properties: Record<string, { type: "boolean"; title: string; description: string; default: boolean }> = {
-    [FIELD_REVIEWED]: { type: "boolean", title: "I reviewed exactly this localization plan (same review code)", description: "Keys, Turkish and English values, brands, tags and the JSON body shown in the review.", default: false },
-    [FIELD_TRANSLATIONS]: { type: "boolean", title: "I reviewed the English translations and key names", description: "Linguistic suitability and naming; the server only checks structure and local key rules.", default: false },
-  };
-  if (options.partial) properties[FIELD_PARTIAL] = { type: "boolean", title: "I acknowledge the extraction is PARTIAL", description: "Some changed text was not processed automatically and is not part of this plan.", default: false };
-  let result: { action: string; content?: Record<string, unknown> | undefined };
-  try {
-    result = await options.elicit(
-      { mode: "form", message: options.message, requestedSchema: { type: "object", properties, required: Object.keys(properties) } },
-      options.signal ? { timeout: options.timeoutMs, signal: options.signal } : { timeout: options.timeoutMs },
-    );
-  } catch (error) {
-    if (options.signal?.aborted || (error instanceof SdkError && error.code === SdkErrorCode.ConnectionClosed)) return { outcome: "aborted", detail: "The call was cancelled or the connection closed while the dialog was pending.", acknowledgements: null };
-    if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) return { outcome: "timed_out", detail: `No answer within ${options.timeoutMs} ms.`, acknowledgements: null };
-    if (error instanceof SdkError && error.code === SdkErrorCode.InvalidResult) return { outcome: "invalid", detail: "The client's response failed protocol validation.", acknowledgements: null };
-    if (error instanceof ProtocolError && error.code === (ProtocolErrorCode.InvalidParams as number)) return { outcome: "invalid", detail: `Malformed confirmation response: ${error.message}`, acknowledgements: null };
-    if (error instanceof ProtocolError && error.code === (ProtocolErrorCode.MethodNotFound as number)) return { outcome: "unsupported", detail: "The client rejected the elicitation request as unknown.", acknowledgements: null };
-    if (error instanceof ProtocolError || error instanceof SdkError) return { outcome: "unknown", detail: `Elicitation failed: ${error.message}`, acknowledgements: null };
-    throw error;
-  }
-  if (result.action === "decline") return { outcome: "declined", detail: "The developer declined.", acknowledgements: null };
-  if (result.action === "cancel") return { outcome: "cancelled", detail: "The dialog was cancelled or dismissed.", acknowledgements: null };
-  if (result.action !== "accept") return { outcome: "invalid", detail: "Unrecognized elicitation action.", acknowledgements: null };
-  const c = result.content ?? {};
-  const vals = Object.keys(properties).map((k) => c[k]);
-  if (vals.some((v) => typeof v !== "boolean")) return { outcome: "invalid", detail: "Accepted, but a required confirmation field was missing or not a boolean.", acknowledgements: null };
-  const acknowledgements = { reviewedExactPlan: c[FIELD_REVIEWED] === true, translationsReviewed: c[FIELD_TRANSLATIONS] === true, partialCoverageAcknowledged: options.partial ? c[FIELD_PARTIAL] === true : null };
-  if (vals.some((v) => v !== true)) return { outcome: "accepted_unconfirmed", detail: "Accepted without ticking every required confirmation: not a confirmation.", acknowledgements };
-  return { outcome: "accepted", detail: "Accepted with every required confirmation ticked.", acknowledgements };
+  const fields: HostConfirmationField[] = [
+    { key: FIELD_REVIEWED, title: "I reviewed exactly this localization plan (same review code)", description: "Keys, Turkish and English values, brands, tags and the JSON body shown in the review." },
+    { key: FIELD_TRANSLATIONS, title: "I reviewed the English translations and key names", description: "Linguistic suitability and naming; the server only checks structure and local key rules." },
+    ...(options.partial ? [{ key: FIELD_PARTIAL, title: "I acknowledge the extraction is PARTIAL", description: "Some changed text was not processed automatically and is not part of this plan." }] : []),
+  ];
+  const r = await runHostConfirmation({ clientCapabilities: options.clientCapabilities, elicit: options.elicit, timeoutMs: options.timeoutMs, message: options.message, fields, ...(options.signal ? { signal: options.signal } : {}) });
+  const acknowledgements = r.values ? { reviewedExactPlan: r.values[FIELD_REVIEWED] === true, translationsReviewed: r.values[FIELD_TRANSLATIONS] === true, partialCoverageAcknowledged: options.partial ? r.values[FIELD_PARTIAL] === true : null } : null;
+  return { outcome: r.outcome, detail: r.detail, acknowledgements };
 }

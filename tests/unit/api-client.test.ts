@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { classifyResponse, prepareRequest, REQUEST_HEADERS, sendBulkUpsert, type PreparedRequest } from "../../src/api/client.js";
 import { buildBulkUpsertPayload, type BuiltPayload } from "../../src/payload/builder.js";
 import { DEFAULT_LOCALIZATION_ENDPOINT } from "../../src/payload/endpoint.js";
-import { json, scriptedTransport, SYNTHETIC_CONTRACT } from "../helpers/synthetic-api.js";
+import { upsertResponse } from "../helpers/bulkupsert-server.js";
+import { json, scriptedTransport } from "../helpers/synthetic-api.js";
 
-/** PHASE 06 API client foundation with an INJECTED SYNTHETIC transport (no network exists in src/). */
+/**
+ * API client with an injected in-memory transport. Responses follow the OWNER-SUPPLIED bulkupsert success contract
+ * (activation milestone); two-language responses are synthetic (the owner example returned one language).
+ */
 
 const built = buildBulkUpsertPayload({
   entries: [
@@ -14,14 +18,15 @@ const built = buildBulkUpsertPayload({
   brandIds: ["beymen", "network"],
   tags: ["atlas", "cop_locales"],
 }) as BuiltPayload;
-const req: PreparedRequest = prepareRequest(built, DEFAULT_LOCALIZATION_ENDPOINT);
-const opts = { timeoutMs: 1_000, maxResponseBytes: 64 * 1024, contract: SYNTHETIC_CONTRACT };
-const results = (result: "CREATED" | "ALREADY_EXISTS" | "FAILED" | ((i: number) => "CREATED" | "ALREADY_EXISTS" | "FAILED")) => json({ results: built.payload.map((r, i) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: typeof result === "function" ? result(i) : result })) });
+const expected = built.payload.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, tr: r.values[0].value, en: r.values[1].value, tags: r.tag }));
+const req: PreparedRequest = prepareRequest({ json: built.json, sha256: built.sha256, expected }, DEFAULT_LOCALIZATION_ENDPOINT);
+const opts = { timeoutMs: 1_000, maxResponseBytes: 64 * 1024 };
+const bytes = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, "utf8"));
 const ok = (status: number, body: Uint8Array) => scriptedTransport(() => ({ kind: "response", status, body, finalUrl: DEFAULT_LOCALIZATION_ENDPOINT }));
 
 describe("REQ-API-012 request construction (exact body, exact headers, one attempt)", () => {
-  it("POSTs exactly the plan bytes with exactly the owner headers, once", async () => {
-    const t = ok(200, results("CREATED"));
+  it("AC-131 POSTs exactly the plan bytes with exactly the owner headers (no authentication), once; lastModifiedId 0", async () => {
+    const t = ok(200, bytes(upsertResponse(built.json)));
     await sendBulkUpsert(req, t.transport, opts);
     expect(t.calls).toHaveLength(1);
     const c = t.calls[0];
@@ -30,54 +35,49 @@ describe("REQ-API-012 request construction (exact body, exact headers, one attem
     expect(c?.headers).toEqual({ accept: "*/*", "Content-Type": "application/json" });
     expect(REQUEST_HEADERS).toEqual(c?.headers);
     expect(Buffer.from(c?.body ?? []).toString("utf8")).toBe(built.json);
-    expect(JSON.parse(built.json)).toEqual(built.payload);
+    expect(built.payload.every((r) => r.lastModifiedId === 0)).toBe(true);
   });
 
   it("refuses a body that does not match the plan hash (no request is made)", async () => {
-    expect(() => prepareRequest({ ...built, sha256: "0".repeat(64) }, DEFAULT_LOCALIZATION_ENDPOINT)).toThrow(/does not match/);
-    const t = ok(200, results("CREATED"));
+    expect(() => prepareRequest({ json: built.json, sha256: "0".repeat(64), expected }, DEFAULT_LOCALIZATION_ENDPOINT)).toThrow(/does not match/);
+    const t = ok(200, bytes(upsertResponse(built.json)));
     const tampered: PreparedRequest = { ...req, body: new Uint8Array(Buffer.from(built.json.replace("Keşfet", "Kesfet"), "utf8")) };
     expect(await sendBulkUpsert(tampered, t.transport, opts)).toMatchObject({ classification: "NOT_SENT", mutationOutcome: "NOT_SENT" });
     expect(t.calls).toHaveLength(0);
   });
 });
 
-describe("REQ-API-013 conservative response classification (SYNTHETIC contract; never real API evidence)", () => {
-  it("without an established contract an HTTP 2xx is NOT verified creation", async () => {
-    const r = await sendBulkUpsert(req, ok(200, json({ ok: true })).transport, { ...opts, contract: null });
-    expect(r).toMatchObject({ classification: "SUCCESS_STATUS_UNVERIFIED", mutationOutcome: "UNKNOWN", replacementEligible: false, retryPermitted: false, attempts: 1, contractProvenance: "NONE" });
-    for (const [status, cls] of [[400, "REJECTED"], [401, "AUTHENTICATION_OR_AUTHORIZATION_FAILURE"], [403, "AUTHENTICATION_OR_AUTHORIZATION_FAILURE"], [409, "REMOTE_KEY_CONFLICT"], [429, "RATE_LIMITED"], [503, "SERVER_FAILURE"]] as const) {
-      expect(classifyResponse(req, status, new Uint8Array(), null), String(status)).toMatchObject({ classification: cls, mutationOutcome: "UNKNOWN", replacementEligible: false });
+describe("REQ-API-013 classification against the owner-supplied bulkupsert response contract", () => {
+  it("AC-131 a complete success response confirms every record (created or updated: upsert); incomplete responses are PARTIAL, never success", async () => {
+    const success = await sendBulkUpsert(req, ok(200, bytes(upsertResponse(built.json, { reverse: true }))).transport, opts);
+    expect(success).toMatchObject({ classification: "UPSERT_CONFIRMED", mutationOutcome: "CONFIRMED", httpStatus: 200, retryPermitted: false, attempts: 1 });
+    expect(success.analysis?.counts).toMatchObject({ expected: 4, confirmed: 4 });
+    const partial = await sendBulkUpsert(req, ok(200, bytes(upsertResponse(built.json, { drop: (r) => r.key.startsWith("campaign") }))).transport, opts);
+    expect(partial).toMatchObject({ classification: "INCOMPLETE_RESPONSE", mutationOutcome: "PARTIAL" });
+    const trOnly = await sendBulkUpsert(req, ok(200, bytes(upsertResponse(built.json, { languages: ["tr"] }))).transport, opts);
+    expect(trOnly).toMatchObject({ classification: "INCOMPLETE_RESPONSE", mutationOutcome: "PARTIAL" });
+    expect(trOnly.notes.join(" ")).toMatch(/not filled in/);
+  });
+
+  it("AC-131 isSuccess false, malformed JSON, missing upsertedDataList and non-2xx statuses are UNKNOWN (the error schema is unknown); never retried", () => {
+    expect(classifyResponse(req, 200, bytes(upsertResponse(built.json, { isSuccess: false })))).toMatchObject({ classification: "NOT_SUCCESS", mutationOutcome: "UNKNOWN" });
+    expect(classifyResponse(req, 200, bytes("<html>ok</html>"))).toMatchObject({ classification: "SUCCESS_STATUS_MALFORMED_RESPONSE", mutationOutcome: "UNKNOWN" });
+    expect(classifyResponse(req, 200, json({ isSuccess: true, data: {} }))).toMatchObject({ classification: "SUCCESS_STATUS_MALFORMED_RESPONSE", mutationOutcome: "UNKNOWN" });
+    for (const [status, cls] of [[400, "REJECTED"], [401, "AUTHENTICATION_OR_AUTHORIZATION_FAILURE"], [403, "AUTHENTICATION_OR_AUTHORIZATION_FAILURE"], [409, "REJECTED"], [429, "RATE_LIMITED"], [503, "SERVER_FAILURE"]] as const) {
+      expect(classifyResponse(req, status, bytes(upsertResponse(built.json))), String(status)).toMatchObject({ classification: cls, mutationOutcome: "UNKNOWN", retryPermitted: false });
     }
   });
 
-  it("with the synthetic contract: success, existing-key conflict, partial success, authentication, rate limiting, server failure", async () => {
-    const success = await sendBulkUpsert(req, ok(200, results("CREATED")).transport, opts);
-    // Verified only under the SYNTHETIC contract: never replacement-eligible (no ESTABLISHED contract exists).
-    expect(success).toMatchObject({ classification: "VERIFIED_SUCCESS", mutationOutcome: "VERIFIED_APPLIED", contractProvenance: "SYNTHETIC_TEST_ONLY", replacementEligible: false });
-    expect(success.notes.join(" ")).toMatch(/SYNTHETIC/);
-    expect(await sendBulkUpsert(req, ok(200, results("ALREADY_EXISTS")).transport, opts)).toMatchObject({ classification: "REMOTE_KEY_CONFLICT", mutationOutcome: "VERIFIED_NOT_APPLIED" });
-    expect(await sendBulkUpsert(req, ok(409, results((i) => (i === 0 ? "ALREADY_EXISTS" : "FAILED"))).transport, opts)).toMatchObject({ classification: "REMOTE_KEY_CONFLICT", mutationOutcome: "VERIFIED_NOT_APPLIED" });
-    expect(await sendBulkUpsert(req, ok(207, results((i) => (i < 2 ? "CREATED" : "FAILED"))).transport, opts)).toMatchObject({ classification: "PARTIAL_SUCCESS", mutationOutcome: "PARTIAL", replacementEligible: false });
-    expect(await sendBulkUpsert(req, ok(200, results("FAILED")).transport, opts)).toMatchObject({ classification: "REJECTED", mutationOutcome: "VERIFIED_NOT_APPLIED" });
-    expect(await sendBulkUpsert(req, ok(401, json({})).transport, opts)).toMatchObject({ classification: "AUTHENTICATION_OR_AUTHORIZATION_FAILURE", mutationOutcome: "VERIFIED_NOT_APPLIED" });
-    expect(await sendBulkUpsert(req, ok(429, json({})).transport, opts)).toMatchObject({ classification: "RATE_LIMITED", retryPermitted: false });
-    expect(await sendBulkUpsert(req, ok(500, json({})).transport, opts)).toMatchObject({ classification: "SERVER_FAILURE", mutationOutcome: "UNKNOWN" });
-  });
-
-  it("malformed, incomplete or oversized responses, redirects and destination substitution are UNKNOWN outcomes", async () => {
-    expect(await sendBulkUpsert(req, ok(200, new Uint8Array(Buffer.from("<html>ok</html>"))).transport, opts)).toMatchObject({ classification: "MALFORMED_RESPONSE", mutationOutcome: "UNKNOWN" });
-    const missing = json({ results: built.payload.slice(1).map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: "CREATED" })) });
-    expect(await sendBulkUpsert(req, ok(200, missing).transport, opts)).toMatchObject({ classification: "MALFORMED_RESPONSE", mutationOutcome: "UNKNOWN" });
+  it("oversized responses, redirects and destination substitution are UNKNOWN outcomes", async () => {
     expect(await sendBulkUpsert(req, ok(200, new Uint8Array(70 * 1024)).transport, opts)).toMatchObject({ classification: "RESPONSE_TOO_LARGE", mutationOutcome: "UNKNOWN" });
     const redirect = scriptedTransport(() => ({ kind: "response", status: 307, body: new Uint8Array(), finalUrl: DEFAULT_LOCALIZATION_ENDPOINT }));
     expect(await sendBulkUpsert(req, redirect.transport, opts)).toMatchObject({ classification: "REDIRECT_REJECTED", mutationOutcome: "UNKNOWN" });
     expect(redirect.calls).toHaveLength(1);
-    const moved = scriptedTransport(() => ({ kind: "response", status: 200, body: results("CREATED"), finalUrl: "https://elsewhere.example.invalid/bulkupsert" }));
+    const moved = scriptedTransport(() => ({ kind: "response", status: 200, body: bytes(upsertResponse(built.json)), finalUrl: "https://elsewhere.example.invalid/bulkupsert" }));
     expect(await sendBulkUpsert(req, moved.transport, opts)).toMatchObject({ classification: "DESTINATION_MISMATCH", mutationOutcome: "UNKNOWN" });
   });
 
-  it("timeouts and failures after sending are unknown mutation outcomes and are never retried; failures before sending are NOT_SENT", async () => {
+  it("timeouts and failures after sending are unknown and never retried; failures before sending are NOT_SENT with a VPN hint for unreachable hosts", async () => {
     const hang = scriptedTransport(() => "HANG");
     const t0 = Date.now();
     expect(await sendBulkUpsert(req, hang.transport, { ...opts, timeoutMs: 50 })).toMatchObject({ classification: "TIMEOUT", mutationOutcome: "UNKNOWN", retryPermitted: false, attempts: 1 });
@@ -87,8 +87,10 @@ describe("REQ-API-013 conservative response classification (SYNTHETIC contract; 
     const after = scriptedTransport(() => ({ kind: "error", phase: "AFTER_SEND", code: "ECONNRESET" }));
     expect(await sendBulkUpsert(req, after.transport, opts)).toMatchObject({ classification: "UNKNOWN_OUTCOME", mutationOutcome: "UNKNOWN" });
     expect(after.calls).toHaveLength(1);
-    const before = scriptedTransport(() => ({ kind: "error", phase: "BEFORE_SEND", code: "ECONNREFUSED" }));
-    expect(await sendBulkUpsert(req, before.transport, opts)).toMatchObject({ classification: "NOT_SENT", mutationOutcome: "NOT_SENT" });
+    const before = scriptedTransport(() => ({ kind: "error", phase: "BEFORE_SEND", code: "ENOTFOUND" }));
+    const ns = await sendBulkUpsert(req, before.transport, opts);
+    expect(ns).toMatchObject({ classification: "NOT_SENT", mutationOutcome: "NOT_SENT" });
+    expect(ns.notes.join(" ")).toMatch(/check the VPN/);
     const throws = { transport: () => Promise.reject(new Error("boom")) };
     expect(await sendBulkUpsert(req, throws.transport, opts)).toMatchObject({ classification: "UNKNOWN_OUTCOME", mutationOutcome: "UNKNOWN" });
   });

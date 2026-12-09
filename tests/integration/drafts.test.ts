@@ -164,7 +164,7 @@ describe("PHASE 05 translation drafts — synthetic Nuxt project (AC-050…AC-05
     expect(v.sc).toMatchObject({ status: "VALID", payloadCompatibility: { status: "COMPATIBLE", logicalEntries: 3, recordsForAllBrands: 15 } });
     // The existing single payload builder accepts the logical entries unchanged (exact owner contract).
     const built = buildBulkUpsertPayload({ entries: le.sc.logicalEntries ?? [], brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
-    expect(built.ok && built.payload[2]).toEqual({ key: "productDetail.shipping.freeShipping", storeId: 1, tenantId: 1, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Ücretsiz Kargo", languageCode: "tr" }, { value: "Free Shipping", languageCode: "en" }] });
+    expect(built.ok && built.payload[2]).toEqual({ key: "productDetail.shipping.freeShipping", storeId: 1, tenantId: 1, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Ücretsiz Kargo", languageCode: "tr" }, { value: "Free Shipping", languageCode: "en" }] });
     expect(snapshotRepo(f.repo.root)).toEqual(before);
     expect(blockedAttempts).toEqual([]);
   });

@@ -1,13 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { allowedTransition, TERMINAL_STATES, type HistoryEntry, type OperationState, type RecordVerification, type TransitionEvidence } from "./model.js";
-import type { ExpectedRecord, ReconciliationResult } from "./reconcile.js";
+
+/** One expected remote record of the exact retained payload (key × tenant/store with its values). */
+export interface ExpectedRecord {
+  key: string;
+  tenantId: number;
+  storeId: number;
+  tr: string;
+  en: string;
+}
 
 /**
  * Server-owned localization operations (PHASE 09). In memory and bounded: operations expire after `ttlMs`; when the
  * store is full the oldest TERMINAL operation is evicted — a non-terminal operation is never evicted (creation is
  * refused instead). The identity and the exact historical payload are frozen at preparation; only the lifecycle
  * state, remote verification and execution evidence change, and only through server code. Nothing is persisted:
- * the historical JSON lives as long as the operation record (OD-042 decision for durable retention pending).
+ * the historical JSON lives as long as the operation record (OD-042: bounded memory; never on disk).
  */
 
 export interface OperationIdentity {
@@ -38,13 +46,12 @@ export interface LocalizationOperation {
   expiresAt: string;
   updatedAt: string;
   state: OperationState;
-  /** SYNTHETIC_TEST once any synthetic evidence (contract, read-back, authorization) touched the operation — permanently. */
-  evidenceClass: "PRODUCTION" | "SYNTHETIC_TEST";
   identity: OperationIdentity;
   /** Exact historical payload (never regenerated). */
   payload: { json: string; sha256: string; records: ExpectedRecord[] };
-  remote: { outcome: ReconciliationResult["outcome"] | "NOT_CHECKED"; provenance: ReconciliationResult["provenance"]; productionEligible: boolean; records: RecordVerification[]; checkedAt: string | null; notes: string[] };
-  submission: { classification: string; mutationOutcome: string; httpStatus: number | null; receipt: string | null; at: string; notes: string[] } | null;
+  /** Remote outcome from the bulkupsert response (direct, or pasted and host-confirmed after a manual submission). */
+  remote: { outcome: "NOT_SUBMITTED" | "AWAITING_RESPONSE" | "CONFIRMED" | "INCOMPLETE" | "UNKNOWN"; origin: "NONE" | "DIRECT_RESPONSE" | "MANUAL_RESPONSE"; records: RecordVerification[]; checkedAt: string | null; notes: string[] };
+  submission: { classification: string; mutationOutcome: string; httpStatus: number | null; destination: string; at: string; notes: string[] } | null;
   replacement: { status: "COMPLETE" | "PARTIAL" | "FAILED_BEFORE_WRITE"; stage: string; files: FileExecutionOutcome[]; gitMetadataUnchanged: boolean | null; at: string; reasons: string[] } | null;
   submissionAttempted: boolean;
   replacementAttempted: boolean;
@@ -62,8 +69,8 @@ const describe = (e: TransitionEvidence): string => {
   switch (e.kind) {
     case "SUBMISSION_RESULT":
       return `${e.classification} (${e.mutationOutcome})`;
-    case "RECONCILIATION":
-      return `reconciliation ${e.outcome}`;
+    case "MANUAL_RESPONSE":
+      return `developer-pasted response ${e.outcome} (host-confirmed origin)`;
     case "WRITER_REPORT":
       return `writer ${e.status}, ${e.written} file(s) written`;
     case "EVIDENCE_STALE":
@@ -128,10 +135,9 @@ export function createOperationStore(options: { maxOperations: number; ttlMs: nu
         updatedAt: t,
         expiresAt: new Date(now() + options.ttlMs).toISOString(),
         state: "PREPARED",
-        evidenceClass: "PRODUCTION",
         identity: structuredClone(identity),
         payload: structuredClone(payload),
-        remote: { outcome: "NOT_CHECKED", provenance: "NONE", productionEligible: false, records: payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "NOT_CHECKED", detail: "not checked" })), checkedAt: null, notes: [] },
+        remote: { outcome: "NOT_SUBMITTED", origin: "NONE", records: payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "NOT_SUBMITTED", detail: "not submitted" })), checkedAt: null, notes: [] },
         submission: null,
         replacement: null,
         submissionAttempted: false,
@@ -186,10 +192,6 @@ export function createOperationStore(options: { maxOperations: number; ttlMs: nu
       if (!o) return;
       update(o);
       o.updatedAt = new Date(now()).toISOString();
-    },
-    markSynthetic(id: string): void {
-      const o = ops.get(id);
-      if (o) o.evidenceClass = "SYNTHETIC_TEST";
     },
     byPayloadPlan(planIds: ReadonlySet<string>): LocalizationOperation[] {
       prune();

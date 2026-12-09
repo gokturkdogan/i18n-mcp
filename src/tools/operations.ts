@@ -2,14 +2,15 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { LocalizationMcpError } from "../errors.js";
 import { OPERATION_STATES, RECORD_STATES } from "../operation/model.js";
-import { applyReconciliation, isTerminal, manifestOf, operationSummary } from "../operation/lifecycle.js";
+import { isTerminal, manifestOf, operationSummary } from "../operation/lifecycle.js";
 import { inspectRecovery } from "../operation/recovery.js";
 import type { LocalizationOperation } from "../operation/store.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { withSlot } from "./git-scope.js";
 import { validatePlanFully } from "./payload-plan.js";
-import { replacementGate, validateReplacementFully } from "./source-diff.js";
+import { validateReplacementFully } from "./source-diff.js";
+import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js";
 
 /**
  * Localization operation tools (PHASE 09, MCP_TOOL_CONTRACTS §0i). Read-only for the repository and the API:
@@ -24,19 +25,19 @@ export const OPERATION_PAYLOAD_TOOL = "localization_get_operation_payload";
 export const INSPECT_RECOVERY_TOOL = "localization_inspect_recovery";
 
 const Id = z.string().min(1).max(64);
-const NOTE = "Operation records never authorize anything: production API execution and source replacement are DISABLED (BLK-001…BLK-007, BLK-009). Remote verification has no read-back contract (BLK-002): UNSUPPORTED in production.";
+const NOTE = "Operation records never authorize anything. Sending (localization_execute_api_submission), recording a pasted response (localization_record_manual_response) and replacing source (localization_execute_source_replacement) each require the developer's acceptance in a host dialog; remote persistence is evidenced only by the bulkupsert response (no lookup, no read-back).";
 
 export const OperationSummaryOut = z.object({
   operationId: z.string(),
   state: z.enum(OPERATION_STATES),
   terminal: z.boolean(),
-  evidenceClass: z.enum(["PRODUCTION", "SYNTHETIC_TEST"]),
   workflowMode: z.string(),
   payloadPlan: z.object({ planId: z.string(), fingerprint: z.string(), sha256: z.string() }),
   replacementPlan: z.object({ replacementPlanId: z.string(), fingerprint: z.string(), files: z.int() }).nullable(),
   brands: z.array(z.string()),
   tags: z.array(z.string()),
-  remote: z.object({ outcome: z.string(), provenance: z.string(), productionEligible: z.boolean(), expected: z.int(), verified: z.int(), failed: z.int(), conflicts: z.int(), unresolved: z.int() }),
+  remote: z.object({ outcome: z.string(), origin: z.string(), expected: z.int(), confirmed: z.int(), missingOrMismatched: z.int(), unresolved: z.int() }),
+  responseConfirmed: z.boolean(),
   replacement: z.object({ status: z.string(), affectedFiles: z.int(), written: z.int(), failed: z.int(), notAttempted: z.int() }),
   recoveryRequired: z.boolean(),
   sourceEvidence: z.string(),
@@ -57,8 +58,8 @@ function requireOperation(ctx: ToolContext, id: string): LocalizationOperation {
 function textOf(head: string, s: ReturnType<typeof operationSummary>): string {
   return [
     head,
-    `Operation ${s.operationId}: ${s.state}${s.evidenceClass === "SYNTHETIC_TEST" ? " (SYNTHETIC — never production evidence)" : ""} · ${s.workflowMode} · brands ${s.brands.join(", ")} · tags ${s.tags.join(", ")}`,
-    `Remote: ${s.remote.outcome} (${s.remote.provenance}) · ${s.remote.verified} of ${s.remote.expected} record(s) verified, ${s.remote.failed} failed, ${s.remote.conflicts} conflict(s), ${s.remote.unresolved} unresolved`,
+    `Operation ${s.operationId}: ${s.state} · ${s.workflowMode} · brands ${s.brands.join(", ")} · tags ${s.tags.join(", ")}`,
+    `Remote (bulkupsert response${s.remote.origin === "MANUAL_RESPONSE" ? ", developer-pasted" : ""}): ${s.remote.outcome} · ${s.remote.confirmed} of ${s.remote.expected} record(s) confirmed, ${s.remote.missingOrMismatched} missing/mismatched, ${s.remote.unresolved} unresolved`,
     `Source replacement: ${s.replacement.status} · ${s.replacement.affectedFiles} affected file(s), ${s.replacement.written} written, ${s.replacement.failed} failed, ${s.replacement.notAttempted} not attempted${s.recoveryRequired ? " · RECOVERY REQUIRED (inspect with localization_inspect_recovery)" : ""}`,
     ...s.blockers.slice(0, 5).map((b) => `- blocker: ${b}`),
     NOTE,
@@ -147,9 +148,9 @@ export function registerOperationTools(ctx: ToolContext): void {
     {
       title: "Get localization operation status (read-only)",
       description:
-        "Returns a server-owned operation's lifecycle state, per-record remote verification (every key × tenant/store), source replacement outcomes, history and blockers. With refresh: an operation that has not started any mutation is fully revalidated (stale evidence → STALE before export; after export the payload record is kept and only its source evidence is marked stale); remote verification is reported UNSUPPORTED (no read-back contract, BLK-002). Never changes anything outside the record.",
+        "Returns a server-owned operation's lifecycle state, per-record remote verification (every key × tenant/store), source replacement outcomes, history and blockers. Per-record results come only from the bulkupsert response (direct, or developer-pasted and host-confirmed). With refresh: an operation that has not started any mutation is fully revalidated (stale evidence → STALE before export; after export or a response the payload record and API result are kept and only the source evidence is marked stale). Reports whether sending and source replacement can be offered now. Never changes anything outside the record.",
       inputSchema: z.strictObject({ operationId: Id, refresh: z.boolean().default(false) }),
-      outputSchema: z.object({ operation: OperationSummaryOut, records: z.array(RecordOut), recordsTruncated: z.boolean(), history: z.array(HistoryOut), replacementFiles: z.array(z.object({ path: z.string(), outcome: z.string(), detail: z.string() })), executionGate: z.object({ status: z.literal("BLOCKED"), blockers: z.array(z.string()) }), remoteNotes: z.array(z.string()), note: z.string() }),
+      outputSchema: z.object({ operation: OperationSummaryOut, records: z.array(RecordOut), recordsTruncated: z.boolean(), history: z.array(HistoryOut), replacementFiles: z.array(z.object({ path: z.string(), outcome: z.string(), detail: z.string() })), executionGate: z.object({ apiSubmission: z.object({ status: z.enum(["READY", "BLOCKED"]), blockers: z.array(z.string()) }), sourceReplacement: z.object({ status: z.enum(["READY", "BLOCKED"]), blockers: z.array(z.string()) }) }), remoteNotes: z.array(z.string()), note: z.string() }),
       annotations: { ...ro, idempotentHint: false },
     },
     (args) =>
@@ -166,14 +167,15 @@ export function registerOperationTools(ctx: ToolContext): void {
               if (op.state === "PREPARED") ctx.operationStore.transition(op.operationId, "STALE", { kind: "EVIDENCE_STALE", reasons });
               else ctx.operationStore.record(op.operationId, (o) => void ((o.sourceEvidence = "STALE"), (o.blockers = [...new Set([...o.blockers, "local source evidence changed after export: the bound replacement plan can no longer be used"])])));
             }
-            if (op.state === "EXPORTED") applyReconciliation(ctx.operationStore, op, null);
           });
           ctx.manifestStore.save(manifestOf(op, null));
         }
         const s = operationSummary(op);
         const rp = op.identity.replacementPlan ? ctx.replacementStore.lookup(op.identity.replacementPlan.replacementPlanId) : null;
         const pl = ctx.planStore.lookup(op.identity.payloadPlan.planId);
-        const gate = rp?.ok ? replacementGate(rp.plan, pl.ok ? pl.plan : null, false) : null;
+        const planCurrent = pl.ok && !ctx.planStore.invalidation(op.identity.payloadPlan.planId);
+        const apiBlockers = op.state !== "PREPARED" ? [`operation is ${op.state}: a payload is sent at most once, never after export`] : !pl.ok || !planCurrent ? ["the payload plan is no longer current"] : directSubmissionGate(ctx, pl.plan, { planCurrent, evidenceValid: true }).blockers;
+        const srcBlockers = sourceReplacementBlockers(ctx, op, rp?.ok && !ctx.replacementStore.invalidation(rp.plan.replacementPlanId) ? rp.plan : null);
         const max = 500;
         return textAndStructured(textOf("Operation status.", s), {
           operation: s,
@@ -181,7 +183,7 @@ export function registerOperationTools(ctx: ToolContext): void {
           recordsTruncated: op.remote.records.length > max,
           history: op.history.map((h) => ({ ...h })),
           replacementFiles: (op.replacement?.files ?? []).map((f) => ({ ...f })),
-          executionGate: { status: "BLOCKED" as const, blockers: gate ? gate.blockers : ["no current replacement plan bound to this operation", "production API execution and source replacement are DISABLED"] },
+          executionGate: { apiSubmission: { status: apiBlockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers: apiBlockers }, sourceReplacement: { status: srcBlockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers: srcBlockers } },
           remoteNotes: [...op.remote.notes],
           note: NOTE,
         });

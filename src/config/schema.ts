@@ -6,8 +6,11 @@ import { containsControlCharacters } from "../security/paths.js";
 /**
  * Local configuration schema (OD-020, ARCHITECTURE.md §9).
  *
- * Unknown keys are rejected. There is deliberately no field that enables API
- * writes or source replacement: `api.mode` accepts only "disabled" in PHASE 01.
+ * Unknown keys are rejected. No field AUTHORIZES an API request or a source write: every execution needs a host-confirmed,
+ * single-use authorization. `activation` only records the OWNER's policy decisions that are preconditions for offering
+ * execution at all (activation milestone): durable value-free operation records + cross-process locks (OD-016 /
+ * BLK-009) and the production source-writer strategy (OD-052). All default to DISABLED. The file lives outside every
+ * repository; group/world-writable files are rejected by the loader.
  */
 
 const AbsolutePath = z
@@ -131,8 +134,21 @@ export const ConfigSchema = z.strictObject({
     .prefault({}),
   api: z
     .strictObject({
-      /** Only "disabled" is accepted until live-write blockers BLK-001…006 are resolved. */
-      mode: z.literal("disabled").default("disabled"),
+      /** Legacy PHASE 01 field, accepted for compatibility; it enables nothing and disables nothing. */
+      mode: z.literal("disabled").optional(),
+      /** Bounded request time (no retry ever follows a timeout). */
+      timeoutMs: z.int().min(1_000).max(120_000).default(30_000),
+      /** Bounded response size; larger responses are an UNKNOWN outcome. */
+      maxResponseBytes: z.int().min(16 * 1024).max(16 * 1024 * 1024).default(1024 * 1024),
+    })
+    .prefault({}),
+  /** Owner activation policy (OD-016, OD-052). Defaults keep every execution path unavailable. */
+  activation: z
+    .strictObject({
+      /** Durable value-free operation records and cross-process locks in ~/.config/localization-mcp/state (OD-016, BLK-009). */
+      stateDirectory: z.enum(["DISABLED", "ENABLED"]).default("DISABLED"),
+      /** Production source-writer strategy (OD-052): DISABLED, in-place (ADR-012) or same-directory atomic replace. */
+      sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]).default("DISABLED"),
     })
     .prefault({}),
 });

@@ -46,39 +46,48 @@ function allJs(dir = DIST): string[] {
 }
 
 describe("PHASE 10 §17 production reachability of the compiled server", { timeout: 60_000 }, () => {
-  it("AC-114 (SEC-REACH-001) writer and state-directory foundation are compiled but unreachable from dist/index.js; the synthetic harness is not compiled at all (PHASE 11)", () => {
+  it("AC-114 (SEC-REACH-001) activation: the authorized execution modules are reachable only through the executor and the transport; the synthetic harness is not compiled at all", () => {
     const reachable = new Set([...importGraph(ENTRY)].map(rel));
     const compiled = new Set(allJs().map(rel));
-    for (const m of ["replace/writer.js", "operation/state-dir.js"]) {
-      expect(compiled.has(m), m).toBe(true);
-      expect(reachable.has(m), m).toBe(false);
-    }
-    // PHASE 11 (AC-120): the TEST-ONLY synthetic execution harness is excluded from the production build and the package.
     expect(compiled.has("operation/synthetic-executor.js")).toBe(false);
-    // Sanity: the production tool modules are reachable through the graph.
-    for (const m of ["server/create-server.js", "tools/operations.js", "tools/source-diff.js", "replace/planner.js", "replace/binding-rules.js", "diagnostics/prerequisites.js"]) expect(reachable.has(m), m).toBe(true);
-    // Every unreachable compiled module is a known foundation-only module (no forgotten production path).
-    // Even the API client foundation (no transport) is unreachable; review/authorization.ts has no production caller.
-    expect([...compiled].filter((m) => !reachable.has(m)).sort()).toEqual(["api/client.js", "operation/state-dir.js", "replace/writer.js", "review/authorization.js"]);
+    for (const m of ["server/create-server.js", "tools/execution.js", "operation/executor.js", "replace/writer.js", "api/client.js", "api/http-transport.js", "api/bulkupsert-response.js", "operation/state-dir.js", "diagnostics/prerequisites.js"]) expect(reachable.has(m), m).toBe(true);
+    // No forgotten compiled module outside the production graph.
+    expect([...compiled].filter((m) => !reachable.has(m))).toEqual([]);
+    // Who imports the mutation-capable modules (compiled graph): exactly the executor (writer, client send) and the
+    // server wiring (transport construction, state directory opening).
+    const importersOf = (target: string) =>
+      [...reachable].filter((m) => {
+        const text = readFileSync(join(DIST, m), "utf8");
+        return [...text.matchAll(/(?:\bfrom\s*|\bimport\s+)["'](\.{1,2}\/[^"']+)["']/g)].some((x) => rel(resolve(dirname(join(DIST, m)), x[1] as string)) === target);
+      }).sort();
+    expect(importersOf("replace/writer.js")).toEqual(["operation/executor.js"]);
+    expect(importersOf("api/http-transport.js")).toEqual(["server/create-server.js"]);
+    expect(importersOf("operation/executor.js")).toEqual(["tools/execution.js"]);
+    expect(importersOf("operation/state-dir.js")).toEqual(["operation/executor.js", "server/create-server.js"]);
   });
 
-  it("AC-114 (SEC-REACH-002) no reachable module has a network transport, shell, write primitive, request call, bypass flag or undocumented environment switch", () => {
+  it("AC-114 (SEC-REACH-002) network primitives only in the transport, write primitives only in the writer and state directory, requests only from the executor; no shell, bypass flag, test-only loopback permission or undocumented environment switch", () => {
     const reachable = [...importGraph(ENTRY)];
     const envNames = new Set<string>();
     for (const file of reachable) {
       const name = rel(file);
       const text = readFileSync(file, "utf8");
-      expect(text, name).not.toMatch(/from\s*["']node:(http|https|net|tls|dgram|dns|http2)["']|\bfetch\s*\(|XMLHttpRequest|WebSocket|undici/);
-      expect(text, name).not.toMatch(/\b(writeFile|appendFile|createWriteStream|rename|unlink|rmSync|rmdir|mkdir|copyFile|truncate|chmod|chown|symlink|utimes)(Sync)?\s*\(/);
-      expect(text, name).not.toMatch(/\bO_(WRONLY|RDWR|CREAT|APPEND|TRUNC)\b/);
+      if (name === "api/http-transport.js") expect(text).toMatch(/from "node:http"/);
+      else expect(text, name).not.toMatch(/from\s*["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
+      expect(text, name).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|WebSocket|undici|from\s*["']node:(tls|dgram|http2)["']/);
+      if (name !== "replace/writer.js" && name !== "operation/state-dir.js") {
+        expect(text, name).not.toMatch(/\b(writeFile|appendFile|createWriteStream|rename|unlink|rmSync|rmdir|mkdir|copyFile|truncate|chmod|chown|symlink|utimes)(Sync)?\s*\(/);
+        expect(text, name).not.toMatch(/\bO_(WRONLY|RDWR|CREAT|APPEND|TRUNC)\b/);
+      }
       if (name !== "git/git-runner.js") expect(text, name).not.toMatch(/node:child_process/);
       else {
         expect(text).toMatch(/shell:\s*false/);
         expect(text).not.toMatch(/\b(exec|execSync|spawnSync)\s*\(/);
       }
-      if (name !== "api/client.js") expect(text, name).not.toMatch(/sendBulkUpsert/);
-      expect(text, name).not.toMatch(/executeReplacementPlan|runDirectSubmissionSynthetic|runSourceReplacementSynthetic|createDurableManifestStore|acquireStateLock/);
-      expect(text, name).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE|FORCE_EXECUTE|BYPASS/);
+      if (name !== "api/client.js" && name !== "operation/executor.js") expect(text, name).not.toMatch(/sendBulkUpsert/);
+      if (name !== "replace/writer.js" && name !== "operation/executor.js") expect(text, name).not.toMatch(/executeReplacementPlan/);
+      expect(text, name).not.toMatch(/allowLoopback:\s*true/);
+      expect(text, name).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE|FORCE_EXECUTE|BYPASS|runDirectSubmissionSynthetic|runSourceReplacementSynthetic/);
       for (const m of text.matchAll(/\benv\.([A-Z][A-Z0-9_]*)\b/g)) envNames.add(m[1] as string);
       for (const m of text.matchAll(/_ENV\s*=\s*["']([A-Z0-9_]+)["']/g)) envNames.add(m[1] as string);
     }
@@ -87,18 +96,20 @@ describe("PHASE 10 §17 production reachability of the compiled server", { timeo
     expect([...envNames].filter((n) => !documented.has(n)).sort()).toEqual([]);
   });
 
-  it("AC-114 (SEC-REACH-003) compiled server: 38 strict tools, no approval/force/state/success/command/patch inputs, no execution tool names", async () => {
+  it("AC-114 (SEC-REACH-003) compiled server: 41 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
     const home = makeTempDir("lmcp-reach-home-");
     const transport = new StdioClientTransport({ command: process.execPath, args: [ENTRY], env: { PATH: process.env.PATH ?? "", HOME: home, XDG_CONFIG_HOME: join(home, ".config"), APPDATA: join(home, "AppData") }, stderr: "pipe" });
     const client = new Client({ name: "reachability-audit", version: "0.0.0" });
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(38);
+      expect(tools).toHaveLength(41);
+      const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
       const forbiddenInput = /approv|confirm(ed)?$|force|authori[sz]|^state$|success|verified|^command|^cmd$|^shell|^patch|^diff$|^script|^headers?$|^method$|^body$|^content$|^bytes$|^filePath$|^ranges?$|^snippet/i;
       for (const t of tools) {
         expect(t.name).toMatch(/^localization_[a-z_]+$/);
-        expect(t.name).not.toMatch(/execute|submit|replace|push|write|apply|http|request|fetch|send|post|upload|command|shell|patch/);
+        if (!EXECUTION.includes(t.name)) expect(t.name).not.toMatch(/execute|submit|replace|push|write|apply/);
+        expect(t.name).not.toMatch(/http|request|fetch|send|post|upload|command|shell|patch|write|apply|push/);
         const schema = t.inputSchema as { type: string; properties?: Record<string, unknown>; additionalProperties?: unknown };
         expect(schema.type, t.name).toBe("object");
         expect(schema.additionalProperties, `${t.name} must reject unknown inputs`).toBe(false);
@@ -108,6 +119,9 @@ describe("PHASE 10 §17 production reachability of the compiled server", { timeo
       const pathInputs = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: Record<string, unknown> }).properties ?? {}).filter((p) => /path|root|dir/i.test(p)).map((p) => `${t.name}.${p}`));
       // get_extraction.path filters an existing inventory; narrowing only removes scope files; workspacePath selects the workspace.
       expect(pathInputs.sort()).toEqual(["localization_get_extraction.path", "localization_narrow_git_scope.keepPaths", "localization_narrow_git_scope.removePaths", "localization_probe_workspace.useRoots", "localization_probe_workspace.workspacePath", "localization_scan_git_scope.useRoots", "localization_scan_git_scope.workspacePath"]);
+      // Without an owner policy (fresh home): health reports execution DISABLED; nothing can be sent or written.
+      const h = await client.callTool({ name: "localization_health", arguments: {} });
+      expect(h.structuredContent).toMatchObject({ mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" }, activation: { stateDirectory: "DISABLED", sourceWriter: "DISABLED" } });
     } finally {
       await client.close();
     }

@@ -170,7 +170,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     const opened = await call("localization_open_payload_demo", { selectedBrandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
     const sc = opened.structuredContent as { demoSessionId: string; preview: { json: string; counts: { records: number } } };
     expect(sc.preview.counts.records).toBe(4);
-    expect((JSON.parse(sc.preview.json) as unknown[])[1]).toEqual({ key: "diagnosticDiscoverKey", storeId: 3, tenantId: 2, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
+    expect((JSON.parse(sc.preview.json) as unknown[])[1]).toEqual({ key: "diagnosticDiscoverKey", storeId: 3, tenantId: 2, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
     expect(opened.content[0]?.text).toContain(sc.preview.json);
     const updated = await call("localization_payload_demo_update", {
       demoSessionId: sc.demoSessionId,
@@ -335,10 +335,10 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       });
       const plan = (await call("localization_prepare_payload_plan", { draftId: prepared.draft.draftId, draftRevision: 2, brandIds: ["beymen"] })).structuredContent as { plan: { planId: string; fingerprint: string } };
       const diff = await call("localization_prepare_source_diff", { planId: plan.plan.planId, expectedFingerprint: plan.plan.fingerprint });
-      expect(diff.structuredContent).toMatchObject({ replacementPlan: { eligibility: "ELIGIBLE", counts: { replacements: 3, files: 2, bindingAdditions: 0 } }, execution: { status: "DISABLED", gate: { status: "BLOCKED", productionReplacementEnabled: false } }, repositoryModified: false });
+      expect(diff.structuredContent).toMatchObject({ replacementPlan: { eligibility: "ELIGIBLE", counts: { replacements: 3, files: 2, bindingAdditions: 0 } }, execution: { status: "BLOCKED", gate: { status: "BLOCKED" } }, repositoryModified: false }); // activation: blocked until a confirmed API response and the owner policy
       const out = diff.structuredContent as { replacementPlan: { replacementPlanId: string; fingerprint: string }; files: Array<{ diff: string }> };
       expect(out.files.map((f) => f.diff).join("")).toContain("+    <button class=\"cta\">{{ t('campaign.cta.discover') }}</button>");
-      expect((await call("localization_validate_source_diff", { replacementPlanId: out.replacementPlan.replacementPlanId, expectedFingerprint: out.replacementPlan.fingerprint })).structuredContent).toMatchObject({ status: "VALID", execution: { status: "DISABLED" } });
+      expect((await call("localization_validate_source_diff", { replacementPlanId: out.replacementPlan.replacementPlanId, expectedFingerprint: out.replacementPlan.fingerprint })).structuredContent).toMatchObject({ status: "VALID", execution: { status: "BLOCKED" } });
       expect(files.map((f) => readFileSync(resolve(repo.root, f), "utf8"))).toEqual(before);
     } finally {
       repo.cleanup();
@@ -371,7 +371,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
       const payload = await call("localization_get_operation_payload", { operationId: op.operation.operationId });
       expect(payload.content[0]?.text).toBe(plan.json);
       expect(payload.structuredContent).toMatchObject({ authorization: "none", operation: { state: "EXPORTED" } });
-      expect((await call("localization_get_operation_status", { operationId: op.operation.operationId, refresh: true })).structuredContent).toMatchObject({ operation: { state: "AWAITING_REMOTE_VERIFICATION", remote: { expected: 6, verified: 0, productionEligible: false } }, executionGate: { status: "BLOCKED" } });
+      expect((await call("localization_get_operation_status", { operationId: op.operation.operationId, refresh: true })).structuredContent).toMatchObject({ operation: { state: "EXPORTED", remote: { outcome: "NOT_SUBMITTED", expected: 6, confirmed: 0 } }, executionGate: { apiSubmission: { status: "BLOCKED" }, sourceReplacement: { status: "BLOCKED" } } });
       expect((await call("localization_inspect_recovery", { operationId: op.operation.operationId })).structuredContent).toMatchObject({ manualInterventionRequired: false, automaticRecovery: "NOT_AVAILABLE", summary: { MATCHES_ORIGINAL: 2 } });
       expect(["app/components/product/ProductDetail.vue", "app/components/campaign/CampaignBanner.vue"].map((f) => readFileSync(resolve(repo.root, f), "utf8"))).toEqual(before);
     } finally {

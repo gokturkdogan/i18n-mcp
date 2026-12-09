@@ -19,11 +19,11 @@ function owner(content: unknown, mode = 0o600): string {
 }
 
 describe("REQ-API-014 destination levels: entered → syntax → allowlisted → approved (OD-041)", () => {
-  it("the exact owner default is allowlisted (compiled in) but plain HTTP is blocked and nothing is approved", () => {
+  it("AC-134 the exact owner default is allowlisted (compiled in) and its plain HTTP is authorized (owner decision, BLK-005 resolved); nothing is approved without the per-execution host dialog", () => {
     const e = evaluateDestination(DEFAULT_LOCALIZATION_ENDPOINT, loadDestinationPolicy(dir()));
-    expect(e).toMatchObject({ isDefault: true, allowlisted: true, allowlistSource: "COMPILED_IN_OWNER_DEFAULT", transport: "PLAIN_HTTP", transportAcceptable: false, approvedForLiveExecution: false, networkActivity: "none" });
-    expect(e.blockers.join(" ")).toMatch(/BLK-005/);
-    expect(e.blockers.join(" ")).toMatch(/review confirmation never authorizes execution \(BLK-007\)/);
+    expect(e).toMatchObject({ isDefault: true, allowlisted: true, allowlistSource: "COMPILED_IN_OWNER_DEFAULT", transport: "PLAIN_HTTP", transportAcceptable: true, approvedForLiveExecution: false, networkActivity: "none", blockers: [] });
+    // Another plain-HTTP URL on the same host is NOT authorized.
+    expect(evaluateDestination(DEFAULT_LOCALIZATION_ENDPOINT.replace("bulkupsert", "other"), loadDestinationPolicy(dir()))).toMatchObject({ allowlisted: false, transportAcceptable: false });
   });
 
   it("valid custom syntax is not authorization; unsupported protocols and embedded credentials are invalid", () => {
@@ -62,9 +62,11 @@ describe("REQ-API-014 destination levels: entered → syntax → allowlisted →
     const sub = dir();
     mkdirSync(join(sub, DESTINATIONS_FILE));
     expect(loadDestinationPolicy(sub).problems).toEqual(["is not a regular file"]);
-    // An explicitly opted-in plain-HTTP entry is allowlisted but its transport stays blocked (BLK-005).
+    // Activation (owner, resolves BLK-005): plain HTTP is authorized for the owner default and for an explicitly opted-in
+    // owner file entry only — never for a URL that is not allowlisted.
     const http = loadDestinationPolicy(owner({ version: 1, destinations: [{ url: "http://a.example.invalid/x", allowInsecureHttp: true }] }));
-    expect(evaluateDestination("http://a.example.invalid/x", http)).toMatchObject({ allowlisted: true, transport: "PLAIN_HTTP", transportAcceptable: false });
+    expect(evaluateDestination("http://a.example.invalid/x", http)).toMatchObject({ allowlisted: true, transport: "PLAIN_HTTP", transportAcceptable: true, approvedForLiveExecution: false });
+    expect(evaluateDestination("http://other.example.invalid/x", http)).toMatchObject({ allowlisted: false, transportAcceptable: false });
   });
 
   it("a future live transport must refuse metadata, unspecified and link-local addresses even for allowlisted names", () => {
@@ -80,36 +82,37 @@ const READY: GateInput = {
   reservationsValid: true,
   localConflictsResolved: true,
   contract: API_CONTRACT_EVIDENCE.map((c) => ({ ...c, status: "KNOWN_FROM_OWNER" as const })),
-  remote: { status: "VERIFIED_ABSENT", provenance: "ESTABLISHED_CONTRACT" },
   destination: { authorized: true, transportAcceptable: true },
-  approval: null,
+  durableRecords: true,
   bodyVerified: true,
 };
 const unmet = (i: GateInput) => evaluateExecutionGate(i).prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id);
 
-describe("REQ-API-015 live-execution gate (always BLOCKED in PHASE 06; no bypass)", () => {
-  it("even with every other prerequisite satisfied, the missing trusted approval blocks execution", () => {
-    expect(evaluateExecutionGate(READY).status).toBe("BLOCKED");
-    expect(unmet(READY)).toEqual(["P8"]);
+describe("REQ-API-015 direct-submission gate (activation: owner contract; the host dialog is still required at execution)", () => {
+  it("AC-134 READY only when plan, evidence, owner contract, allowlisted destination with authorized transport, durable records and the body are all satisfied", () => {
+    expect(evaluateExecutionGate(READY)).toMatchObject({ status: "READY", blockers: [] });
+    expect(evaluateExecutionGate({ ...READY, contract: API_CONTRACT_EVIDENCE }).status).toBe("READY"); // the owner contract as shipped
   });
 
-  it("local validation alone, a synthetic or unknown remote check, or a lookup without create-only never satisfy P5/P6", () => {
-    const current = { ...READY, contract: API_CONTRACT_EVIDENCE };
-    expect(unmet(current)).toEqual(["P5", "P6", "P8"]);
-    expect(unmet({ ...READY, remote: { status: "VERIFIED_ABSENT", provenance: "SYNTHETIC_TEST" } })).toEqual(["P6", "P8"]);
-    expect(unmet({ ...READY, remote: { status: "NOT_CHECKED", provenance: "NONE" } })).toEqual(["P6", "P8"]);
-    const noCreateOnly = { ...READY, contract: READY.contract.map((c) => (c.id === "createOnly" ? { ...c, status: "UNKNOWN" as const } : c)) };
-    expect(unmet(noCreateOnly)).toEqual(["P5", "P6", "P8"]);
-    expect(unmet({ ...READY, workflowMode: "MANUAL_EXPORT", destination: null })).toEqual(["P7", "P8"]);
-    expect(unmet({ ...READY, destination: { authorized: true, transportAcceptable: false } })).toEqual(["P7", "P8"]);
+  it("AC-134 superseded requirements (lookup, create-only, read-back, attribution) never block; every remaining prerequisite does", () => {
+    for (const id of ["lookup", "createOnly", "readBack", "creationAttribution", "remoteUniqueness"]) expect(API_CONTRACT_EVIDENCE.find((c) => c.id === id)).toMatchObject({ status: "SUPERSEDED_BY_OWNER", requiredForExecution: false });
+    expect(unmet({ ...READY, planCurrent: false })).toEqual(["P1"]);
+    expect(unmet({ ...READY, evidenceValid: false, reservationsValid: false, localConflictsResolved: false })).toEqual(["P2", "P3", "P4"]);
+    const noAuthDecision = { ...READY, contract: READY.contract.map((c) => (c.id === "authentication" ? { ...c, status: "UNKNOWN" as const } : c)) };
+    expect(unmet(noAuthDecision)).toEqual(["P5"]);
+    expect(unmet({ ...READY, workflowMode: "MANUAL_EXPORT", destination: null })).toEqual(["P6"]);
+    expect(unmet({ ...READY, destination: { authorized: false, transportAcceptable: true } })).toEqual(["P6"]);
+    expect(unmet({ ...READY, destination: { authorized: true, transportAcceptable: false } })).toEqual(["P6"]);
+    expect(unmet({ ...READY, durableRecords: false })).toEqual(["P7"]);
+    expect(unmet({ ...READY, bodyVerified: false })).toEqual(["P8"]);
   });
 
-  it("the owner checklist lists every unknown API requirement with its blocker", () => {
+  it("AC-134 the owner checklist lists only what is still unknown (error schema, two-language response, partial success, timeouts, limits)", () => {
     const m = missingApiEvidence();
-    expect(m.length).toBe(16);
-    expect(m.join("\n")).toMatch(/Atomic create-only.*BLK-001/);
-    expect(m.join("\n")).toMatch(/Authentication requirements.*BLK-004/);
-    expect(m.join("\n")).toMatch(/lastModifiedId semantics.*BLK-006/);
+    expect(m).toHaveLength(5);
+    expect(m.join("\n")).toMatch(/Error \/ failure response schema.*BLK-003/);
+    expect(m.join("\n")).toMatch(/TR \+ EN request/);
+    expect(m.join("\n")).not.toMatch(/create-only|Authentication|lastModifiedId/);
   });
 });
 

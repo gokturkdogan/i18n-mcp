@@ -142,3 +142,14 @@ Automated evidence proves our server and view logic with official SDK clients; i
 | Late answer (review changed while open) | `stale`; answer discarded | AC-069 | NOT TESTED |
 
 BLK-007 stays open: a successful synthetic elicitation does not establish trusted confirmation behavior in Cursor.
+
+## Activation candidate (v0.12.0) — execution dialogs
+
+| Path | Server/view handling | Automated evidence | Cursor 3.31.11 |
+|---|---|---|---|
+| App-originated **Send** (direct POST) → host dialog | `localization_execute_api_submission`; dialog shows endpoint, brands, tags, record count, payload hash, upsert notice; accept → one attempt | AC-111 (official SDK test host, loopback API), AC-121…125 | NOT TESTED |
+| Pasted response → host dialog | `localization_record_manual_response`; validated against the exact payload before the dialog | AC-126, AC-127 | NOT TESTED |
+| App-originated **Replace source** → host dialog | `localization_execute_source_replacement`; dialog lists files, counts, writer policy | AC-111, AC-128…130 | NOT TESTED |
+| Decline / cancel / no elicitation | nothing sent or written; single-use authorization not issued | AC-122, AC-129 | NOT TESTED |
+
+Record owner observations here (Cursor version, OS, build id, accept/decline/cancel per dialog) after `MANUAL_SMOKE_TEST.md` "Final activation test". BLK-007 stays open until then.

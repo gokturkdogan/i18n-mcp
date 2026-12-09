@@ -1,3 +1,58 @@
+# Final activation test — v0.12.0 activation candidate (owner-executable, in this order)
+
+Purpose: the owner's final verification of the activation candidate. Parts A–D use only the **synthetic** fixture (Step 1 of the PHASE 11 procedure below) and isolated settings; Part E is the **only** step that contacts the real localization service and is run by the owner, on purpose, with a dedicated test key. Nothing in this procedure was executed by the implementation; no result below is claimed until the owner records it (`CURSOR_COMPATIBILITY.md`, `PHASE_STATUS.md` §17).
+
+## A. Rebuild, restart, health (policy still DISABLED)
+
+```bash
+cd ~/Desktop/Projects/i18n-mcp
+pnpm install --frozen-lockfile && pnpm check      # expect exit 0, 648 tests passed (~8 min)
+node scripts/cursor-config.mjs                    # prints the entry + the build id; writes nothing
+```
+Quit Cursor completely (**⌘Q**), reopen, ask the Agent *"Call localization_health."* Expected: `Localization MCP 0.12.0 (ACTIVATION CANDIDATE) — ready`, the build id printed by the helper (`47139538194b` for the reported tree), **41 tools registered**, no `STALE PROCESS` line, and `Execution: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED` with `Owner activation policy: stateDirectory DISABLED … · sourceWriter DISABLED`.
+
+## B. Synthetic workflow with the policy still DISABLED (manual export path)
+
+Create the fixture and run Steps 1–3 of the PHASE 11 procedure below, with these differences: JSON records carry `"lastModifiedId": 0`; in Direct API mode the **Send** control stays disabled and names the missing owner policy (`P7`); the source diff shows replacement BLOCKED (`R4`/`R5`) instead of "permanently disabled". Then:
+1. **Copy JSON** → the review offers "prepare operation"; prepare it → operation `EXPORTED`.
+2. **Pasted response:** paste this synthetic text into *Manual response* and press **Validate** — it is **not** an API response, it only exercises the validator. Expected: REFUSED before any dialog ("contains none of this operation's records"), because it returns no record. Invalid JSON (`{x`) → REFUSED (not valid JSON). Nothing is recorded, no dialog appears.
+
+```json
+{ "data": { "upsertedDataList": [] }, "isSuccess": true }
+```
+   Optional: a response you write for this exact JSON is validated and, after **Accept** in the host dialog, recorded **in memory only** (no durable record without the owner policy); source replacement stays BLOCKED (`R4`/`R5`).
+3. Step 5 of the PHASE 11 procedure: the fixture is byte-identical.
+
+## C. Host dialogs (BLK-007) with the policy ENABLED, synthetic fixture only
+
+Edit `~/.config/localization-mcp/config.json` yourself (never via the Agent; permissions 0600):
+```json
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "ATOMIC_SAME_DIRECTORY" } }
+```
+**Disconnect the VPN** for this part. Restart Cursor (⌘Q). Health: `stateDirectory ENABLED (open) · sourceWriter ATOMIC_SAME_DIRECTORY`, both executions `available (host-confirmed …)`. `~/.config/localization-mcp/state/` exists with mode 0700.
+1. Open the review on the fixture, Beymen only, one key selected, Direct API mode with the owner default endpoint. Press **Send** → the host dialog shows the destination, record count, body hash and "upsert" wording. **Decline** → nothing sent, operation not submitted. **Cancel/close** → same.
+2. **Accept** → exactly one attempt; without VPN the expected outcome is a connectivity failure **before send** (DNS/connection refused) with the hint "check the VPN connection", tool text "NOTHING WAS SENT", classification `NOT_SENT` and the operation `BLOCKED` (a failure after the connection was established would instead be `REMOTE_OUTCOME_UNKNOWN`), and **no** automatic retry. Record the exact classification. (If the host has no dialog support the tool refuses; record it.)
+3. Source replacement stays BLOCKED (`R3`: no confirmed response). Fixture unchanged (Step 5).
+
+## D. Source replacement on the synthetic fixture (pasted response path)
+
+With the policy from C: prepare a new operation, **Copy JSON**, then paste a response you write for **this exact JSON** (every key × store, `tr` and `en` values identical, `tags` = your tags, `isSuccess: true`) — synthetic, only to exercise the path, never to be reported as API evidence. Press **Validate** → host dialog listing the counts → **Accept** → `MANUAL_RESPONSE_CONFIRMED` (a TR-only response must instead show `LANGUAGE_NOT_RETURNED` and keep replacement BLOCKED). Then **Replace source** → host dialog with files/edits/writer mode → **Decline** once (nothing written), then **Accept** → `COMPLETED`; check with `git diff --stat` and `git status` in the fixture that only the previewed spans changed, existing `t()/$t()/translate()` lines are untouched, the index is unchanged, no `.lmcp-*.tmp` files remain, and no backup files exist. Pressing Replace again is refused (single-use).
+
+## E. Owner-approved real API test (first real request; owner only)
+
+Preconditions: VPN connected; a **dedicated test key** such as `zzActivationTest.smoke.check` in a synthetic repository; **one** selected brand that you have chosen as test store; the owner default endpoint; Parts A–D done.
+1. In the review, select only the test key and the test brand; read the exact JSON and the destination in the host dialog; **Accept** once.
+2. Record verbatim (redact nothing secret — there are no credentials): HTTP status, the response body, the operation state (`DIRECT_RESPONSE_CONFIRMED`, `REMOTE_PARTIAL`, …) and the per-record states. In particular record **whether the response contains both `tr` and `en`** — a TR-only response is reported as `LANGUAGE_NOT_RETURNED` by design and must not be "fixed" without an owner decision.
+3. Do not repeat the request automatically. If the outcome is unknown (timeout), check the remote record by your own means and record it; the server never retries.
+4. Optional: replace the source in the synthetic repository from that confirmed operation (Part D steps).
+5. Retrieve the retained JSON: ask the Agent for `localization_get_operation_payload` → identical to what was sent.
+
+## F. Record and reset
+
+Record Cursor version, OS, build id, pass/fail per part, the real response from E, and host limitations separately, in `CURSOR_COMPATIBILITY.md` and `PHASE_STATUS.md`. To return to the safe default, set both policy values back to `"DISABLED"` and restart Cursor. Delete `~/lmcp-final-smoke` afterwards.
+
+---
+
 # Final installation + Cursor smoke test — PHASE 11 (one synthetic workflow)
 
 Purpose: one owner-executable run covering installation and the whole supported workflow on a **synthetic** repository — install, Cursor configuration, health/build identity, Git scope, extraction, Agent keys and English, the real review app, brands and tags, exact JSON and copy, URL edit/reset, source diff, host confirmation (decline / cancel / accept), operation status and historical JSON — and confirming that API execution and source writes stay disabled and the repository is not modified. It replaces the earlier phase-specific tests. No Atlas, no company repository, no Beymen host is involved. GUI observations are evidence only for this Cursor build; record host limitations separately.

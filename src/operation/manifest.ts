@@ -8,11 +8,9 @@ import { OPERATION_STATES } from "./model.js";
  *
  * Contains identities, hashes, relative paths and outcome summaries only: no localization values, no JSON body, no
  * source contents, no environment, no credentials. It is NEVER an authorization and its paths are never executed or
- * used outside the path guard. Durable storage is NOT enabled in production: the running server keeps serialized
- * manifests in memory (lost on restart). PHASE 10 adds the owner-local state-directory foundation (`state-dir.ts`,
- * OD-016 accepted for synthetic testing only) with the same codec; no production module imports it until the owner
- * authorizes persistence of company operation metadata (BLK-009). The `ManifestStore` interface lets tests exercise
- * restarts (interrupted operations, corrupt records) with the exact production codec.
+ * used outside the path guard. Storage: in memory unless the OWNER enables `activation.stateDirectory` (OD-016), in
+ * which case the same codec is written to the private state directory (`state-dir.ts`) and every execution saves its
+ * in-progress record BEFORE mutating (write-ahead). Version 2: the remote summary reflects bulkupsert responses.
  */
 
 export const MANIFEST_MAX_BYTES = 64 * 1024;
@@ -24,7 +22,7 @@ const RelPath = z
   .refine((p) => !p.startsWith("/") && !p.split("/").some((s) => s === ".." || s === "." || s === "") && !/[\0\r\n\\]/.test(p), "unsafe relative path");
 
 export const ManifestSchema = z.strictObject({
-  v: z.literal(1),
+  v: z.literal(2),
   operationId: z.uuid(),
   repository: z.strictObject({ root: z.string().min(1).max(4096), commonDir: z.string().min(1).max(4096), name: z.string().max(256) }),
   payloadSha256: Hex,
@@ -33,7 +31,7 @@ export const ManifestSchema = z.strictObject({
   /** In-progress mutation stage at the time of the last update (null = none in progress). */
   inProgress: z.enum(["SUBMISSION", "REPLACEMENT"]).nullable(),
   files: z.array(z.strictObject({ path: RelPath, beforeSha256: Hex, afterSha256: Hex, outcome: z.enum(["PLANNED", "WRITTEN_VERIFIED", "WRITTEN_UNVERIFIED", "NOT_WRITTEN_EXTERNAL_CHANGE", "WRITE_FAILED", "WRITE_FAILED_CONTENT_UNKNOWN", "NOT_ATTEMPTED"]) })).max(1000),
-  remote: z.strictObject({ expected: z.int().min(0), verified: z.int().min(0), failed: z.int().min(0), conflicts: z.int().min(0), unknown: z.int().min(0), outcome: z.string().max(40) }),
+  remote: z.strictObject({ expected: z.int().min(0), confirmed: z.int().min(0), failed: z.int().min(0), unknown: z.int().min(0), outcome: z.string().max(40) }),
   createdAt: z.string().max(40),
   updatedAt: z.string().max(40),
 });

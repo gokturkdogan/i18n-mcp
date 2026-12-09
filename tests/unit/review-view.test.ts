@@ -163,10 +163,18 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
   const html = buildReviewHtml();
 
   it("contains every section and control, embeds no repository data, loads nothing external, renders data as text only", () => {
-    expect(html).toContain("REVIEW ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS.");
+    expect(html).toContain("Nothing is sent or written without your confirmation in the host dialog. Sending upserts (updates existing remote keys).");
     for (const id of ["repo", "scope-counts", "entries", "apply", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "confirm", "review-code", "replace", "separation"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<button type="button" id="direct" disabled>/);
     expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<textarea id="manual-response" maxlength="1000000"/);
+    const flags = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: true, reasons: [] }, sourceReplacement: { enabled: false, reason: "R3" }, manualResponse: { enabled: true, reason: "paste" } }) } });
+    expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
+    expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
+    // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: op\.operationId, expectedPayloadSha256: op\.payloadSha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     expect(html).not.toMatch(/beymen\.com|Keşfet/);
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<iframe/i);
     expect(html.match(/<script/gi)).toHaveLength(1);
@@ -231,28 +239,30 @@ describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 0
     expect(nextReviewArguments(s)).toBeNull();
   });
 
-  it("the page has the source replacement preview section with a permanently disabled replacement button and a stale banner", () => {
+  it("the page has the source replacement preview section with a replacement button that starts disabled (enabled only by the server state) and a stale banner", () => {
     const html = buildReviewHtml();
     for (const id of ["replacement-summary", "replacement-files", "replacement-blocked", "replacement-blockers", "stale"]) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(/<button type="button" id="replace" disabled>Replace source text \(disabled\)<\/button>/);
+    expect(html).toMatch(/<button type="button" id="replace" disabled>Replace source text \(host-confirmed\)<\/button>/);
     expect(REVIEW_VIEW_SCRIPT).toMatch(/el\("pre", f\.diff/);
   });
 });
 
 describe("REQ-UI-014 operation status and recovery section (PHASE 09)", () => {
-  const op = (state: string, over: Record<string, unknown> = {}) => ({ operationId: "op-1", state, terminal: ["COMPLETED", "RECOVERY_REQUIRED", "BLOCKED", "STALE", "CANCELLED", "REMOTE_CONFLICT"].includes(state), evidenceClass: "PRODUCTION", workflowMode: "MANUAL_EXPORT", currentPlan: true, remote: { outcome: "UNKNOWN", expected: 6, verified: 4, failed: 2, conflicts: 0, unresolved: 0 }, replacement: { status: "PARTIAL", affectedFiles: 2, written: 1, failed: 1, notAttempted: 0 }, recoveryRequired: state === "RECOVERY_REQUIRED", blockers: [], ...over });
+  const op = (state: string, over: Record<string, unknown> = {}) => ({ operationId: "op-1", state, terminal: ["COMPLETED", "RECOVERY_REQUIRED", "BLOCKED", "STALE", "CANCELLED"].includes(state), workflowMode: "MANUAL_EXPORT", currentPlan: true, payloadSha256: "a".repeat(64), replacementPlanId: "rp-1", replacementFingerprint: "f".repeat(64), remote: { outcome: "INCOMPLETE", origin: "DIRECT_RESPONSE", expected: 6, confirmed: 4, missingOrMismatched: 2, unresolved: 0 }, replacement: { status: "PARTIAL", affectedFiles: 2, written: 1, failed: 1, notAttempted: 0 }, recoveryRequired: state === "RECOVERY_REQUIRED", blockers: [], ...over });
 
-  it("never presents unknown, partial, in-progress or recovery states as a success; labels synthetic and historical evidence", () => {
+  it("never presents unknown, partial, in-progress or recovery states as a success; confirmed responses never claim creation; pasted evidence and historical payloads are labelled", () => {
     expect(operationLines(null)[0]).toMatch(/No localization operation/);
     expect(operationLines(op("REMOTE_OUTCOME_UNKNOWN"))[0]).toMatch(/UNKNOWN remote outcome — NOT a success/);
     expect(operationLines(op("REMOTE_PARTIAL"))[0]).toMatch(/PARTIAL — NOT a success/);
     expect(operationLines(op("SUBMISSION_IN_PROGRESS"))[0]).toMatch(/in progress — NOT a success/);
     expect(operationLines(op("RECOVERY_REQUIRED")).join(" ")).toMatch(/RECOVERY REQUIRED — NOT a success.*RECOVERY REQUIRED/);
-    expect(operationLines(op("COMPLETED", { evidenceClass: "SYNTHETIC_TEST", currentPlan: false }))[0]).toMatch(/completed\) · SYNTHETIC evidence · for an earlier payload \(historical\)/);
-    expect(operationLines(op("REMOTE_PARTIAL"))[1]).toBe("Remote records: 4 of 6 verified · 2 failed · 0 conflict(s) · 0 unresolved (UNKNOWN)");
+    expect(operationLines(op("COMPLETED", { currentPlan: false }))[0]).toMatch(/completed\) · for an earlier payload \(historical\)/);
+    expect(operationLines(op("DIRECT_RESPONSE_CONFIRMED"))[0]).toMatch(/API response confirmed every record \(created or updated\)/);
+    expect(operationLines(op("MANUAL_RESPONSE_CONFIRMED", { remote: { outcome: "CONFIRMED", origin: "MANUAL_RESPONSE", expected: 6, confirmed: 6, missingOrMismatched: 0, unresolved: 0 } })).join(" ")).toMatch(/owner-provided evidence.*\(pasted, host-confirmed\)/);
+    expect(operationLines(op("REMOTE_PARTIAL"))[1]).toBe("Response status: INCOMPLETE (direct) · expected 6 · confirmed 4 · missing/mismatched 2 · unresolved 0");
   });
 
-  it("adopts a well-formed operation section, ignores a malformed one; the page has the actions and keeps production controls disabled", () => {
+  it("adopts a well-formed operation section, ignores a malformed one; the execution controls start disabled and follow only the server's availability flags", () => {
     const good = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ operation: op("EXPORTED"), operationCount: 1 }) } });
     expect(good.server?.operation?.operationId).toBe("op-1");
     const bad = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ operation: { operationId: 5 } }) } });
@@ -261,6 +271,14 @@ describe("REQ-UI-014 operation status and recovery section (PHASE 09)", () => {
     for (const id of ["operation-summary", "op-copy-historical", "op-status", "op-recovery", "op-json", "op-detail", "op-message"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<button type="button" id="direct" disabled>/);
     expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<textarea id="manual-response" maxlength="1000000"/);
+    const flags = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: true, reasons: [] }, sourceReplacement: { enabled: false, reason: "R3" }, manualResponse: { enabled: true, reason: "paste" } }) } });
+    expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
+    expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
+    // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: op\.operationId, expectedPayloadSha256: op\.payloadSha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     // Late operation responses are dropped (sequence check) and copying reports honestly.
     expect(REVIEW_VIEW_SCRIPT).toMatch(/if \(seq !== opSeq/);
     expect(REVIEW_VIEW_SCRIPT).toMatch(/copying authorizes nothing/);

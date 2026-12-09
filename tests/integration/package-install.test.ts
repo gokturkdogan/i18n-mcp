@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computeBuildId } from "../../src/build-info.js";
 import { MINIMUM_NODE_VERSION, nodePrerequisite } from "../../src/diagnostics/prerequisites.js";
 import { MINIMUM_GIT_VERSION } from "../../src/git/git-runner.js";
+import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
 import { e2eRepo } from "../helpers/e2e-fixture.js";
 import { PROJECT_ROOT } from "../helpers/harness.js";
@@ -99,15 +100,15 @@ describe("PHASE 11 local package and installation (AC-115…AC-120)", { timeout:
     expect(tree(installDir)).toEqual(before);
   });
 
-  it("AC-117 the packaged server (path with spaces, foreign cwd): exact version, phase and build identity, 38 strict tools, prerequisites, all mutations disabled", async () => {
+  it("AC-117 the packaged server (path with spaces, foreign cwd): exact version, phase and build identity, all tools strict, prerequisites, execution disabled without an owner policy", async () => {
     await packaged({ PATH: process.env.PATH ?? "" }, repo.root, async (c) => {
       const h = await call(c, "localization_health", {});
       expect(h.sc).toMatchObject({ server: { version: SERVER_VERSION }, phase: CURRENT_PHASE, readiness: "ready", mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" } });
       const build = h.sc.build as { buildId: string; staleProcess: boolean; mode: string; entryPoint: string; registeredToolCount: number };
-      expect(build).toMatchObject({ buildId: computeBuildId(join(PROJECT_ROOT, "dist")), staleProcess: false, mode: "compiled", entryPoint: "dist/index.js", registeredToolCount: 38 });
+      expect(build).toMatchObject({ buildId: computeBuildId(join(PROJECT_ROOT, "dist")), staleProcess: false, mode: "compiled", entryPoint: "dist/index.js", registeredToolCount: TOOL_INFO.length });
       expect(h.sc.prerequisites).toMatchObject({ node: { status: "SUPPORTED", minimum: MINIMUM_NODE_VERSION }, git: { status: "SUPPORTED", minimum: MINIMUM_GIT_VERSION } });
       const { tools } = await c.listTools();
-      expect(tools).toHaveLength(38);
+      expect(tools).toHaveLength(TOOL_INFO.length);
       expect(tools.every((t) => (t.inputSchema as { additionalProperties?: unknown }).additionalProperties === false)).toBe(true);
       expect((await call(c, "localization_health", { approved: true })).isError).toBe(true);
     });

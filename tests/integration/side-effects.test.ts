@@ -15,11 +15,15 @@ function sourceFiles(dir = join(PROJECT_ROOT, "src")): string[] {
 
 const SOURCES = sourceFiles().map((file) => ({ file: relative(PROJECT_ROOT, file), text: readFileSync(file, "utf8") }));
 
-describe("PHASE 01 has no mutation, network or shell capability (static source checks)", () => {
-  it("contains no network client code and no Beymen host", () => {
+describe("Static capability guards (activation: exactly the authorized execution paths; no generic network, shell, write or patch capability)", () => {
+  it("AC-137 network primitives exist only in the one reviewed transport module; no fetch; no Beymen host outside the owner default constant", () => {
+    const TRANSPORT = join("src", "api", "http-transport.ts");
+    expect(SOURCES.some((s) => s.file === TRANSPORT)).toBe(true);
     for (const { file, text } of SOURCES) {
       expect(text, file).not.toMatch(/\bfetch\s*\(/);
-      expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns)["']/);
+      if (file === TRANSPORT) expect(text).toMatch(/from "node:http"/);
+      else expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
+      expect(text, file).not.toMatch(/from\s+["']node:(tls|dgram|http2)["']/);
       expect(text, file).not.toMatch(/XMLHttpRequest|WebSocket|EventSource/);
       // PHASE 03.1 (owner requirement): the owner-provided default TEST endpoint is displayed as an editable
       // default. It may appear exactly once, as this exact constant, in src/payload/endpoint.ts only — a file
@@ -43,10 +47,9 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     }
     expect("restrict it to the current user (chmod 600)").not.toMatch(writeApis);
     expect(SOURCES.length).toBeGreaterThan(10);
-    // PHASE 08: the guarded internal replacement writer is the ONLY module allowed write primitives for target
-    // repositories (CLAUDE.md: "writes only through the replacement engine"); it has no production caller (next test).
-    // PHASE 10: the owner-local state-directory foundation (OD-016) may write ONLY inside its private state directory;
-    // like the writer it has no production importer (next test). Write-capable open flags count as write primitives.
+    // The guarded writer is the ONLY module allowed write primitives for target repositories (CLAUDE.md: "writes only
+    // through the replacement engine"); the state-directory module (OD-016) may write ONLY inside its private state
+    // directory. Write-capable open flags count as write primitives.
     const WRITER = join("src", "replace", "writer.ts");
     const STATE_DIR = join("src", "operation", "state-dir.ts");
     const writeFlags = /\bO_(WRONLY|RDWR|CREAT|APPEND|TRUNC)\b|\bopen(Sync)?\s*\([^)]*,\s*["'][wa]\+?["']/;
@@ -61,21 +64,23 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     }
   });
 
-  it("PHASE 08/09: no production module reaches the internal writer or a request path (only the test-only synthetic harness does, and nothing imports it)", () => {
+  it("AC-137 only the operation executor reaches the writer and the send function; only the executor and the server wiring reach the state directory; the transport is wired only by the server; no synthetic harness exists", () => {
     const WRITER = join("src", "replace", "writer.ts");
-    const HARNESS = join("src", "operation", "synthetic-executor.ts");
-    expect(SOURCES.some((s) => s.file === HARNESS)).toBe(true);
+    const EXECUTOR = join("src", "operation", "executor.ts");
+    const CLIENT = join("src", "api", "client.ts");
+    const SERVER = join("src", "server", "create-server.ts");
+    expect(SOURCES.some((s) => s.file.endsWith("synthetic-executor.ts"))).toBe(false);
     for (const { file, text } of SOURCES) {
-      if (file === WRITER) continue;
-      // PHASE 09: the synthetic execution harness is the only importer of the writer and the only caller of the client's send function.
-      if (file !== HARNESS) {
+      if (file !== WRITER && file !== EXECUTOR) {
         expect(text, file).not.toMatch(/replace\/writer(\.js)?["']/);
         expect(text, file).not.toMatch(/executeReplacementPlan/);
-        if (file !== join("src", "api", "client.ts")) expect(text, file).not.toMatch(/sendBulkUpsert/);
       }
-      expect(text, file).not.toMatch(/synthetic-executor(\.js)?["']/);
-      // PHASE 10: nothing imports the state-directory foundation (durable storage stays inactive in production).
-      expect(text, file).not.toMatch(/state-dir(\.js)?["']/);
+      if (file !== CLIENT && file !== EXECUTOR) expect(text, file).not.toMatch(/sendBulkUpsert/);
+      // Runtime imports only (type-only imports carry no code).
+      if (file !== EXECUTOR && file !== SERVER && !file.endsWith("state-dir.ts")) expect(text, file).not.toMatch(/^import (?!type )[^\n]*state-dir(\.js)?";/m);
+      if (file !== SERVER && !file.endsWith("http-transport.ts")) expect(text, file).not.toMatch(/createNodeHttpTransport\(/);
+      // The TEST-ONLY loopback permission is never set by source code.
+      expect(text, file).not.toMatch(/allowLoopback:\s*true/);
     }
     // No configuration or environment switch can enable writes (no bypass flags anywhere in the source).
     for (const { file, text } of SOURCES) expect(text, file).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE/);
@@ -107,15 +112,20 @@ describe("PHASE 01 has no mutation, network or shell capability (static source c
     expect(runner).toContain('"--no-optional-locks"');
   });
 
-  it("exposes no tool accepting an approval-like input", async () => {
+  it("AC-137 exposes no tool accepting an approval-like input; the only execution tools are the three narrowly scoped ones", async () => {
     const h = await connectHarness();
     try {
       const { tools } = await h.client.listTools();
+      const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
       for (const tool of tools) {
         const props = Object.keys((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {});
-        for (const p of props) expect(p).not.toMatch(/approv|confirm(ed)?$|force|authori[sz]/i);
-        expect(tool.name).not.toMatch(/execute|submit|replace|push|write|apply/);
+        for (const p of props) expect(p, `${tool.name}.${p}`).not.toMatch(/approv|confirm(ed)?$|force|authori[sz]|^headers?$|^method$|^command|^state$|success/i);
+        // Execution tools take identifiers and expected hashes only — never a URL, endpoint, body or path.
+        if (EXECUTION.includes(tool.name)) for (const p of props) expect(p, `${tool.name}.${p}`).not.toMatch(/url|endpoint|body|path|destination/i);
+        if (!EXECUTION.includes(tool.name)) expect(tool.name).not.toMatch(/execute|submit|replace|push|write|apply/);
+        expect(tool.name).not.toMatch(/http|request|fetch|send|post|upload|command|shell|patch|write|apply|push/);
       }
+      expect(tools.filter((t) => /execute|record_manual/.test(t.name)).map((t) => t.name).sort()).toEqual([...EXECUTION].sort());
     } finally {
       await h.close();
     }

@@ -10,7 +10,7 @@ import { evaluateReplacementGate, type ReplacementGateDecision } from "../replac
 import { computeReplacementFingerprint, type ReplacementFile, type ReplacementPlan, type ReplacementPlanEvidence, type ReplacementReason } from "../replace/store.js";
 import { safeReadRepoFile } from "../scope/path-policy.js";
 import { sha256 } from "../scope/source-text.js";
-import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
+import { activationPolicy, guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { withSlot } from "./git-scope.js";
 import { validatePlanFully } from "./payload-plan.js";
 
@@ -29,7 +29,7 @@ export const GET_DIFF_TOOL = "localization_get_source_diff";
 export const VALIDATE_DIFF_TOOL = "localization_validate_source_diff";
 
 const Id = z.string().min(1).max(64);
-const EXECUTION_NOTE = "Production source replacement is DISABLED in PHASE 08: no MCP tool writes source files. A review confirmation, a copied or exported JSON payload, an agent statement or an HTTP 2xx never authorizes a source write (REPLACEMENT_POLICY §9).";
+const EXECUTION_NOTE = "These tools never write. Only localization_execute_source_replacement writes, after a complete confirmed bulkupsert response, the owner writer policy and the developer's acceptance in a host dialog. A review confirmation, a copied JSON, an agent statement or an HTTP 2xx alone never authorizes a source write (REPLACEMENT_POLICY §9).";
 
 /** Builds the replacement plan evidence from a payload plan whose evidence was FULLY revalidated by the caller (slot held). */
 export async function buildReplacementEvidence(ctx: ToolContext, config: Config, plan: PayloadPlan): Promise<{ ok: true; evidence: ReplacementPlanEvidence } | { ok: false; reasons: ReplacementReason[] }> {
@@ -128,21 +128,21 @@ export async function validateReplacementFully(ctx: ToolContext, config: Config,
   return [];
 }
 
-export function replacementGate(rp: ReplacementPlan, plan: PayloadPlan | null, valid: boolean): ReplacementGateDecision {
+export function replacementGate(ctx: ToolContext, rp: ReplacementPlan, valid: boolean): ReplacementGateDecision {
+  const op = ctx.operationStore.byPayloadPlan(new Set([rp.payloadPlan.planId])).filter((o) => o.identity.replacementPlan?.replacementPlanId === rp.replacementPlanId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] ?? null;
   return evaluateReplacementGate({
     replacementValid: valid,
     eligibility: rp.eligibility,
-    plan: { fingerprint: rp.fingerprint, payloadFingerprint: rp.payloadPlan.fingerprint, payloadSha256: rp.payloadPlan.sha256, candidateIds: rp.candidateIds, entries: plan?.entries ?? [], targets: plan?.brands ?? [] },
-    // Production has no source of remote creation evidence (BLK-001…003) and no execution authorization (BLK-007).
-    remote: null,
-    authorization: null,
+    operation: op ? { state: op.state, responseOutcome: op.remote.outcome, responseConfirmed: op.state === "DIRECT_RESPONSE_CONFIRMED" || op.state === "MANUAL_RESPONSE_CONFIRMED", boundToThisDiff: op.identity.replacementPlan?.fingerprint === rp.fingerprint, sourceEvidenceStale: op.sourceEvidence === "STALE" } : null,
+    writerPolicy: activationPolicy(ctx).sourceWriter,
+    durableRecords: ctx.stateDir !== null,
   });
 }
 
 const EditOut = z.object({ kind: z.enum(["OCCURRENCE", "IMPORT_ADDITION", "BINDING_ADDITION"]), candidateId: z.string().nullable(), key: z.string().nullable(), context: z.string().nullable(), line: z.int(), column: z.int(), original: z.string(), replacement: z.string(), insideChangedRange: z.boolean() });
 const FileOut = z.object({ path: z.string(), bom: z.boolean(), eol: z.string(), finalNewline: z.boolean(), beforeSha256: z.string(), afterSha256: z.string(), binding: z.object({ name: z.string(), source: z.string(), detail: z.string() }).nullable(), replacements: z.int(), additions: z.int(), edits: z.array(EditOut), diff: z.string(), diffTruncated: z.boolean() });
 const BlockedOut = z.object({ candidateId: z.string(), path: z.string(), line: z.int(), column: z.int(), reason: z.string(), detail: z.string(), requiredEdit: z.string().nullable() });
-const GateOut = z.object({ status: z.literal("BLOCKED"), productionReplacementEnabled: z.literal(false), prerequisites: z.array(z.object({ id: z.string(), title: z.string(), status: z.enum(["SATISFIED", "NOT_SATISFIED"]), detail: z.string() })), blockers: z.array(z.string()) });
+const GateOut = z.object({ status: z.enum(["READY", "BLOCKED"]), prerequisites: z.array(z.object({ id: z.string(), title: z.string(), status: z.enum(["SATISFIED", "NOT_SATISFIED", "AT_EXECUTION"]), detail: z.string() })), blockers: z.array(z.string()) });
 export const ReplacementSummaryOut = z.object({
   replacementPlanId: z.string(),
   fingerprint: z.string(),
@@ -158,7 +158,7 @@ export const ReplacementSummaryOut = z.object({
   fileErrors: z.array(z.object({ path: z.string(), code: z.string(), detail: z.string() })),
   diffSha256: z.string(),
 });
-const ExecutionOut = z.object({ status: z.literal("DISABLED"), gate: GateOut, note: z.string() });
+const ExecutionOut = z.object({ status: z.enum(["READY", "BLOCKED"]), gate: GateOut, note: z.string() });
 
 export function summaryOf(rp: ReplacementPlan): z.infer<typeof ReplacementSummaryOut> {
   return {
@@ -199,7 +199,7 @@ function textSummary(head: string, rp: ReplacementPlan, gate: ReplacementGateDec
     ...rp.files.map((f) => `- ${f.path}: ${f.replacements} replacement(s)${f.additions ? `, ${f.additions} addition(s) (GIT_SCOPE_POLICY §8.4)` : ""} · binding ${f.binding ? `${f.binding.name} (${f.binding.source})` : "-"}`),
     ...rp.blocked.slice(0, 20).map((b) => `- BLOCKED ${b.path}:${b.line}:${b.column} ${b.reason} — ${b.detail}${b.requiredEdit ? ` (required edit: ${b.requiredEdit})` : ""}`),
     ...rp.coverageRestrictions,
-    `Execution: DISABLED — ${gate.blockers.length} unmet prerequisite(s): ${gate.prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id).join(", ")}`,
+    gate.status === "READY" ? "Execution: READY to be offered (host-confirmed at execution)." : `Execution: BLOCKED — ${gate.blockers.length} unmet prerequisite(s): ${gate.prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id).join(", ")}`,
     EXECUTION_NOTE,
   ].join("\n");
 }
@@ -212,7 +212,7 @@ export function registerSourceDiffTools(ctx: ToolContext): void {
     {
       title: "Prepare source diff (read-only replacement plan)",
       description:
-        "Fully revalidates a CURRENT payload plan (and its draft, extraction, profile and Git scope) and derives the exact localization-only source change as an immutable, fingerprinted replacement plan: one exact edit per eligible occurrence (Vue text, static user-facing attributes, bound string literals), minimal binding additions where the policy allows them, blocked occurrences with reasons, and the unified diff. Writes nothing: production source replacement is DISABLED.",
+        "Fully revalidates a CURRENT payload plan (and its draft, extraction, profile and Git scope) and derives the exact localization-only source change as an immutable, fingerprinted replacement plan: one exact edit per eligible occurrence (Vue text, static user-facing attributes, bound string literals), minimal binding additions where the policy allows them, blocked occurrences with reasons, and the unified diff. Writes nothing.",
       inputSchema: z.strictObject({ planId: Id.describe("A current payload plan."), expectedFingerprint: z.string().min(1).max(128).describe("The payload plan fingerprint you reviewed.") }),
       outputSchema: z.object({ replacementPlan: ReplacementSummaryOut, files: z.array(FileOut), execution: ExecutionOut, repositoryModified: z.literal(false) }),
       annotations: { ...ro, idempotentHint: false },
@@ -234,8 +234,8 @@ export function registerSourceDiffTools(ctx: ToolContext): void {
           const built = await buildReplacementEvidence(ctx, config, f.plan);
           if (!built.ok) throw new LocalizationMcpError("PLAN_NOT_READY", `The source change cannot be derived: ${built.reasons.map((r) => r.code).join(", ")}.`, { details: { reasons: built.reasons.map((r) => r.code) } });
           const rp = ctx.replacementStore.create(built.evidence);
-          const gate = replacementGate(rp, f.plan, true);
-          return textAndStructured(textSummary("Source diff PREPARED (preview only).", rp, gate), { replacementPlan: summaryOf(rp), files: filesOf(rp, config.replacement.maxDiffChars), execution: { status: "DISABLED" as const, gate, note: EXECUTION_NOTE }, repositoryModified: false as const });
+          const gate = replacementGate(ctx, rp, true);
+          return textAndStructured(textSummary("Source diff PREPARED (preview only).", rp, gate), { replacementPlan: summaryOf(rp), files: filesOf(rp, config.replacement.maxDiffChars), execution: { status: gate.status, gate, note: EXECUTION_NOTE }, repositoryModified: false as const });
         });
       }),
   );
@@ -257,9 +257,8 @@ export function registerSourceDiffTools(ctx: ToolContext): void {
         const rp = f.plan;
         if (args.fileIndex !== undefined && args.fileIndex >= rp.files.length) throw new LocalizationMcpError("INVALID_INPUT", `fileIndex must be < ${rp.files.length}.`);
         const inv = ctx.replacementStore.invalidation(rp.replacementPlanId);
-        const pl = ctx.planStore.lookup(rp.payloadPlan.planId);
-        const gate = replacementGate(rp, pl.ok ? pl.plan : null, false);
-        return Promise.resolve(textAndStructured(textSummary(`Source diff ${inv ? "INVALIDATED" : "(not revalidated in this call)"}.`, rp, gate), { replacementPlan: summaryOf(rp), status: inv ? ("INVALIDATED" as const) : ("CURRENT" as const), invalidationReasons: inv ? inv.reasons.map((r) => `${r.code}: ${r.detail}`) : [], files: filesOf(rp, config.replacement.maxDiffChars, args.fileIndex), execution: { status: "DISABLED" as const, gate, note: EXECUTION_NOTE }, repositoryModified: false as const }));
+        const gate = replacementGate(ctx, rp, !inv);
+        return Promise.resolve(textAndStructured(textSummary(`Source diff ${inv ? "INVALIDATED" : "(not revalidated in this call)"}.`, rp, gate), { replacementPlan: summaryOf(rp), status: inv ? ("INVALIDATED" as const) : ("CURRENT" as const), invalidationReasons: inv ? inv.reasons.map((r) => `${r.code}: ${r.detail}`) : [], files: filesOf(rp, config.replacement.maxDiffChars, args.fileIndex), execution: { status: gate.status, gate, note: EXECUTION_NOTE }, repositoryModified: false as const }));
       }),
   );
 
@@ -267,7 +266,7 @@ export function registerSourceDiffTools(ctx: ToolContext): void {
     VALIDATE_DIFF_TOOL,
     {
       title: "Validate source diff (read-only)",
-      description: "Fully revalidates a replacement plan: the payload plan must be current and fully valid and the exact source change must recompute identically. Stale plans stay stale permanently. Reports the execution prerequisites (always BLOCKED: production replacement is DISABLED).",
+      description: "Fully revalidates a replacement plan: the payload plan must be current and fully valid and the exact source change must recompute identically. Stale plans stay stale permanently. Reports the execution prerequisites (READY or BLOCKED; execution itself is host-confirmed).",
       inputSchema: z.strictObject({ replacementPlanId: Id, expectedFingerprint: z.string().min(1).max(128).optional() }),
       outputSchema: z.object({ status: z.enum(["VALID", "STALE", "SUPERSEDED", "EXPIRED", "UNKNOWN_PLAN", "FINGERPRINT_MISMATCH"]), fingerprint: z.string().nullable(), reasons: z.array(z.object({ code: z.string(), detail: z.string() })), execution: ExecutionOut.nullable(), checkedAt: z.string() }),
       annotations: { ...ro, idempotentHint: false },
@@ -285,11 +284,10 @@ export function registerSourceDiffTools(ctx: ToolContext): void {
         if (args.expectedFingerprint !== undefined && args.expectedFingerprint !== rp.fingerprint) return textAndStructured("Source diff FINGERPRINT_MISMATCH.", { status: "FINGERPRINT_MISMATCH" as const, fingerprint: rp.fingerprint, reasons: [], execution: null, checkedAt });
         const reasons = await withSlot(ctx, config, () => validateReplacementFully(ctx, config, rp));
         if (reasons.length) ctx.replacementStore.invalidate(rp.replacementPlanId, reasons);
-        const pl = ctx.planStore.lookup(rp.payloadPlan.planId);
-        const gate = replacementGate(rp, pl.ok ? pl.plan : null, reasons.length === 0);
+        const gate = replacementGate(ctx, rp, reasons.length === 0);
         const superseded = reasons.some((r) => r.code === "SUPERSEDED_BY_NEWER_PLAN");
         const status = reasons.length === 0 ? ("VALID" as const) : superseded ? ("SUPERSEDED" as const) : ("STALE" as const);
-        return textAndStructured([`Source diff ${status}${status === "VALID" ? "" : " (permanent)"}.`, ...reasons.slice(0, 10).map((r) => `- ${r.code}: ${r.detail}`), `Execution: DISABLED (${gate.blockers.length} unmet prerequisite(s)).`, EXECUTION_NOTE].join("\n"), { status, fingerprint: rp.fingerprint, reasons: reasons.map((r) => ({ ...r })), execution: { status: "DISABLED" as const, gate, note: EXECUTION_NOTE }, checkedAt });
+        return textAndStructured([`Source diff ${status}${status === "VALID" ? "" : " (permanent)"}.`, ...reasons.slice(0, 10).map((r) => `- ${r.code}: ${r.detail}`), `Execution: ${gate.status} (${gate.blockers.length} unmet prerequisite(s)).`, EXECUTION_NOTE].join("\n"), { status, fingerprint: rp.fingerprint, reasons: reasons.map((r) => ({ ...r })), execution: { status: gate.status, gate, note: EXECUTION_NOTE }, checkedAt });
       }),
   );
 }

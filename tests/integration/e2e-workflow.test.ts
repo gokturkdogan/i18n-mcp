@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
@@ -7,17 +7,13 @@ import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
-import { createManifestStore } from "../../src/operation/manifest.js";
-import type { RemoteReadback } from "../../src/operation/reconcile.js";
-import { runDirectSubmissionSynthetic, runSourceReplacementSynthetic, type Harness } from "../../src/operation/synthetic-executor.js";
-import { createExecutionAuthorizationStore } from "../../src/review/authorization.js";
-import { validateReplacementFully } from "../../src/tools/source-diff.js";
+import { createNodeHttpTransport } from "../../src/api/http-transport.js";
 import { validateReviewState } from "../../src/ui/review-logic.js";
 import { BRAND_CONTRACT, E2E_ELIGIBLE, E2E_FINAL, E2E_HEAD, E2E_INVENTORY, E2E_PROPOSALS, E2E_REVIEW_EDIT, E2E_ROWS, E2E_WORKING, e2eRepo, expectedPayload } from "../helpers/e2e-fixture.js";
 import { connectHarness } from "../helpers/harness.js";
 import { call, type DiffResult } from "../helpers/replace-fixture.js";
-import { json, scriptedTransport, SYNTHETIC_CONTRACT } from "../helpers/synthetic-api.js";
-import { isolatedGitHome, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
+import { startTestApiServer, type TestApiServer } from "../helpers/bulkupsert-server.js";
+import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
@@ -47,6 +43,8 @@ interface Entry {
   component: string;
 }
 interface St {
+  directSubmission: { enabled: boolean; reasons: string[] };
+  sourceReplacement: { enabled: boolean; reason: string };
   code?: string;
   reviewSessionId: string;
   serverRevision: number;
@@ -82,11 +80,21 @@ function gitMetadata(root: string): Record<string, string> {
 }
 
 /** Host with form elicitation (answers scripted per dialog) and the MCP Apps extension; the review app runs on AppBridge. */
-async function host(answers: Array<(required: string[]) => Answer>) {
+async function host(answers: Array<(required: string[]) => Answer>, api: TestApiServer | null = null) {
   const dialogs: Array<{ message: string; required: string[] }> = [];
+  // With a test API: the owner configuration of an activated installation (policy, owner-only destinations file listing
+  // the isolated loopback URL, state directory) and the real transport in its TEST-ONLY loopback mode.
+  const home = makeTempDir("lmcp-e2e-home-");
+  if (api) {
+    const dir = join(home, ".config", "localization-mcp");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, "authorized-destinations.json"), JSON.stringify({ version: 1, destinations: [{ url: api.url, allowInsecureHttp: true }] }), { mode: 0o600 });
+    chmodSync(join(dir, "authorized-destinations.json"), 0o600);
+  }
   const h = await connectHarness({
     git,
-    config: {},
+    config: api ? { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" } } : {},
+    ...(api ? { env: { XDG_CONFIG_HOME: join(home, ".config") }, homedir: home, transport: createNodeHttpTransport({ allowLoopback: true }) } : {}),
     clientCapabilities: { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } },
     setup: (client) =>
       client.setRequestHandler("elicitation/create", (req) => {
@@ -136,7 +144,10 @@ describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { 
   it("AC-111 happy path: scope → profile → extraction → draft → Agent proposals → real review app (edit, narrow, brands, tags) → exact JSON → source diff → host confirmation → synthetic direct submission → per-record verification → guarded write → exact final source, Git untouched → historical JSON", async () => {
     let n = 0;
     const answers = [() => ({ action: "decline" }), () => ({ action: "cancel" }), acceptAll];
-    const { h, dialogs, bridge, app, received } = await host(answers.map((a) => (r: string[]) => (n++, a(r))));
+    const api = await startTestApiServer();
+    cleanups.push(api.close);
+    const DEST = api.url;
+    const { h, dialogs, bridge, app, received } = await host(answers.map((a) => (r: string[]) => (n++, a(r))), api);
     const repo = e2eRepo();
     cleanups.push(repo.cleanup);
     const before = snapshotRepo(repo.root);
@@ -257,39 +268,35 @@ describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { 
     expect(dialogs[2]?.required).toContain("partialCoverageAcknowledged"); // PARTIAL coverage needs an explicit acknowledgement
     expect(snapshotRepo(repo.root)).toEqual(before);
 
-    // 17 A separate DIRECT operation, executed only by the synthetic harness with distinct single-use authorizations.
-    const prep = await call<{ operation: { operationId: string; state: string } }>(h, "localization_prepare_operation", { planId: plan.planId, expectedFingerprint: plan.fingerprint, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint });
-    expect(prep.isError, prep.text).toBe(false);
-    const opId = prep.sc.operation.operationId;
+    // 17 Through the review application (as its buttons do): prepare the operation, then send — the HOST dialog names the
+    // exact POST; the real transport sends exactly once to the isolated loopback API (never a real host).
+    expect(api.requests).toHaveLength(0);
+    const prep = await app.callServerTool({ name: "localization_prepare_operation", arguments: { planId: plan.planId, expectedFingerprint: plan.fingerprint, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint } });
+    expect(prep.isError, JSON.stringify(prep.content)).not.toBe(true);
+    const opId = (prep.structuredContent as { operation: { operationId: string } }).operation.operationId;
     const op = () => {
       const f = h.context.operationStore.lookup(opId);
       if (!f.ok) throw new Error("gone");
       return f.operation;
     };
-    const harness: Harness = { store: h.context.operationStore, coordinator: h.context.coordinator, manifests: createManifestStore(new Map(), "SIMULATED_DURABLE_TEST") };
-    const rpFound = h.context.replacementStore.lookup(diff.sc.replacementPlan.replacementPlanId);
-    if (!rpFound.ok) throw new Error("replacement plan gone");
-    const auth = createExecutionAuthorizationStore({ ttlMs: 60_000 });
-    const apiBinding = { purpose: "API_SUBMISSION" as const, sessionId: opId, planFingerprint: plan.fingerprint, bindingDigest: `${op().payload.sha256}|${DEST}`, sourcePatchId: rpFound.plan.fingerprint, apiContractEvidenceDigest: "synthetic-test-only" };
-    const srcBinding = { ...apiBinding, purpose: "SOURCE_REPLACEMENT" as const, bindingDigest: rpFound.plan.fingerprint };
-    auth.grant(apiBinding, { status: "READY" });
-    auth.grant(srcBinding, { status: "READY" });
-    const t = scriptedTransport((req) => ({ kind: "response", status: 200, finalUrl: req.url, body: json({ receipt: "rcpt-e2e-1", results: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, result: "CREATED" })) }) }));
-    const readback = (): RemoteReadback => ({ provenance: "SYNTHETIC_TEST", createOnly: true, rows: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "PRESENT", tr: r.tr, en: r.en, createdByRequestSha256: op().payload.sha256, createdByReceipt: "rcpt-e2e-1", preExisting: false })) });
-    const absent = (): RemoteReadback => ({ provenance: "SYNTHETIC_TEST", createOnly: true, rows: op().payload.records.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, state: "ABSENT", tr: null, en: null, createdByRequestSha256: null, createdByReceipt: null, preExisting: null })) });
-    const sub = await runDirectSubmissionSynthetic(harness, opId, { transport: t.transport, contract: SYNTHETIC_CONTRACT, createOnlyEstablished: true, destinationCanonical: DEST, authorize: () => (auth.consume(apiBinding) ? { ok: true } : { ok: false, reason: "no API_SUBMISSION authorization" }), preCheck: () => Promise.resolve(absent()), readBack: () => Promise.resolve(readback()), timeoutMs: 2_000, maxResponseBytes: 65_536 });
-    expect(sub.ok).toBe(true);
-    // Exact request: approved destination, POST, owner headers, exact immutable body, one attempt.
-    expect(t.calls).toHaveLength(1);
-    expect(t.calls[0]).toMatchObject({ method: "POST", url: DEST, headers: { accept: "*/*", "Content-Type": "application/json" } });
-    expect(Buffer.from(t.calls[0]?.body ?? new Uint8Array()).toString("utf8")).toBe(plan.json);
-    // 18 Every required record verified (20 = 10 keys × 2 brands) — synthetic, never production-eligible.
-    expect(op()).toMatchObject({ state: "REMOTE_VERIFIED", evidenceClass: "SYNTHETIC_TEST", remote: { outcome: "VERIFIED", productionEligible: false } });
-    expect(op().remote.records.filter((r) => r.state === "VALUES_VERIFIED")).toHaveLength(20);
-    // 19 Guarded writer inside the harness only.
-    const cfg = h.context.loadedConfig.ok ? h.context.loadedConfig.config : (undefined as never);
-    const rep = await runSourceReplacementSynthetic(harness, opId, { replacementPlan: rpFound.plan, root: repo.root, commonDir: join(repo.root, ".git"), maxFileBytes: cfg.scope.maxFileBytes, revalidate: () => validateReplacementFully(h.context, cfg, rpFound.plan), authorize: () => (auth.consume(srcBinding) ? { ok: true } : { ok: false, reason: "no SOURCE_REPLACEMENT authorization" }) });
-    expect(rep.ok).toBe(true);
+    expect((await update({})).directSubmission).toMatchObject({ enabled: true });
+    const sent = await app.callServerTool({ name: "localization_execute_api_submission", arguments: { operationId: opId, expectedPayloadSha256: sha(plan.json) } });
+    expect(sent.structuredContent, JSON.stringify(sent.structuredContent)).toMatchObject({ outcome: "SENT", api: { classification: "UPSERT_CONFIRMED" } });
+    expect(dialogs[3]?.message).toContain(`POST ${DEST}`);
+    expect(dialogs[3]?.message).toContain("UPSERTS");
+    // Exact request: approved destination, POST, owner headers, exact immutable body, one attempt; no lookup, no read-back.
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]).toMatchObject({ method: "POST", body: plan.json });
+    expect(api.requests[0]?.headers).toMatchObject({ accept: "*/*", "content-type": "application/json" });
+    // 18 Every record confirmed by the bulkupsert response (20 = 10 keys × 2 brands; created or updated).
+    expect(op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" } });
+    expect(op().remote.records.filter((r) => r.state === "CONFIRMED")).toHaveLength(20);
+    // 19 Separately confirmed source replacement through the review application.
+    const ready = await update({});
+    expect(ready.sourceReplacement).toMatchObject({ enabled: true });
+    const replaced = await app.callServerTool({ name: "localization_execute_source_replacement", arguments: { operationId: opId, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint } });
+    expect(replaced.structuredContent, JSON.stringify(replaced.structuredContent)).toMatchObject({ outcome: "EXECUTED", gitMetadataUnchanged: true });
+    expect(dialogs[4]?.message).toContain(diff.sc.replacementPlan.fingerprint);
     expect(op()).toMatchObject({ state: "COMPLETED", replacement: { status: "COMPLETE", gitMetadataUnchanged: true } });
 
     // 20 Exact final sources; every other file byte-identical; HEAD, index, refs and config unchanged.
@@ -307,9 +314,10 @@ describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { 
     const hist = await call<{ json: string; payloadSha256: string; historical: boolean; authorization: string }>(h, "localization_get_operation_payload", { operationId: opId });
     expect(hist.content[0]?.text).toBe(plan.json);
     expect(hist.sc).toMatchObject({ payloadSha256: sha(plan.json), historical: true, authorization: "none" });
-    expect(await runSourceReplacementSynthetic(harness, opId, { replacementPlan: rpFound.plan, root: repo.root, commonDir: join(repo.root, ".git"), maxFileBytes: cfg.scope.maxFileBytes, revalidate: () => Promise.resolve([]), authorize: () => ({ ok: true }) })).toMatchObject({ ok: false });
-    expect(t.calls).toHaveLength(1);
-    expect(n).toBe(3);
+    expect((await call<{ outcome: string }>(h, "localization_execute_api_submission", { operationId: opId, expectedPayloadSha256: sha(plan.json) })).sc.outcome).toBe("REFUSED");
+    expect((await call<{ outcome: string }>(h, "localization_execute_source_replacement", { operationId: opId, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint })).sc.outcome).toBe("REFUSED");
+    expect(api.requests).toHaveLength(1);
+    expect(n).toBe(5);
     expect(blockedAttempts).toEqual([]);
   });
 
@@ -364,7 +372,7 @@ describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { 
     // Source changes between stages: history kept (same hash), local evidence marked stale, replacement impossible.
     writeFileSync(join(repo.root, "app/components/product/ProductCard.vue"), `${E2E_WORKING["app/components/product/ProductCard.vue"] as string}<!-- later edit -->\n`);
     const refreshed = await call<{ operation: { state: string; sourceEvidence: string } }>(h, "localization_get_operation_status", { operationId: exportedId, refresh: true });
-    expect(refreshed.sc.operation).toMatchObject({ state: "AWAITING_REMOTE_VERIFICATION", sourceEvidence: "STALE" });
+    expect(refreshed.sc.operation).toMatchObject({ state: "EXPORTED", sourceEvidence: "STALE" }); // waits for a pasted response
     const hist = await call<{ json: string; payloadSha256: string; historical: boolean }>(h, "localization_get_operation_payload", { operationId: exportedId });
     expect(hist.sc.json).toBe(plan.json);
     expect(hist.sc.payloadSha256).toBe(exported.sc.payloadSha256);

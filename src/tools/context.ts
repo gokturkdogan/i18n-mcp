@@ -13,6 +13,9 @@ import type { ReplacementStore } from "../replace/store.js";
 import type { OperationStore } from "../operation/store.js";
 import type { RepositoryCoordinator } from "../operation/coordinator.js";
 import type { ManifestStore } from "../operation/manifest.js";
+import type { StateDirectory } from "../operation/state-dir.js";
+import type { Transport } from "../api/client.js";
+import type { createExecutionAuthorizationStore } from "../review/authorization.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { Logger } from "../logging/logger.js";
@@ -40,8 +43,15 @@ export interface ToolContext {
   operationStore: OperationStore;
   /** In-process repository coordination for future mutations (PHASE 09). */
   coordinator: RepositoryCoordinator;
-  /** Recovery manifests (PHASE 09; memory-only in production — durable storage awaits OD-016). */
+  /** Operation records: durable in the private state directory when the owner enabled it (OD-016), else in memory. */
   manifestStore: ManifestStore;
+  /** Owner-enabled private state directory (durable records + cross-process locks), or null with the reason. */
+  stateDir: StateDirectory | null;
+  stateDirProblem: string | null;
+  /** The real network transport (built-in http/https; tests inject an isolated loopback transport). */
+  transport: Transport;
+  /** Single-use execution authorizations (API_SUBMISSION / SOURCE_REPLACEMENT), granted only after a host dialog. */
+  authorizations: ReturnType<typeof createExecutionAuthorizationStore>;
   /** Names of the tools actually registered on this server (health reports their count). */
   registeredTools: string[];
   /** Mutable counter for the bounded scope-operation concurrency gate. */
@@ -51,6 +61,11 @@ export interface ToolContext {
   homedir: string;
   cwd: string;
   git: GitRunner;
+}
+
+/** Owner activation policy from the owner-controlled config file (never from a tool input); fail closed when invalid. */
+export function activationPolicy(ctx: Pick<ToolContext, "loadedConfig">): Config["activation"] {
+  return ctx.loadedConfig.ok ? ctx.loadedConfig.config.activation : { stateDirectory: "DISABLED", sourceWriter: "DISABLED" };
 }
 
 /** Tools other than health/capabilities fail closed when configuration is invalid. */

@@ -40,4 +40,8 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_get_operation_status", visibility: ["model"] },
   { name: "localization_get_operation_payload", visibility: ["model"] },
   { name: "localization_inspect_recovery", visibility: ["model"] },
+  // Activation milestone: the three narrowly scoped, host-confirmed execution tools (the review page calls them too).
+  { name: "localization_execute_api_submission", visibility: ["model", "app"] },
+  { name: "localization_record_manual_response", visibility: ["model", "app"] },
+  { name: "localization_execute_source_replacement", visibility: ["model", "app"] },
 ];

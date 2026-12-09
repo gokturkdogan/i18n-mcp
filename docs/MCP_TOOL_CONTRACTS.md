@@ -151,6 +151,16 @@ The 38-tool surface is unchanged. Every tool's input schema is now strict (`addi
 
 `localization_health` additionally returns `prerequisites` (`node`: version, minimum, SUPPORTED/UNSUPPORTED; `git`: version, minimum verified, SUPPORTED/UNSUPPORTED/UNAVAILABLE, detail); `readiness` is `degraded` when a prerequisite fails. The tool surface stays at 38 strict tools.
 
+## 0l. Activation — three execution tools (41 total, ADR-092)
+
+| Tool | Input | Effect | Output |
+|---|---|---|---|
+| `localization_execute_api_submission` | `{ operationId, expectedPayloadSha256 }` | Host dialog → one POST of the exact retained JSON to the operation's bound allowlisted endpoint | `outcome` SENT / NOT_SENT (accepted, but the transport provably sent nothing, e.g. VPN down) / REFUSED, `reason`, operation summary, `api` {classification, mutationOutcome, httpStatus, notes, counts}, per-record states, `retryPermitted: false` |
+| `localization_record_manual_response` | `{ operationId, expectedPayloadSha256, responseJson ≤ 1 MB }` | Parses the pasted response against the exact payload; host dialog confirms its origin; records MANUAL_RESPONSE_CONFIRMED / REMOTE_PARTIAL (e.g. a TR-only response = coverage limitation); refused before the dialog if invalid, not a success, or no returned record matches any key/tenantId/storeId; sends nothing | `outcome` RECORDED/REFUSED, `analysis`, records, `requestSent: false` |
+| `localization_execute_source_replacement` | `{ operationId, replacementPlanId, expectedReplacementFingerprint }` | Host dialog → the exact bound diff written once with the owner writer policy | `outcome` EXECUTED/REFUSED, per-file outcomes, `gitMetadataUnchanged` |
+
+Refusals are normal results (`outcome: REFUSED` + reason), not protocol errors. `localization_get_operation_status.executionGate` now reports `{ apiSubmission, sourceReplacement }` each READY/BLOCKED; `localization_health` reports `mutations` (`host-confirmed` / `disabled`) and `activation`.
+
 The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 
 ## 1. Design principles

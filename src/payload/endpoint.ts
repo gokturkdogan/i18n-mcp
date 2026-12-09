@@ -8,7 +8,7 @@
  *                        in PHASE 03.1 only the owner-provided default. Tool input, repository
  *                        content, configuration files and the agent cannot extend it (how further
  *                        destinations get authorized is OD-041, PHASE 06);
- *   4. live execution  — always false in this phase (api.mode "disabled", BLK-001…007).
+ *   4. execution       — only via the host-confirmed execution tool under the owner activation policy (activation milestone).
  *
  * Pure parsing only (WHATWG URL): no DNS lookup, connection, HEAD request or
  * any other network activity. There is no HTTP client in this code base.
@@ -89,9 +89,7 @@ export function assessEndpoint(input: string, allowlist: readonly string[]): End
     locallyAllowlisted: canonical !== null && allowlist.includes(canonical),
     approvedForLiveExecution: false,
     liveExecutionBlockers: [
-      "api.mode is \"disabled\"; no HTTP client exists (PHASE 06)",
-      "BLK-001…BLK-006: overwrite-safe creation, verification, response schema, authentication, HTTP policy and lastModifiedId unresolved",
-      "BLK-007: no verified trusted human approval channel",
+      "this synthetic demo never sends anything: execution exists only for a prepared localization operation (localization_execute_api_submission) with a host-confirmed, single-use authorization",
     ],
     networkActivity: "none",
   };

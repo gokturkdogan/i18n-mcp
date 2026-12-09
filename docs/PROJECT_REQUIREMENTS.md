@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-09 (PHASE 11: REQ-INS-001…005, AC-115…120) |
+| Last updated | 2026-12-09 (activation: REQ-ACT-001…006, AC-121…137; REQ-REC-013 superseded) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -276,7 +276,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REC-010 | Operations keep minimal, strict, checksummed recovery records (no values, bodies, sources or secrets) that never authorize anything; corrupt records are reported; durable storage only after an owner decision on location and retention. | [OWNER] (PHASE 09 brief §13) | SECURITY_POLICY §4.4i |
 | REQ-REC-011 | Source write failures yield exact per-file outcomes and RECOVERY_REQUIRED; recovery is read-only inspection classifying each file; no automatic rollback, retry, restore or Git recovery command. | [OWNER] (PHASE 09 brief §14) | REPLACEMENT_POLICY §11, §13 |
 | REQ-REC-012 | The exact generated JSON stays available for the lifetime of its operation record after export, submission, replacement and partial failures — never regenerated, never replaced, labelled historical, never an authorization; bounded in memory unless the owner approves durable retention (OD-042). | [OWNER] (PHASE 09 brief §15; resolves REQ-PAY-009 in memory) | MCP_TOOL_CONTRACTS §0i |
-| REQ-REC-013 | Remote creation evidence is attributed to an operation only through the exact body hash AND a remote-issued receipt of that operation's own submission; identical body bytes alone (replayed, manual or unrelated submissions) never verify a record. | [OWNER] (PHASE 10 brief §13) | API_CONTRACT §12.1 |
+| REQ-REC-013 | **SUPERSEDED (owner, activation; ADR-079 → ADR-089/091):** Remote creation evidence is attributed to an operation only through the exact body hash AND a remote-issued receipt of that operation's own submission; identical body bytes alone (replayed, manual or unrelated submissions) never verify a record. | [OWNER] (PHASE 10 brief §13) | API_CONTRACT §12.1 |
 | REQ-REC-014 | Payload bytes that were exported or submitted by any operation are never submitted directly again — not through a new operation, a superseding plan or a direct state transition; the guard is bounded and fails closed when full. | [OWNER] (PHASE 10 brief §14) | ARCHITECTURE §7a |
 | REQ-REC-015 | The in-progress operation record is saved before any mutation; when it cannot be saved nothing is sent or written; a failed save after a transition is reported on the operation, never thrown over it. | [OWNER] (PHASE 10 brief §15–§16) | ARCHITECTURE §7a |
 | REQ-REC-016 | Durable operation metadata and cross-process locks live only in a private owner-local state directory outside every repository (strict schemas, 0700/0600, no values or sources, never an authorization, no automatic expiry of unresolved records or locks); not activated for company operations without explicit owner authorization (BLK-009). | [OWNER] (PHASE 10 brief §15, OD-016) | SECURITY_POLICY §4.4j |
@@ -310,6 +310,12 @@ Format: `ID — statement — label — detailed in`.
 | REQ-INS-003 | The running build is identifiable (version, phase, build ID, tool count, stale-process warning) and prerequisites (Node.js, Git) are reported with fail-closed behaviour. | [OWNER] (PHASE 11 brief §6, §11) | INSTALLATION §5 |
 | REQ-INS-004 | The local package contains only runtime files, metadata, lockfile, notices and install docs — no sources, tests, synthetic harness, payloads, secrets, recovery records or user paths — and is never published. | [OWNER] (PHASE 11 brief §8) | ADR-087 |
 | REQ-INS-005 | Update and uninstall procedures preserve owner configuration, other MCP servers, target repositories and unresolved state; no automatic updates. | [OWNER] (PHASE 11 brief §12) | INSTALLATION §6–§7 |
+| REQ-ACT-001 | Requests follow the owner contract exactly: POST, `accept: */*`, `Content-Type: application/json`, no authentication, the exact immutable JSON from the single builder (`lastModifiedId` 0), to the reviewed allowlisted destination, once; no lookup or read-back request. | [OWNER] (activation §4–§5) | API_CONTRACT §13 |
+| REQ-ACT-002 | Persistence is evidenced only by the bulkupsert success response, matched record by record (key × tenantId × storeId, TR/EN by languageCode, tag/tags as a set); incomplete, failed, malformed, timed-out or redirected outcomes are PARTIAL/UNKNOWN, never success, never retried; a missing language is a reported coverage limitation. | [OWNER] (activation §6) | ADR-091 |
+| REQ-ACT-003 | The real transport is the only network module: http/https, no credentials, pinned DNS, refused metadata/link-local/unspecified/multicast/loopback (loopback test-only), private ranges allowed, no proxy, no redirects, bounded, one attempt; HTTP only for the owner-authorized destination. | [OWNER] (activation §8) | ADR-090 |
+| REQ-ACT-004 | API submission, pasted-response recording and source replacement each require full revalidation, the owner policy in the owner config, repository locks, a host dialog naming exactly what happens, and a single-use authorization of the right purpose; review confirmations, app buttons, Agent statements and tool arguments never authorize. | [OWNER] (activation §9–§13) | ADR-092 |
+| REQ-ACT-005 | Manual export stays independent; a pasted response is validated against the immutable exported payload with the same parser and recorded only after a host-confirmed origin statement (MANUAL_RESPONSE_CONFIRMED); nothing is sent. | [OWNER] (activation §10) | ADR-092 |
+| REQ-ACT-006 | Source replacement requires a complete confirmed response bound to the current exact diff, the owner writer policy (in-place or same-directory atomic) and durable records; stale sources block it while the API result and JSON are kept; no backups, rollback or Git recovery. | [OWNER] (activation §11–§12) | ADR-093, ADR-094 |
 
 ### 5.14 Non-functional (REQ-NFR)
 
@@ -445,5 +451,22 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-118 | Packaged-server workspace resolution: never the cwd, an uninterpolated `${workspaceFolder}` is ignored, conflicting sources are refused, explicit paths work, repositories stay unchanged. | REQ-INS-002 |
 | AC-119 | Missing Git or an old Node.js are diagnosed; Git tools fail closed. | REQ-INS-003 |
 | AC-120 | The synthetic execution harness is not part of the production build or the package. | REQ-INS-004, REQ-SEC-001 |
+| AC-121 | Approved POST through the real transport: exact method, headers, body, one request (no lookup/read-back), dialog content, every record confirmed, separately approved replacement, exact source, Git untouched, JSON retained, nothing repeatable, durable value-free record. | REQ-ACT-001…004, REQ-ACT-006 |
+| AC-122 | Reordered records/tags confirm; missing records are PARTIAL and block replacement; no retry. | REQ-ACT-002 |
+| AC-123 | Timeout and redirect are UNKNOWN, never retried; a pasted complete response later resolves the timeout without a request. | REQ-ACT-002, REQ-ACT-005 |
+| AC-124 | Decline, cancel and an unticked box send nothing; acceptance sends exactly once. | REQ-ACT-004 |
+| AC-125 | Non-allowlisted endpoint, edited endpoint (superseded plan), disabled durable records and disabled writer refuse without any request. | REQ-ACT-003, REQ-ACT-004 |
+| AC-126 | Manual export: wrong/failed/invalid pasted responses rejected; a matching one host-confirmed without any request; replacement follows. | REQ-ACT-005 |
+| AC-127 | A source change after a confirmed response blocks only the replacement; API result and JSON kept; nothing re-sent. | REQ-ACT-006 |
+| AC-128 | A cross-process lock held elsewhere refuses execution; a failed write-ahead record sends nothing. | REQ-ACT-004, REQ-REC-015 |
+| AC-129 | Writer fault matrix on the production executor (open, truncate, sync, post-write, partial write, crash between files) — never success, retry or repair; INTERRUPTED durable record. | REQ-ACT-006 |
+| AC-130 | Same-directory atomic writer: exact result, new inode, permissions kept, no leftovers; hard-linked files refused. | REQ-ACT-006 |
+| AC-131 | Client: exact request, owner contract classification, PARTIAL/UNKNOWN classes, NOT_SENT with VPN hint. | REQ-ACT-001, REQ-ACT-002 |
+| AC-132 | Parser: owner example verbatim (TR-only coverage limitation), complete two-language (synthetic), every mismatch class, malformed inputs. | REQ-ACT-002 |
+| AC-133 | Real transport against loopback servers: exact request, loopback/metadata/credentials/scheme/method refusals, pinned DNS + Host, private ranges allowed, proxies ignored, redirects returned, bounded body, refused connection, timeout once. | REQ-ACT-003 |
+| AC-134 | Gate and destination policy reflect the owner contract; superseded requirements never block. | REQ-ACT-001, REQ-ACT-003 |
+| AC-135 | Revised state machine and response-only record states. | REQ-ACT-002 |
+| AC-136 | Revised replacement prerequisites R1–R6. | REQ-ACT-006 |
+| AC-137 | Static guards: network only in the transport; writer/send only via the executor; execution tools identifier-only; no generic HTTP/shell/write/patch tool; loopback permission never in source. | REQ-SEC-001, REQ-ACT-003, REQ-ACT-004 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

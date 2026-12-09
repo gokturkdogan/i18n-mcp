@@ -1,11 +1,8 @@
 /**
- * Future EXECUTION authorization with single-use semantics (PHASE 07 foundation, ARCHITECTURE §6.5).
- *
- * An execution authorization can only be granted for a plan whose live-execution gate is READY — impossible before
- * the API blockers, the live transport and the PHASE 08 source patch exist (the gate type is BLOCKED-only today).
- * No production code path calls `grant`; a review confirmation never becomes an execution authorization. The store
- * exists so the single-use, binding and expiry rules are fixed and tested before any execution code is written.
- * Nothing here is ever returned to the agent or the view as a token.
+ * EXECUTION authorization with single-use semantics (ARCHITECTURE §6.5). Granted ONLY by the operation executor right
+ * after an accepted host dialog for that exact operation and purpose, and consumed immediately; a review confirmation
+ * never becomes an execution authorization. Distinct purposes: an API_SUBMISSION authorization can never be consumed
+ * as a SOURCE_REPLACEMENT and vice versa. Nothing here is ever returned to the agent or the view as a token.
  */
 
 export interface ExecutionBinding {

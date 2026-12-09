@@ -140,7 +140,7 @@ A parser check is not proof of rendering or runtime correctness.
 
 The diff compares the **current authorized working-tree text** with the **exact proposed text**, using unified format with 3 context lines and `\ No newline at end of file` where relevant. It shows only the MCP's localization edits: the developer's own pre-existing changes against HEAD appear only as unchanged context. Existing localized expressions appear as unchanged context. Binding and import additions are separate edits.
 
-## 9. Execution prerequisites (always BLOCKED in PHASE 08)
+## 9. Execution prerequisites (activation: R1–R6 in `src/replace/prerequisites.ts` — current diff, eligibility, complete confirmed bulkupsert response bound to the diff, owner writer policy, durable records; host-confirmed single-use authorization at execution. The PHASE 08 text below is historical.)
 
 | ID | Prerequisite | PHASE 08 |
 |---|---|---|
@@ -253,3 +253,8 @@ Repository-rule-driven binding style (OD-053) was accepted by the owner within t
 ## 14. Standard HTML
 
 `html@1` extraction, drafts, payload plans and JSON export remain fully supported. Source replacement for ordinary HTML is **unsupported**: no translation function, data attribute or runtime script is invented, and Vue syntax is never inserted into `.html` files. Any future support needs repository evidence of an exact mechanism and owner approval (OD-054).
+
+## 15. Activation writer modes (ADR-094)
+
+`activation.sourceWriter` in the owner config: `DISABLED` (default), `IN_PLACE` (ADR-012) or `ATOMIC_SAME_DIRECTORY` (temp file `.<name>.lmcp-<id>.tmp` next to the exact target → fsync → permissions → re-verify original → rename → directory fsync; hard-linked files refused before any write; temp removed on failure; new inode; not atomic across files). Both are reached only through `localization_execute_source_replacement` after a complete confirmed bulkupsert response and the developer's acceptance in a host dialog. Existing localized expressions, unchanged text and unrelated bytes are never edited (verified byte-for-byte in AC-111/AC-121).
+

@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-09 (PHASE 11) |
-| Current phase | **PHASE 11 — Local Installation, Distribution & Daily Usability: implementation checkpoint reached (642/642 tests; local package installed from the registry with the lockfile into a path with spaces and verified end to end with the official SDK client). The development roadmap is technically complete; manual JSON export and source diff preview are ready for daily use; API submission, remote verification and source replacement stay DISABLED pending `PRODUCTION_ACTIVATION.md`. Owner review and the final Cursor smoke test pending; Atlas verification deferred** |
-| Next phase | None in the roadmap. Production activation is a separate milestone requiring explicit owner approval and the prerequisites in `PRODUCTION_ACTIVATION.md` (not started) |
+| Last updated | 2026-12-09 (activation candidate) |
+| Current phase | **ACTIVATION CANDIDATE v0.12.0 — implemented and tested (§17): host-confirmed direct bulkupsert submission through the real built-in transport, owner-contract response validation, pasted-response recording, host-confirmed source replacement with the owner writer policy, durable value-free records and cross-process locks under the owner policy. Verified only with isolated loopback test servers and synthetic repositories. Not verified: actual Cursor GUI (BLK-007), the real Beymen API, Atlas (BLK-008d). Owner review and the owner-executed final activation test pending; 1.0.0 not declared** |
+| Next phase | None. Next step is the owner's final activation test (`MANUAL_SMOKE_TEST.md` top, incl. the owner-approved real API test) and review |
 
 ## 1. Phase table
 
@@ -24,7 +24,8 @@
 | 08 Scoped Code Replacement | **Technically approved** within documented limitations; ADR-072…075 accepted; OD-052 (in-place for synthetic development), OD-053, OD-054 decided | Owner, PHASE 09 brief, 2026-12-09 |
 | 09 Verification, Recovery & Execution Integrity | **Technically approved** within documented limitations; ADR-076…078 accepted; OD-016 (synthetic state directory), OD-042 (bounded memory), OD-052 (in-place for synthetic testing), OD-055 (no persistent backups) decided | Owner, PHASE 10 brief, 2026-12-09 |
 | 10 Security & End-to-End Testing | **Technically approved** within documented limitations; ADR-079…085 accepted, ADR-086 accepted as a recommendation only, OD-053 and OD-057 accepted | Owner, PHASE 11 brief, 2026-12-09 |
-| 11 Local Installation, Cursor Integration & Internal Distribution | Implementation checkpoint (local install + package, config helper, prerequisite diagnostics, install/update/uninstall docs, activation checklist); owner review pending | — |
+| 11 Local Installation, Cursor Integration & Internal Distribution | Implementation checkpoint; ADR-087/088 accepted by the owner in the activation brief | Owner, activation brief, 2026-12-09 |
+| Activation candidate (v0.12.0) | Implementation checkpoint reached (§17); owner review and final activation test pending | — |
 
 ## 2. PHASE 00 record (summary)
 
@@ -505,3 +506,34 @@ The previous full run (before the placeholder fix) exited 1 with 641/642 (AC-115
 ### 16.5 Pending (owner)
 Owner review of PHASE 11 and ADR-087/088; the final installation + Cursor smoke test (`MANUAL_SMOKE_TEST.md` top). Production activation requires every open item in `PRODUCTION_ACTIVATION.md` and a separate owner approval.
 
+
+## 17. Activation candidate record (v0.12.0, FINAL PRODUCTION ACTIVATION brief)
+
+### 17.1 Baseline and owner decisions
+Baseline: owner commit `29dd2fb phase 11`. Owner decisions recorded (activation brief, 2026-12-09): bulkupsert upserts (updating existing remote records accepted); no remote lookup, create-only, uniqueness verification, receipt attribution or read-back; no authentication (VPN); plain HTTP only for the exact owner-authorized destination; `lastModifiedId` 0; tags are user strings; the documented success response is sufficient evidence. ADR-087/088 accepted; ADR-067/077/078/079 superseded; ADR-089…094 recorded. Storage (OD-016/BLK-009) and writer (OD-052) remain **owner policy choices in the owner config**, default DISABLED.
+
+### 17.2 Implemented
+Owner contract adopted (ADR-089); real transport `src/api/http-transport.ts` with TEST-ONLY loopback (ADR-090); response parser `src/api/bulkupsert-response.ts` and response-based states (ADR-091); executor `src/operation/executor.ts` and the three execution tools (ADR-092, 41 tools); durable value-free manifests v2 + cross-process locks only when `activation.stateDirectory` is ENABLED (ADR-093); owner-selectable writer incl. same-directory atomic mode (ADR-094, OD-052 pending); revised state machine, gates P1–P8 / R1–R6, review wiring (Send, pasted response, Replace source) without redesign; synthetic harness and read-back reconciliation removed. Docs: CLAUDE.md, DECISION_LOG, OPEN_DECISIONS, API_CONTRACT §13, PRODUCTION_ACTIVATION, ARCHITECTURE §7c, SECURITY_POLICY §4.4l, REPLACEMENT_POLICY, UI_SPECIFICATION §8, MCP_TOOL_CONTRACTS §0l, INSTALLATION, PROJECT_REQUIREMENTS (REQ-ACT-001…006, AC-121…137), TEST_STRATEGY, MANUAL_SMOKE_TEST (final activation test), CURSOR_COMPATIBILITY, ROADMAP, README, config example.
+
+### 17.3 Defects found during the compiled-server verification and corrected (regression tests in brackets)
+1. A pasted TR-only response (the owner example's shape) was refused as "confirms none of this operation's records" instead of being recorded as a coverage limitation; the refusal now applies only when no returned record matches any key/tenantId/storeId [AC-126 TR-only test].
+2. A host-accepted submission that the transport provably did not send (connection refused / refused address) was reported as `outcome: "SENT"` with the text "API submission SENT once"; it is now `outcome: "NOT_SENT"`, "NOTHING WAS SENT", VPN hint [AC-131 connectivity test].
+
+### 17.4 Quality gates (actual runs, 2026-12-09)
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` · `pnpm lint` · `pnpm build` | 0 | no errors or warnings (run inside `pnpm check`) |
+| `pnpm check` (final code) | 0 | **648 passed** in 57 files, 0 failed, 0 skipped, 459.5 s (max 6 workers); build **`47139538194b`** |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+An earlier full run on the code before the two §17.3 fixes: exit 0, 646 passed in 57 files (440.4 s).
+
+### 17.5 Compiled-server verification (official SDK client over stdio — a test host, not Cursor)
+Build `47139538194b`, isolated HOME, a copy of the synthetic op-smoke fixture, one isolated loopback HTTP server in the verifying process; no other destination. Results:
+- No owner policy: `0.12.0 (ACTIVATION CANDIDATE)`, 41 tools, execution API/replacement/Git all DISABLED.
+- Policy `stateDirectory ENABLED`, `sourceWriter ATOMIC_SAME_DIRECTORY`, destinations file allowlisting the loopback URL with `allowInsecureHttp`: health shows both executions available (host-confirmed); direct plan gate READY, `lastModifiedId` 0.
+- Send → dialog **declined** → nothing sent. Send → **accepted** → the PRODUCTION transport refused the loopback address before connecting: `NOT_SENT (FORBIDDEN_ADDRESS)`, operation BLOCKED, **0 requests** reached the loopback server (loopback is test-only). The dialog showed endpoint, headers, brands, tags, record count, payload SHA-256 and the upsert notice.
+- Manual path: export identical to the plan JSON (6 records); invalid JSON refused; a SYNTHETIC TR-only response recorded as REMOTE_PARTIAL (0/6 confirmed); a SYNTHETIC complete TR+EN response (reversed order, reversed tags) → MANUAL_RESPONSE_CONFIRMED 6/6. Replace → declined → fixture unchanged; accepted → COMPLETED, both files WRITTEN_VERIFIED with exactly the previewed `t('…')` spans, existing expressions unchanged, Git index unchanged, no temp files; a second replace refused; retained JSON identical; 6 host dialogs in total; state directory mode 0700.
+
+### 17.6 Not verified / pending (owner)
+Actual Cursor GUI behaviour of the three execution dialogs and app buttons (BLK-007); the real Beymen API (first request = owner-approved test, `PRODUCTION_ACTIVATION.md` §C), in particular whether its response returns both TR and EN and its error schema (BLK-003); Atlas (BLK-008d). Owner review of ADR-089…094 and the activation candidate. Nothing was staged, committed, pushed or published.

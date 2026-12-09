@@ -13,7 +13,7 @@ import { REVIEW_VIEW_SCRIPT } from "./review-view.js";
  */
 
 export const REVIEW_URI = "ui://localization-mcp/review";
-export const REVIEW_NOTICE = "REVIEW ONLY — NO API REQUESTS OR SOURCE MODIFICATIONS.";
+export const REVIEW_NOTICE = "Nothing is sent or written without your confirmation in the host dialog. Sending upserts (updates existing remote keys).";
 
 const EXTRA_STYLES = `
 pre.diff { max-height: 420px; white-space: pre; }
@@ -84,22 +84,27 @@ export function buildReviewHtml(): string {
 
 <h2>G. Workflow</h2>
 <div class="row small"><label><input type="radio" name="mode" value="MANUAL_EXPORT" checked disabled> Manual Export</label><label><input type="radio" name="mode" value="DIRECT_API_SUBMISSION" disabled> Direct API Submission</label></div>
-<p><button type="button" id="direct" disabled>Send to API (blocked)</button> <span class="muted small" id="direct-reasons"></span></p>
+<p><button type="button" id="direct" disabled>Send to API (POST, host-confirmed)</button> <span class="muted small" id="direct-reasons"></span></p>
 <p class="mono small" id="review-code"></p>
 <p><button type="button" id="confirm" disabled>Confirm review (host dialog)</button></p>
 <p class="small" id="confirm-status" aria-live="polite"></p>
 <p class="muted small" id="fallback-hint"></p>
 
 <h2>H. Source replacement preview (exact localization-only diff)</h2>
-<p class="muted small">Server-built preview of the exact source change. Existing localized expressions and unchanged text are never edited. Production source replacement is DISABLED.</p>
+<p class="muted small">Server-built preview of the exact source change. Existing localized expressions and unchanged text are never edited. Replacing requires a complete confirmed API response, the owner writer policy and your confirmation in the host dialog.</p>
 <p class="mono small" id="replacement-summary">—</p>
 <div id="replacement-files"></div>
 <ul class="plain small" id="replacement-blocked"></ul>
 <ul class="plain small mono" id="replacement-blockers"></ul>
-<p><button type="button" id="replace" disabled>Replace source text (disabled)</button> <span class="muted small" id="replace-reason"></span></p>
+<p><button type="button" id="replace" disabled>Replace source text (host-confirmed)</button> <span class="muted small" id="replace-reason"></span></p>
 
-<h2>I. Operation status and recovery</h2>
+<h2>I. Operation, API response and recovery</h2>
 <ul class="plain small mono" id="operation-summary"></ul>
+<div class="row"><button type="button" class="secondary" id="op-prepare" disabled>Prepare operation for the current payload</button></div>
+<h3>Manual export: paste the API response</h3>
+<p class="muted small" id="manual-reason"></p>
+<textarea id="manual-response" maxlength="1000000" aria-label="Paste the bulkupsert response JSON (validated against the exact exported payload; nothing is sent)" placeholder="{ &quot;data&quot;: { &quot;upsertedDataList&quot;: [ … ] }, &quot;isSuccess&quot;: true }" disabled></textarea>
+<div class="row"><button type="button" id="manual-validate" disabled>Validate pasted response (host-confirmed)</button></div>
 <div class="row"><button type="button" class="secondary" id="op-copy-historical" disabled>Copy retained JSON</button><button type="button" class="secondary" id="op-status" disabled>Inspect status</button><button type="button" class="secondary" id="op-recovery" disabled>Inspect recovery</button><span class="muted small" id="op-message" aria-live="polite"></span></div>
 <textarea id="op-json" readonly hidden aria-label="Retained historical JSON (select to copy manually)"></textarea>
 <ul class="plain small mono" id="op-detail"></ul>

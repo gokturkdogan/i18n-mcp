@@ -67,7 +67,13 @@ Never install anything into a frontend (target) repository, and never add MCP fi
 
 **Workspace resolution** (never `process.cwd()`): sources are the tool argument `workspacePath` (absolute), `LOCALIZATION_MCP_WORKSPACE`, and MCP roots. An uninterpolated literal `${workspaceFolder}` is ignored (`localization_probe_workspace` shows `uninterpolatedPlaceholder: true`); argument and environment naming different repositories → `WORKSPACE_AMBIGUOUS`; an explicit source outside the host's roots → ambiguous; relative paths, the home directory and `/` are refused; several roots without an explicit source are never resolved by picking one. Whether Cursor interpolates `${workspaceFolder}` in a **global** `env` is still unverified (CURSOR_COMPATIBILITY S-10): if health/probe shows the placeholder, remove the `env` block and let the Agent pass `workspacePath` (the absolute repository path) — the one-prompt workflow does that when needed.
 
-Optional server config (`~/.config/localization-mcp/config.json`, see `localization-mcp.config.example.json`) and the owner destinations file (`~/.config/localization-mcp/authorized-destinations.json`) are never required; no setting enables API writes or source changes.
+Optional server config (`~/.config/localization-mcp/config.json`, see `localization-mcp.config.example.json`) and the owner destinations file (`~/.config/localization-mcp/authorized-destinations.json`). Manual JSON export needs neither.
+
+**Owner activation policy (v0.12.0):** direct API submission and source replacement are offered only when you set, in `config.json` (owner-only permissions):
+```json
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "ATOMIC_SAME_DIRECTORY" } }
+```
+`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE`, `ATOMIC_SAME_DIRECTORY` or `DISABLED` (see `PRODUCTION_ACTIVATION.md` A). Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports "nothing was sent — check the VPN". No authentication is configured.
 
 ## 4. First run and daily use
 

@@ -153,46 +153,28 @@ describe("REQ-REP-002/005 planner contexts, bindings and fail-closed blocks", ()
   });
 });
 
-describe("REQ-REP-001 / INV-008 replacement execution prerequisites (always BLOCKED in PHASE 08)", () => {
-  const entries = [{ key: "a.b.c", tr: "Merhaba", en: "Hello" }];
-  const targets = [
-    { tenantId: 1, storeId: 1 },
-    { tenantId: 2, storeId: 3 },
-  ];
-  const base: ReplacementGateInput = { replacementValid: true, eligibility: "ELIGIBLE", plan: { fingerprint: "R", payloadFingerprint: "P", payloadSha256: "S", candidateIds: ["c1"], entries, targets }, remote: null, authorization: null };
-  const rows = (state: "CREATED_VERIFIED" | "PRE_EXISTING" | "UNKNOWN" = "CREATED_VERIFIED", n = 2) => targets.slice(0, n).map((t) => ({ key: "a.b.c", ...t, state, tr: "Merhaba", en: "Hello" }));
-  const status = (i: Partial<ReplacementGateInput>, id: string) => evaluateReplacementGate({ ...base, ...i }).prerequisites.find((p) => p.id === id);
+describe("REQ-REP-001 / INV-008 replacement execution prerequisites (activation: confirmed bulkupsert response, owner policy, host dialog at execution)", () => {
+  const confirmedOp = { state: "DIRECT_RESPONSE_CONFIRMED", responseOutcome: "CONFIRMED", responseConfirmed: true, boundToThisDiff: true, sourceEvidenceStale: false };
+  const base: ReplacementGateInput = { replacementValid: true, eligibility: "ELIGIBLE", operation: confirmedOp, writerPolicy: "IN_PLACE", durableRecords: true };
+  const unmet = (i: Partial<ReplacementGateInput>) => evaluateReplacementGate({ ...base, ...i }).prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id);
 
-  it("remote evidence: absent, manual export, agent statement, bare 2xx and synthetic contracts never verify creation; every brand, create-only and exact values are required", () => {
-    expect(status({}, "R3")?.detail).toMatch(/no remote creation evidence/);
-    for (const provenance of ["MANUAL_EXPORT_UNVERIFIED", "AGENT_STATEMENT", "CALLER_BOOLEAN", "HTTP_2XX_ONLY", "SYNTHETIC_TEST"] as const) {
-      expect(status({ remote: { provenance, payloadSha256: "S", createOnly: true, rows: rows() } }, "R3")).toMatchObject({ status: "NOT_SATISFIED" });
-    }
-    const est = { provenance: "ESTABLISHED_CONTRACT" as const, payloadSha256: "S", createOnly: true };
-    expect(status({ remote: { ...est, rows: rows() } }, "R3")).toMatchObject({ status: "SATISFIED" });
-    expect(status({ remote: { ...est, rows: rows("CREATED_VERIFIED", 1) } }, "R3")?.detail).toMatch(/every selected brand/);
-    expect(status({ remote: { ...est, rows: rows("PRE_EXISTING") } }, "R3")?.detail).toMatch(/pre-existing remote record/);
-    expect(status({ remote: { ...est, createOnly: false, rows: rows() } }, "R3")?.detail).toMatch(/create-only/);
-    expect(status({ remote: { ...est, payloadSha256: "other", rows: rows() } }, "R3")?.detail).toMatch(/different request body/);
-    expect(status({ remote: { ...est, rows: rows().map((r) => ({ ...r, en: "Hi" })) } }, "R3")?.detail).toMatch(/values different/);
+  it("AC-136 READY only with a current eligible diff, a complete confirmed response bound to it, the owner writer policy and durable records; the host-confirmed authorization is always deferred to execution", () => {
+    const d = evaluateReplacementGate(base);
+    expect(d).toMatchObject({ status: "READY", blockers: [] });
+    expect(d.prerequisites.find((p) => p.id === "R6")).toMatchObject({ status: "AT_EXECUTION" });
+    expect(evaluateReplacementGate({ ...base, operation: { ...confirmedOp, state: "MANUAL_RESPONSE_CONFIRMED" } }).status).toBe("READY");
   });
 
-  it("authorization: review-only and API approvals are rejected; patch, payload and selection binding; replay rejected", () => {
-    const a = { purpose: "SOURCE_REPLACEMENT" as const, replacementFingerprint: "R", payloadFingerprint: "P", candidateIds: ["c1"], consumed: false };
-    expect(status({}, "R4")?.detail).toMatch(/review confirmation, tool argument or agent statement never authorizes/);
-    expect(status({ authorization: { ...a, purpose: "REVIEW_ONLY" } }, "R4")?.detail).toMatch(/review-only confirmation is not an execution authorization/);
-    expect(status({ authorization: { ...a, purpose: "API_SUBMISSION" } }, "R4")?.detail).toMatch(/API_SUBMISSION cannot authorize a source write/);
-    expect(status({ authorization: a }, "R4")).toMatchObject({ status: "SATISFIED" });
-    expect(status({ authorization: { ...a, consumed: true } }, "R4")?.detail).toMatch(/replay rejected/);
-    expect(status({ authorization: { ...a, replacementFingerprint: "X" } }, "R4")?.detail).toMatch(/different source patch/);
-    expect(status({ authorization: { ...a, candidateIds: ["c2"] } }, "R4")?.detail).toMatch(/different candidate selection/);
-  });
-
-  it("even with every evaluable prerequisite satisfied the decision stays BLOCKED (API blockers, host verification, production disabled)", () => {
-    const d = evaluateReplacementGate({ ...base, remote: { provenance: "ESTABLISHED_CONTRACT", payloadSha256: "S", createOnly: true, rows: rows() }, authorization: { purpose: "SOURCE_REPLACEMENT", replacementFingerprint: "R", payloadFingerprint: "P", candidateIds: ["c1"], consumed: false } });
-    expect(d).toMatchObject({ status: "BLOCKED", productionReplacementEnabled: false });
-    expect(d.prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id)).toEqual(["R5", "R6", "R7"]);
-    expect(status({ eligibility: "PARTIALLY_ELIGIBLE" }, "R2")).toMatchObject({ status: "NOT_SATISFIED" });
-    expect(status({ replacementValid: false }, "R1")).toMatchObject({ status: "NOT_SATISFIED" });
+  it("AC-136 no operation, partial / unknown responses, another diff, stale sources, a disabled writer or no durable records block; superseded read-back/create-only evidence is not required", () => {
+    expect(unmet({ operation: null })).toEqual(["R3"]);
+    expect(unmet({ operation: { ...confirmedOp, state: "REMOTE_PARTIAL", responseOutcome: "INCOMPLETE", responseConfirmed: false } })).toEqual(["R3"]);
+    expect(unmet({ operation: { ...confirmedOp, state: "REMOTE_OUTCOME_UNKNOWN", responseOutcome: "UNKNOWN", responseConfirmed: false } })).toEqual(["R3"]);
+    expect(unmet({ operation: { ...confirmedOp, boundToThisDiff: false } })).toEqual(["R3"]);
+    expect(unmet({ operation: { ...confirmedOp, sourceEvidenceStale: true } })).toEqual(["R3"]);
+    expect(unmet({ writerPolicy: "DISABLED" })).toEqual(["R4"]);
+    expect(unmet({ durableRecords: false })).toEqual(["R5"]);
+    expect(unmet({ eligibility: "PARTIALLY_ELIGIBLE" })).toEqual(["R2"]);
+    expect(unmet({ replacementValid: false })).toEqual(["R1"]);
   });
 });
+

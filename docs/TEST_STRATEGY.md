@@ -94,6 +94,22 @@ Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 →
 | `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
 | `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
 
+### Activation milestone (v0.12.0) — new and changed tests
+
+New: `tests/unit/bulkupsert-response.test.ts` (AC-132, owner example verbatim), `tests/integration/http-transport.test.ts` (AC-133, real transport vs loopback servers), helper `tests/helpers/bulkupsert-server.ts` (isolated loopback server speaking the owner contract + activated test host). Rewritten on the real execution path: `tests/integration/operation-lifecycle.test.ts` (AC-121…AC-130; replaces the synthetic-harness scenarios), AC-111 steps 17–21 in `e2e-workflow.test.ts` (prepare → host-confirmed POST → response → host-confirmed replacement, through the review app).
+
+Existing tests changed because the owner superseded their requirement (activation brief §4, §7):
+- `lastModifiedId` 1 → 0 in expected JSON (payload-model, payload-plans, payload-demo, drafts, raw-protocol, review, e2e fixture).
+- Read-back / receipt / create-only / synthetic-contract tests replaced by response-based tests (`operation-model`, `api-client`, `api-policy`, `replace-planner` gate R1–R6).
+- State names: `AWAITING_REMOTE_VERIFICATION` → an exported operation stays `EXPORTED` (operations, raw-protocol, e2e AC-112); `REMOTE_VERIFIED` → `DIRECT_/MANUAL_RESPONSE_CONFIRMED`.
+- Gates: plan gate `P7` (owner storage policy) is the only remaining blocker of a direct plan in the default harness; source-diff execution status `DISABLED` → `BLOCKED` with R3/R4/R5 (payload-plans, source-diff, raw-protocol, review-regression).
+- Host-dialog wording (review confirmation no longer says "live execution NOT approved", it says sending needs its own confirmation; upsert notice) — review, review-regression, review-view.
+- Tool surface 38 → 41 (server, stdio, raw-protocol via TOOL_INFO, package-install, production-reachability).
+- Static/compiled guards (`side-effects`, `production-reachability`) now encode the authorized paths exactly (network only in the transport, writer/send only via the executor, state directory only via executor/server wiring, loopback permission never in source, synthetic harness absent) instead of "no network / no caller"; generic HTTP/shell/write/patch tool prohibitions are unchanged.
+- `config.test`: the legacy `api.mode` default replaced by the `activation` defaults (DISABLED).
+
+Added after the compiled-server verification found two defects (PHASE_STATUS §17.3): a pasted TR-only response is recorded as REMOTE_PARTIAL (AC-126 TR-only test; the earlier "confirms none" expectation now reads "contains none" and applies only to foreign responses) and an accepted submission that provably sent nothing reports `outcome: NOT_SENT` (AC-131 connectivity test).
+
 ### PHASE 11 additions (642 tests in 55 files: 637 previous + 5 new)
 
 | File | Added |

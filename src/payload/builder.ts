@@ -13,12 +13,12 @@ import { validateTags, type TagRejection } from "./tags.js";
  * - exact field names and order: key, storeId, tenantId, lastModifiedId, tag, values[tr, en];
  * - keys and values are never normalized or rewritten; invalid input is
  *   rejected with reasons, never truncated or repaired;
- * - schema validity only: repository collisions (PHASE 03/05) and remote
- *   existence (PHASE 06) are NOT established here.
+ * - schema validity only: repository collisions (PHASE 03/05) are NOT established here; the remote API upserts
+ *   (existing remote records may be updated — owner decision, activation brief §4.1).
  */
 
-/** Provisional (API_CONTRACT §3.1, OD-005, BLK-006): the multi-store example used 1; an earlier example used 0. Semantics unverified. */
-export const PROVISIONAL_LAST_MODIFIED_ID = 1;
+/** Owner-confirmed default (activation brief §4.4, resolves BLK-006/OD-005): lastModifiedId 0. */
+export const DEFAULT_LAST_MODIFIED_ID = 0;
 
 export const PAYLOAD_LIMITS = Object.freeze({ maxEntries: 1_000, maxKeyLength: 512, maxValueLength: 4_000, maxPayloadBytes: 4 * 1024 * 1024 });
 
@@ -134,7 +134,7 @@ export function buildBulkUpsertPayload(input: BuildInput): BuildResult {
   if (issues.length > 0) return { ok: false, issues, tagErrors: tagCheck.ok ? [] : tagCheck.errors };
   const tags = (tagCheck as { tags: string[] }).tags;
 
-  const lastModifiedId = input.lastModifiedId ?? PROVISIONAL_LAST_MODIFIED_ID;
+  const lastModifiedId = input.lastModifiedId ?? DEFAULT_LAST_MODIFIED_ID;
   const payload: BulkUpsertRecord[] = [];
   const recordIds = new Set<string>();
   for (const e of entries) {

@@ -45,7 +45,7 @@ export function toggleAll(selected: readonly string[], allIds: readonly string[]
 /**
  * Builds the SYNTHETIC diagnostic request body for display only.
  * Brands are identified by internal ID; tenantId/storeId come as a composite
- * pair, never storeId alone. lastModifiedId and tag are provisional values.
+ * pair, never storeId alone. lastModifiedId is 0 (owner decision); tags are developer-entered strings.
  */
 export function buildSyntheticPayload(
   brands: readonly ProbeBrand[],
@@ -65,7 +65,7 @@ export function buildSyntheticPayload(
       key: translation.key,
       storeId: b.storeId,
       tenantId: b.tenantId,
-      lastModifiedId: 1,
+      lastModifiedId: 0,
       tag: ["atlas"],
       values: [
         { value: translation.tr, languageCode: "tr" },

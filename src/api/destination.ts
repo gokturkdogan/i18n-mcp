@@ -13,11 +13,12 @@ import { DEFAULT_LOCALIZATION_ENDPOINT, validateEndpointSyntax, type EndpointSyn
  *                           local destinations file `<user config dir>/localization-mcp/authorized-destinations.json`
  *                           (outside every repository; regular file, not a symlink, owned by the current user, not
  *                           group/world-writable, ≤ 16 KiB, strict schema). Editing it needs no rebuild.
- *   4. approved for live  — never in PHASE 06: requires the trusted human approval of PHASE 07 that displays and binds
- *                           the exact destination. The file is a NARROWING filter, not an authorization: the agent can
- *                           run terminal commands, so a mutable file can never by itself be trusted human approval.
- * Plain HTTP is never silently accepted: an http:// destination needs an explicit `allowInsecureHttp` entry and stays
- * blocked for execution until BLK-005 is resolved. Pure file reading and URL parsing only — no DNS, no connection.
+ *   4. approved for live  — only per execution: the host-confirmed, single-use API_SUBMISSION authorization displays
+ *                           and binds the exact destination. The file is a NARROWING filter, not an authorization: the
+ *                           agent can run terminal commands, so a mutable file can never by itself be trusted approval.
+ * Plain HTTP (activation, owner decision; resolves BLK-005): authorized for the compiled-in owner default destination,
+ * and for a destinations-file entry only with an explicit `allowInsecureHttp: true`. Never for any other URL. Pure file
+ * reading and URL parsing only here — the connection-boundary checks live in `http-transport.ts`.
  */
 
 export const DESTINATIONS_FILE = "authorized-destinations.json";
@@ -98,7 +99,7 @@ export interface DestinationEvaluation {
   allowlisted: boolean;
   allowlistSource: "COMPILED_IN_OWNER_DEFAULT" | "OWNER_DESTINATIONS_FILE" | null;
   transport: "HTTPS" | "PLAIN_HTTP" | null;
-  /** Plain HTTP is acceptable only after BLK-005 is resolved: always false for http:// in PHASE 06. */
+  /** HTTPS, or plain HTTP for the compiled-in owner default / an owner file entry with allowInsecureHttp. */
   transportAcceptable: boolean;
   approvedForLiveExecution: false;
   policy: { fileStatus: DestinationPolicy["fileStatus"]; problems: string[]; digest: string | null };
@@ -117,8 +118,8 @@ export function evaluateDestination(entered: string | null, policy: DestinationP
   if (entered === null) blockers.push("no destination entered");
   else if (canonical === null) blockers.push(`destination syntax invalid: ${syntax?.status === "INVALID" ? syntax.reasons.join("; ") : "empty"}`);
   else if (!allowlistSource) blockers.push(`destination is not allowlisted (compiled-in owner default or the owner destinations file ${policy.fileStatus === "REJECTED" ? `— file REJECTED: ${policy.problems.join("; ")}` : policy.fileStatus === "ABSENT" ? "— file absent" : ""})`.trim());
-  if (transport === "PLAIN_HTTP") blockers.push("plain HTTP transport: blocked until the owner/security confirmation of BLK-005 (request contents would travel unencrypted)");
-  blockers.push("live execution is never approved: no live transport exists (ADR-067) and a review confirmation never authorizes execution (BLK-007)");
+  const httpAuthorized = transport === "PLAIN_HTTP" && (allowlistSource === "COMPILED_IN_OWNER_DEFAULT" || (allowlistSource === "OWNER_DESTINATIONS_FILE" && fileEntry?.allowInsecureHttp === true));
+  if (transport === "PLAIN_HTTP" && allowlistSource && !httpAuthorized) blockers.push("plain HTTP is authorized only for the owner default destination or an owner file entry with allowInsecureHttp");
   return {
     entered,
     syntax,
@@ -127,7 +128,7 @@ export function evaluateDestination(entered: string | null, policy: DestinationP
     allowlisted: allowlistSource !== null,
     allowlistSource,
     transport,
-    transportAcceptable: transport === "HTTPS",
+    transportAcceptable: transport === "HTTPS" || httpAuthorized,
     approvedForLiveExecution: false,
     policy: { fileStatus: policy.fileStatus, problems: [...policy.problems], digest: policy.digest },
     blockers,
@@ -135,7 +136,7 @@ export function evaluateDestination(entered: string | null, policy: DestinationP
   };
 }
 
-/** Addresses a future live transport must refuse even for an allowlisted host name (metadata, unspecified, link-local). */
+/** Addresses the transport must refuse even for an allowlisted host name (metadata, unspecified, link-local). */
 export function forbiddenResolvedAddress(address: string): boolean {
   const a = address.toLowerCase();
   return a === "0.0.0.0" || a === "::" || a.startsWith("169.254.") || a.startsWith("fe80:") || a === "100.100.100.200" || a === "fd00:ec2::254";

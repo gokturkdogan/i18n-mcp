@@ -139,7 +139,7 @@ const accept = () => Promise.resolve(ACCEPT);
 
 const expectedJson = (brands: Array<[number, number]>, tags: string[], rows = [["campaign.cta.discover", "Keşfet", "Discover"], ["productDetail.shipping.freeShipping", "Ücretsiz Kargo", "Free Shipping"], ["productDetail.actions.discover", "Keşfet", "Discover"]]) =>
   JSON.stringify(
-    rows.flatMap(([key, tr, en]) => brands.map(([storeId, tenantId]) => ({ key, storeId, tenantId, lastModifiedId: 1, tag: tags, values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] }))),
+    rows.flatMap(([key, tr, en]) => brands.map(([storeId, tenantId]) => ({ key, storeId, tenantId, lastModifiedId: 0, tag: tags, values: [{ value: tr, languageCode: "tr" }, { value: en, languageCode: "en" }] }))),
     null,
     2,
   );
@@ -151,7 +151,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     const st = f.open.sc;
     expect(st).toMatchObject({ repository: { name: "lumen-nuxt-shop", branch: "main" }, scope: { eligibleFiles: 2 }, extraction: { boundaryOccurrences: 3, selectedOccurrences: 3, coverage: "COMPLETE", partial: false }, draft: { status: "LOCALLY_VALIDATED" }, selection: { brandIds: [], tags: ["atlas"], workflowMode: "MANUAL_EXPORT", endpoint: DEFAULT_LOCALIZATION_ENDPOINT }, plan: null, planIssues: ["Select at least one brand."], confirmation: null, directSubmission: { enabled: false }, sourceReplacement: { enabled: false }, apiRequestSent: false, repositoryModified: false });
     expect(st.entries.map((e) => e.tr).sort()).toEqual(["Keşfet", "Keşfet", "Ücretsiz Kargo"]);
-    expect(st.separation).toMatchObject({ reviewConfirmation: "NOT_CONFIRMED", remoteVerification: "NOT_CHECKED", executionAuthorization: "NOT_GRANTED", translationSemanticReview: "TRANSLATION_SEMANTIC_REVIEW_REQUIRED" });
+    expect(st.separation).toMatchObject({ reviewConfirmation: "NOT_CONFIRMED", remoteVerification: "NOT_SUBMITTED (no remote lookup is required: upsert)", executionAuthorization: "NOT_GRANTED", translationSemanticReview: "TRANSLATION_SEMANTIC_REVIEW_REQUIRED" });
     expect(JSON.stringify(st)).not.toContain(f.repo.root);
     expect(validateReviewState(st, st.reviewSessionId).ok).toBe(true);
     expect(validateReviewState(st, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")).toEqual({ ok: false, reason: "foreign review session" });
@@ -255,7 +255,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     expect(f.dialogs[0]?.required).toEqual(["reviewedExactPlan", "translationsReviewed"]);
     const view = (await f.update({})).sc;
     expect(view.confirmation).toMatchObject({ status: "CONFIRMED", scope: "REVIEW_ONLY", channel: "HOST_ELICITATION", reviewCode: st.plan?.reviewCode });
-    expect(view.separation).toMatchObject({ executionAuthorization: "NOT_GRANTED", remoteVerification: "NOT_CHECKED" });
+    expect(view.separation).toMatchObject({ executionAuthorization: "NOT_GRANTED", remoteVerification: "NOT_SUBMITTED (no remote lookup is required: upsert)" });
     expect((await f.confirm(view)).sc.outcome).toBe("already_confirmed");
     expect(f.dialogs).toHaveLength(1);
     // Tag change → invalidated; old plan identity is stale; reconfirmation requires a new dialog.
@@ -276,7 +276,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     expect((await f.update({ brandIds: ["beymen"] })).sc.confirmation).toBeNull();
     const dm = (await f.update({ workflowMode: "DIRECT_API_SUBMISSION", endpoint: "https://l10n.example.invalid/x" })).sc;
     expect((await f.confirm(dm)).sc.outcome).toBe("accepted");
-    expect(f.dialogs.at(-1)?.message).toMatch(/live execution NOT approved by this dialog/);
+    expect(f.dialogs.at(-1)?.message).toMatch(/NOT sent by this dialog: sending needs its own confirmation/);
     const ep = (await f.update({ endpoint: "https://l10n.example.invalid/y" })).sc;
     expect(ep.confirmation).toBeNull();
     expect(ep.plan?.destination?.approvedForLiveExecution).toBe(false);

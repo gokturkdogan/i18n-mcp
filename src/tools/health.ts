@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { currentBuildStatus } from "../build-info.js";
 import { gitPrerequisite, nodePrerequisite } from "../diagnostics/prerequisites.js";
-import { CURRENT_PHASE, MUTATION_STATUS, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
-import { guarded, textAndStructured, type ToolContext } from "./context.js";
+import { CURRENT_PHASE, GIT_MUTATION, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
+import { activationPolicy, guarded, textAndStructured, type ToolContext } from "./context.js";
 
 export const HEALTH_TOOL = "localization_health";
 
@@ -20,11 +20,12 @@ const HealthOutput = z.object({
     error: z.string().optional(),
   }),
   mutations: z.object({
-    localizationApi: z.literal("disabled"),
-    sourceReplacement: z.literal("disabled"),
+    localizationApi: z.enum(["host-confirmed", "disabled"]),
+    sourceReplacement: z.enum(["host-confirmed", "disabled"]),
     gitMutation: z.literal("disabled"),
     reason: z.string(),
   }),
+  activation: z.object({ stateDirectory: z.enum(["DISABLED", "ENABLED"]), stateDirectoryStatus: z.string(), sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]) }),
   apiConnectivity: z.object({ status: z.literal("not-checked"), reason: z.string() }),
   prerequisites: z.object({
     node: z.object({ version: z.string(), minimum: z.string(), status: z.enum(["SUPPORTED", "UNSUPPORTED"]) }),
@@ -51,7 +52,7 @@ export function registerHealthTool(ctx: ToolContext): void {
     {
       title: "Localization MCP health",
       description:
-        "Read-only. Reports server identity, runtime, phase, configuration status and that all mutations are disabled. Makes no network request.",
+        "Read-only. Reports server identity, runtime, phase, configuration status and whether execution is available under the owner activation policy. Makes no network request.",
       inputSchema: z.strictObject({}),
       outputSchema: HealthOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -62,6 +63,9 @@ export function registerHealthTool(ctx: ToolContext): void {
         const node = nodePrerequisite();
         const git = await gitPrerequisite(ctx.git, ctx.installDir);
         const prerequisitesOk = node.status === "SUPPORTED" && git.status === "SUPPORTED";
+        const policy = activationPolicy(ctx);
+        const apiAvailable = cfg.ok && ctx.stateDir !== null;
+        const srcAvailable = apiAvailable && policy.sourceWriter !== "DISABLED";
         const build = currentBuildStatus();
         const structured: z.infer<typeof HealthOutput> = {
           server: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
@@ -72,10 +76,11 @@ export function registerHealthTool(ctx: ToolContext): void {
           configuration: cfg.ok
             ? { status: "valid", path: cfg.configPath, fileFound: cfg.fileFound, warnings: cfg.warnings }
             : { status: "invalid", path: cfg.configPath, fileFound: false, warnings: [], error: cfg.error.message },
-          mutations: { ...MUTATION_STATUS },
+          mutations: { localizationApi: apiAvailable ? "host-confirmed" : "disabled", sourceReplacement: srcAvailable ? "host-confirmed" : "disabled", gitMutation: GIT_MUTATION, reason: apiAvailable ? "Sending and replacing are offered only through the execution tools; every execution needs the developer's acceptance in a host dialog and runs once." : `Disabled by the owner activation policy or its prerequisites: ${ctx.stateDirProblem ?? "unknown"}.` },
+          activation: { stateDirectory: policy.stateDirectory, stateDirectoryStatus: ctx.stateDir ? "OPEN" : ctx.stateDirProblem ?? "unavailable", sourceWriter: policy.sourceWriter },
           apiConnectivity: {
             status: "not-checked",
-            reason: "The server contains no network transport and makes no network requests (API client foundation only, no production caller). Live writes are blocked by BLK-001…BLK-007 and BLK-009.",
+            reason: "Health never contacts the API. The endpoint is reached only by localization_execute_api_submission after a host-confirmed dialog (VPN required for the internal endpoint).",
           },
           prerequisites: { node, git },
           build: { version: SERVER_VERSION, phase: CURRENT_PHASE, ...build, registeredToolCount: ctx.registeredTools.length },
@@ -89,8 +94,9 @@ export function registerHealthTool(ctx: ToolContext): void {
           `Transport: stdio · Node ${process.version} · ${process.platform}/${process.arch}`,
           `Prerequisites: Node ${node.version} (minimum ${node.minimum}) ${node.status} · Git ${git.version ?? "?"} (minimum verified ${git.minimum}) ${git.status}${git.status === "SUPPORTED" ? "" : ` — ${git.detail}`}`,
           `Configuration: ${structured.configuration.status}${cfg.ok ? "" : ` — ${cfg.error.message}`}`,
-          "Mutations: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED",
-          "API connectivity: not checked (the diagnostic foundation makes no requests)",
+          `Execution: localization API ${apiAvailable ? "available (host-confirmed, once)" : "DISABLED"} · source replacement ${srcAvailable ? `available (host-confirmed, ${policy.sourceWriter})` : "DISABLED"} · Git mutation DISABLED`,
+          `Owner activation policy: stateDirectory ${policy.stateDirectory}${ctx.stateDir ? " (open)" : ` (${ctx.stateDirProblem ?? "unavailable"})`} · sourceWriter ${policy.sourceWriter}`,
+          "API connectivity: not checked by health",
         ].join("\n");
         return textAndStructured(text, structured);
       }),

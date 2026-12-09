@@ -195,7 +195,7 @@ Validation: the URL must parse; scheme/host/port/path must exactly equal an entr
 - Maintains an in-memory record store to simulate lookup/verification.
 - Mock behavior is configurable to reflect whichever real contract is eventually confirmed; until then tests exercise the MCP's fail-closed logic across all plausible behaviors.
 
-## 8. Evidence status of the API contract (PHASE 06, `src/api/contract.ts`)
+## 8. Evidence status of the API contract (PHASE 06; superseded in part by §13 — the authoritative table is `API_CONTRACT_EVIDENCE` in `src/api/contract.ts`)
 
 | Requirement | Status | Evidence / blocker |
 |---|---|---|
@@ -248,4 +248,35 @@ Supported only by synthetic tests (never evidence of real behavior): response cl
 - **Attribution.** A read-back row verifies a record only when it names the exact body SHA-256 **and** the remote-issued receipt that the operation recorded from its own single submission response (`ResponseContract.parse(...).receipt`). Matching values or a matching body hash alone are reusable evidence — the same bytes may have been submitted by another attempt, another operation or a developer using the exported JSON — and yield `UNKNOWN_OUTCOME` ("identical body bytes from a DIFFERENT submission", "no submission receipt"). The real API's receipt or correlation mechanism is unknown (**OD-056**, BLK-002/BLK-003); the synthetic contract invents one for tests only. Consequence: timed-out submissions and manual exports are not automatically verifiable today.
 - **Duplicate protection.** Payload bytes that any operation EXPORTED or SUBMITTED are recorded in a bounded ledger; a direct submission of those bytes is refused by the state machine — also for a new operation or a superseding plan (e.g. an endpoint-only change, which keeps the body). A full ledger refuses every submission. Memory-only (BLK-009).
 - **Synthetic request evidence (PHASE 10 §13).** The harness test asserts one request with method `POST`, the exact destination, exactly the owner headers (`accept: */*`, `Content-Type: application/json`) and the exact immutable body; redirect, destination mismatch, timeout, oversized, malformed, authentication failure, conflict, partial and HTTP-2xx-without-contract classifications are covered by `tests/unit/api-client.test.ts` and the PHASE 09/10 lifecycle tests. None of it is real API evidence.
+
+## 13. Activation contract (owner decisions, 2026-12-09 — authoritative; supersedes §8 items and §12.1 attribution)
+
+**Request** (`src/api/client.ts`, sent only by the executor through `src/api/http-transport.ts`, once):
+
+```
+POST http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert   (default; editable; must be allowlisted)
+accept: */*
+Content-Type: application/json
+(no authentication header — VPN connectivity is sufficient)
+
+[ { "key": "...", "storeId": 1, "tenantId": 1, "lastModifiedId": 0, "tag": ["atlas", "cop_locales"],
+    "values": [ { "value": "<tr>", "languageCode": "tr" }, { "value": "<en>", "languageCode": "en" } ] } ]
+```
+The body is the exact immutable JSON of the payload plan (single builder). Records = logical keys × selected brands; language values = records × 2. Brands only from the registry (Beymen 1/1, Beymen Club 1/2, Beymen Beauty 1/6, Network 2/3, Divarese 2/1).
+
+**Semantics:** bulkupsert UPSERTS — an existing remote record with the same key, tenantId and storeId is updated (accepted by the owner). No existence check before, no read-back after, no create-only or attribution mechanism. Repository-local key protection is unchanged: the MCP still proposes only new, previously unused repository keys.
+
+**Success response** (owner example; `src/api/bulkupsert-response.ts`):
+```json
+{ "data": { "upsertedDataList": [ { "key": "deneme125", "storeId": 1, "tenantId": 2, "createTime": "0001-01-01T00:00:00",
+    "lastModifiedId": 0, "tags": ["cop_locales"], "values": [ { "value": "deneme", "languageCode": "tr", "id": "6b19…" } ],
+    "id": "6b19…" } ] }, "isSuccess": true }
+```
+A response CONFIRMS the operation only if: HTTP 2xx (direct) · valid JSON · `isSuccess === true` · `data.upsertedDataList` is an array · exactly one returned record per expected key × tenantId × storeId (order irrelevant) · no unexpected record · the TR and EN values per `languageCode` equal the payload · returned `tags` (when present) equal the requested `tag` set. `id`, value ids, `createTime` (a default date is accepted) and `lastModifiedId` are kept as metadata only; nothing distinguishes created from updated records.
+
+**Failure classes** (no error schema was supplied, none is invented): non-2xx → UNKNOWN (401/403: check destination/VPN; 429; 5xx); `isSuccess: false` → UNKNOWN; malformed / missing list / malformed entry → UNKNOWN; missing, duplicate, unexpected, value- or tag-mismatching records, or a missing language → PARTIAL (never complete); timeout, disconnect after connect, redirect (never followed), destination mismatch, oversized response → UNKNOWN; DNS failure / connection refused before connecting → NOT_SENT (VPN hint). Nothing is ever retried automatically.
+
+**Evidence limitations (honest):** the owner example returned only Turkish for its record; how the service answers a TR + EN request is unverified. A response without the EN value is reported as `LANGUAGE_NOT_RETURNED` (coverage limitation; PARTIAL), never filled in and never followed by another request. Two-language responses in tests are synthetic. The first real request is the owner-approved test in `MANUAL_SMOKE_TEST.md`.
+
+**Manual submissions:** after exporting the exact JSON and submitting it with an independently authorized client, the developer may paste the response; it is validated with the same parser against the operation's immutable payload and recorded only after the developer confirms its origin in a host dialog (`MANUAL_RESPONSE_CONFIRMED` — owner-provided evidence, not an authenticated server response).
 

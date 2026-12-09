@@ -32,7 +32,7 @@ export function notChecked(keys: readonly string[], targets: readonly RemoteTarg
     provenance: "NONE",
     results: keys.flatMap((key) => targets.map((t) => ({ key, tenantId: t.tenantId, storeId: t.storeId, state: "NOT_CHECKED" as const }))),
     conflicts: [],
-    note: "Remote key existence was NOT checked: no verified lookup contract exists (BLK-002). Never use bulkupsert as an existence check.",
+    note: "Remote key existence is not checked and not required: bulkupsert upserts (owner decision; supersedes BLK-002 lookup). Repository-local key protection still applies.",
   };
 }
 

@@ -72,8 +72,11 @@ describe("PHASE 08 source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => 
     );
     expect(f.afterSha256).toBe(sha(expected));
     expect(f.edits.map((e) => `${e.kind}:${e.context}:${e.original}`)).toEqual(["OCCURRENCE:vue-text:Ücretsiz Kargo", "OCCURRENCE:vue-text:Keşfet", 'OCCURRENCE:vue-attribute-value:placeholder="Ürün Ara"']);
-    expect(d.sc.execution).toMatchObject({ status: "DISABLED", gate: { status: "BLOCKED", productionReplacementEnabled: false } });
-    expect(d.sc.execution.gate.prerequisites.find((x) => x.id === "R7")).toMatchObject({ status: "NOT_SATISFIED" });
+    // Activation: a preview diff is BLOCKED until a confirmed bulkupsert response (R3), the owner writer policy (R4) and
+    // durable records (R5); the host-confirmed authorization (R6) is only ever obtained at execution.
+    expect(d.sc.execution).toMatchObject({ status: "BLOCKED", gate: { status: "BLOCKED" } });
+    expect(d.sc.execution.gate.prerequisites.filter((x) => x.status === "NOT_SATISFIED").map((x) => x.id)).toEqual(["R3", "R4", "R5"]);
+    expect(d.sc.execution.gate.prerequisites.find((x) => x.id === "R6")).toMatchObject({ status: "AT_EXECUTION" });
     expect(d.sc.repositoryModified).toBe(false);
     // Manual export stays independent of replacement.
     const ex = await call(h, "localization_get_payload_plan", { planId: p.plan.planId, section: "export" });
@@ -268,7 +271,7 @@ describe("PHASE 08 source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => 
     let rev = 0;
     const update = (args: Record<string, unknown>) => call<Rs>(h, "localization_update_review", { reviewSessionId: open.sc.reviewSessionId, requestRevision: ++rev, ...args });
     const a = (await update({ brandIds: ["beymen"] })).sc;
-    expect(a.replacement).toMatchObject({ eligibility: "PARTIALLY_ELIGIBLE", execution: { status: "DISABLED" } });
+    expect(a.replacement).toMatchObject({ eligibility: "PARTIALLY_ELIGIBLE", execution: { status: "BLOCKED" } });
     expect(a.replacement?.files[0]?.diff).toContain("+    <p>{{ t('productDetail.delivery.freeShipping') }}</p>");
     expect(a.replacement?.blocked.map((b) => b.reason)).toEqual(["BINDING_NO_SCRIPT_SETUP_BLOCK"]);
     expect(a.plan?.json).toBe(JSON.stringify(JSON.parse(a.plan?.json ?? "[]"), null, 2));

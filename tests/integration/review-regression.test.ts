@@ -200,15 +200,17 @@ describe("PHASE 07 security regression (PHASE 08 §5)", { timeout: 90_000 }, () 
     expect(msg).toContain("Repository: lumen-nuxt-shop @ main");
     expect(msg).toMatch(/Brands: Beymen \(1\/1\), Divarese \(2\/1\)/);
     expect(msg).toMatch(/Tags: atlas, cop_locales · Records: 6 · Body SHA-256: [0-9a-f]{16}…/);
-    expect(msg).toContain("Mode: DIRECT_API_SUBMISSION · Endpoint: https://l10n.example.invalid/api/bulkupsert (live execution NOT approved by this dialog)");
-    expect(msg).toMatch(/Source diff \(preview only; source replacement is DISABLED\): 3 replacement\(s\) in 2 file\(s\)/);
-    expect(msg).toContain("Remote key uniqueness was NOT checked");
+    expect(msg).toContain("Mode: DIRECT_API_SUBMISSION · Endpoint: https://l10n.example.invalid/api/bulkupsert (NOT sent by this dialog: sending needs its own confirmation)");
+    expect(msg).toMatch(/Source diff \(preview; replacing needs its own confirmation\): 3 replacement\(s\) in 2 file\(s\)/);
+    expect(msg).toContain("The API upserts (existing remote records with these keys would be updated)");
+    expect(msg).toContain("it sends nothing and changes no file");
     // Every required acknowledgement starts unticked (never implied by default).
     for (const k of f.dialogs[0]?.required ?? []) expect(f.dialogs[0]?.properties[k]).toMatchObject({ type: "boolean", default: false });
-    // Review-only: the source diff execution stays DISABLED with the authorization prerequisite unmet.
+    // Review-only: a review confirmation never enables a source write — the diff stays BLOCKED without a confirmed API
+    // response (R3); the host-confirmed authorization is only obtained by the execution tool itself.
     const after = (await f.update({})).sc;
-    expect(after.replacement?.execution.status).toBe("DISABLED");
-    expect(after.replacement?.execution.blockers.join(" ")).toMatch(/R4 .*no trusted execution authorization/);
+    expect(after.replacement?.execution.status).toBe("BLOCKED");
+    expect(after.replacement?.execution.blockers.join(" ")).toMatch(/R3 Complete confirmed bulkupsert response/);
     expect(after.separation.executionAuthorization).toBe("NOT_GRANTED");
     expect(blockedAttempts).toEqual([]);
   });

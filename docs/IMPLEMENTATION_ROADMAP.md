@@ -101,6 +101,9 @@
 - **Status (2026-12-09):** implementation checkpoint reached — local install (checkout or local package with lockfile, ADR-087), print-only Cursor config helper and prerequisite diagnostics (ADR-088), install/update/uninstall/diagnostics docs, production activation checklist (`PRODUCTION_ACTIVATION.md`); 38 tools unchanged. **This completes the development roadmap technically; production activation (API submission, verification, source replacement) is a separate owner-approved milestone (`PRODUCTION_ACTIVATION.md`).** Owner review and Cursor smoke test pending.
 - Exit: a developer can install from a local directory or internal archive following the README; Cursor configuration documented; versioning and update procedure documented.
 
+### Activation milestone (v0.12.0 activation candidate; owner brief 2026-12-09, RM-03)
+- **Status (2026-12-09):** activation candidate implemented — owner API contract adopted (ADR-089), real built-in HTTP transport with test-only loopback (ADR-090), owner-supplied bulkupsert response parser and response-based states (ADR-091), production executor with three host-confirmed execution tools (ADR-092), owner activation policy for durable value-free records and cross-process locks (ADR-093), owner-selectable writer (ADR-094); 41 tools. Verified with isolated loopback test servers and synthetic repositories only. **Not** verified: actual Cursor GUI, the real API, Atlas. Next: the owner's final activation test (`MANUAL_SMOKE_TEST.md` top). Version 1.0.0 is not declared.
+
 ## 3. Roadmap refinements — **accepted by the owner in the PHASE 01 brief (ADR-027)**
 
 | ID | Proposal | Justification |

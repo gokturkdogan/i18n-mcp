@@ -1,3 +1,4 @@
+import type { Transport } from "../../src/api/client.js";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { resolve } from "node:path";
@@ -24,6 +25,8 @@ export interface HarnessOptions {
   setup?: (client: Client) => void;
   /** Inject a Git runner (e.g. isolated from the developer's Git config). */
   git?: GitRunner;
+  /** Inject the API transport (activation tests: the real Node transport in its TEST-ONLY loopback mode). */
+  transport?: Transport;
 }
 
 /**
@@ -51,6 +54,7 @@ export async function connectHarness(options: HarnessOptions = {}) {
     homedir: options.homedir ?? "/nonexistent-home-for-tests",
     cwd: PROJECT_ROOT,
     ...(options.git ? { git: options.git } : {}),
+    ...(options.transport ? { transport: options.transport } : {}),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" }, { capabilities: options.clientCapabilities ?? {} });
   options.setup?.(client);

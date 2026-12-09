@@ -21,7 +21,7 @@ const HEX = (c: string): string => c.repeat(64);
 
 function manifest(over: Partial<OperationManifest> = {}): OperationManifest {
   return {
-    v: 1,
+    v: 2,
     operationId: OP,
     repository: { root: "/synthetic/repo", commonDir: "/synthetic/repo/.git", name: "repo" },
     payloadSha256: HEX("a"),
@@ -29,7 +29,7 @@ function manifest(over: Partial<OperationManifest> = {}): OperationManifest {
     state: "REPLACEMENT_IN_PROGRESS",
     inProgress: "REPLACEMENT",
     files: [{ path: "app/components/A.vue", beforeSha256: HEX("c"), afterSha256: HEX("d"), outcome: "WRITTEN_VERIFIED" }, { path: "app/components/B.vue", beforeSha256: HEX("e"), afterSha256: HEX("f"), outcome: "PLANNED" }],
-    remote: { expected: 4, verified: 4, failed: 0, conflicts: 0, unknown: 0, outcome: "VERIFIED" },
+    remote: { expected: 4, confirmed: 4, failed: 0, unknown: 0, outcome: "CONFIRMED" },
     createdAt: "2026-12-09T08:00:00.000Z",
     updatedAt: "2026-12-09T08:00:01.000Z",
     ...over,
@@ -103,12 +103,12 @@ describe("PHASE 10 §15 durable value-free manifests (BLK-009 foundation, synthe
   it("AC-103 interrupted writes keep the previous record (temp file reported, never trusted); torn, tampered and symlinked records are CORRUPT", () => {
     const d = stateDir();
     const store = createDurableManifestStore(d);
-    store.save(manifest({ state: "AWAITING_REPLACEMENT_APPROVAL", inProgress: null }));
+    store.save(manifest({ state: "DIRECT_RESPONSE_CONFIRMED", inProgress: null }));
     const crashing = createDurableManifestStore(d, { afterTempWrite: () => {
       throw new Error("synthetic crash before rename");
     } });
     expect(() => crashing.save(manifest())).toThrow(/synthetic crash/);
-    expect(classifyStoredManifests(store)).toMatchObject([{ status: "SETTLED", manifest: { state: "AWAITING_REPLACEMENT_APPROVAL" } }]);
+    expect(classifyStoredManifests(store)).toMatchObject([{ status: "SETTLED", manifest: { state: "DIRECT_RESPONSE_CONFIRMED" } }]);
     expect(store.leftovers()).toHaveLength(1);
     // Torn final file (e.g. a crash on a filesystem without atomic rename): detected, never trusted.
     const full = readFileSync(join(d.operations, `${OP}.json`), "utf8");

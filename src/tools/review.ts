@@ -10,7 +10,7 @@ import type { DraftRevision } from "../draft/model.js";
 import { validateProposals, type Proposal } from "../draft/validate.js";
 import { LocalizationMcpError } from "../errors.js";
 import { loadParser } from "../intel/profile.js";
-import { PROVISIONAL_LAST_MODIFIED_ID } from "../payload/builder.js";
+import { DEFAULT_LAST_MODIFIED_ID } from "../payload/builder.js";
 import { DEFAULT_LOCALIZATION_ENDPOINT } from "../payload/endpoint.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import { tagLimits } from "../payload/tags.js";
@@ -25,7 +25,8 @@ import { validateExtractionFully } from "./extraction.js";
 import { withSlot } from "./git-scope.js";
 import { createPlanForDraft, validatePlanFully } from "./payload-plan.js";
 import { computeReplacementFingerprint, type ReplacementPlan } from "../replace/store.js";
-import { buildReplacementEvidence, replacementGate, validateReplacementFully } from "./source-diff.js";
+import { buildReplacementEvidence, validateReplacementFully } from "./source-diff.js";
+import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js";
 import { operationSummary } from "../operation/lifecycle.js";
 
 /**
@@ -77,11 +78,11 @@ const PlanOut = z.object({
   destination: z
     .object({ entered: z.string().nullable(), canonical: z.string().nullable(), syntaxStatus: z.string().nullable(), allowlisted: z.boolean(), allowlistSource: z.string().nullable(), transport: z.string().nullable(), approvedForLiveExecution: z.literal(false), blockers: z.array(z.string()) })
     .nullable(),
-  gate: z.object({ status: z.literal("BLOCKED"), blockers: z.array(z.string()) }),
+  gate: z.object({ status: z.enum(["READY", "BLOCKED"]), blockers: z.array(z.string()) }),
   exportWarnings: z.array(z.string()),
   reviewRequirements: z.array(z.string()),
   remoteVerification: z.literal("NOT_CHECKED"),
-  lastModifiedId: z.object({ value: z.int(), status: z.literal("PROVISIONAL_UNVERIFIED") }),
+  lastModifiedId: z.object({ value: z.int(), status: z.literal("OWNER_CONFIRMED") }),
   reviewCode: z.string(),
 });
 const ConfirmationOut = z.object({
@@ -105,7 +106,7 @@ const ReplacementOut = z.object({
   files: z.array(z.object({ path: z.string(), replacements: z.int(), additions: z.int(), binding: z.string().nullable(), diff: z.string(), diffTruncated: z.boolean() })),
   blocked: z.array(z.object({ candidateId: z.string(), path: z.string(), line: z.int(), reason: z.string(), detail: z.string(), requiredEdit: z.string().nullable() })),
   coverageRestrictions: z.array(z.string()),
-  execution: z.object({ status: z.literal("DISABLED"), blockers: z.array(z.string()) }),
+  execution: z.object({ status: z.enum(["READY", "BLOCKED"]), blockers: z.array(z.string()) }),
 });
 const StateOut = z.object({
   kind: z.literal("localization-mcp/review"),
@@ -137,10 +138,12 @@ const StateOut = z.object({
       operationId: z.string(),
       state: z.string(),
       terminal: z.boolean(),
-      evidenceClass: z.string(),
       workflowMode: z.string(),
       currentPlan: z.boolean(),
-      remote: z.object({ outcome: z.string(), expected: z.int(), verified: z.int(), failed: z.int(), conflicts: z.int(), unresolved: z.int() }),
+      payloadSha256: z.string(),
+      replacementPlanId: z.string().nullable(),
+      replacementFingerprint: z.string().nullable(),
+      remote: z.object({ outcome: z.string(), origin: z.string(), expected: z.int(), confirmed: z.int(), missingOrMismatched: z.int(), unresolved: z.int() }),
       replacement: z.object({ status: z.string(), affectedFiles: z.int(), written: z.int(), failed: z.int(), notAttempted: z.int() }),
       recoveryRequired: z.boolean(),
       blockers: z.array(z.string()),
@@ -154,12 +157,13 @@ const StateOut = z.object({
     localKeyValidation: z.string(),
     translationSemanticReview: z.string(),
     coverageAcknowledgement: z.string(),
-    remoteVerification: z.literal("NOT_CHECKED"),
+    remoteVerification: z.string(),
     reviewConfirmation: z.string(),
     executionAuthorization: z.literal("NOT_GRANTED"),
   }),
-  directSubmission: z.object({ enabled: z.literal(false), reasons: z.array(z.string()) }),
-  sourceReplacement: z.object({ enabled: z.literal(false), reason: z.string() }),
+  directSubmission: z.object({ enabled: z.boolean(), reasons: z.array(z.string()) }),
+  sourceReplacement: z.object({ enabled: z.boolean(), reason: z.string() }),
+  manualResponse: z.object({ enabled: z.boolean(), reason: z.string() }),
   apiRequestSent: z.literal(false),
   repositoryModified: z.literal(false),
 });
@@ -248,10 +252,22 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
   let diffBudget = config.replacement.maxDiffChars;
   const ops = ctx.operationStore.byPayloadPlan(m.planHistory).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
   const latestOp = ops[0] ? operationSummary(ops[0]) : null;
+  const currentOp = ops.find((o) => o.identity.payloadPlan.planId === s.planId) ?? null;
+  const replacementBlockers = rp ? sourceReplacementBlockers(ctx, currentOp, rp) : ["no current source diff"];
+  const directReasons = s.stale
+    ? ["the review is STALE"]
+    : !plan
+      ? ["no current payload plan"]
+      : plan.workflowMode !== "DIRECT_API_SUBMISSION"
+        ? ["Manual Export mode: select Direct API Submission to send"]
+        : currentOp && currentOp.state !== "PREPARED"
+          ? [`the operation for this payload is ${currentOp.state}: a payload is sent at most once`]
+          : directSubmissionGate(ctx, plan, { planCurrent: true, evidenceValid: true }).blockers;
+  const manualEnabled = !s.stale && !!currentOp && (currentOp.state === "EXPORTED" || currentOp.state === "REMOTE_OUTCOME_UNKNOWN" || currentOp.state === "REMOTE_PARTIAL");
   const warnings = [
     ...(draft.restrictions.partialExtraction ? ["PARTIAL extraction: some changed text could not be processed automatically and is not in this review (explicit acknowledgement required)."] : []),
     ...(draft.keyIndex.coverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`Repository key index coverage ${draft.keyIndex.coverage}: local key availability cannot be fully established.`] : []),
-    "Remote key uniqueness is NOT_CHECKED (no verified API lookup).",
+    "The API upserts: submitting updates existing remote records with the same key, tenantId and storeId (no remote lookup is made).",
   ];
   return {
     kind: "localization-mcp/review",
@@ -289,11 +305,11 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
           destination: plan.destination
             ? { entered: plan.destination.entered, canonical: plan.destination.canonical, syntaxStatus: plan.destination.syntax?.status ?? null, allowlisted: plan.destination.allowlisted, allowlistSource: plan.destination.allowlistSource, transport: plan.destination.transport, approvedForLiveExecution: false, blockers: [...plan.destination.blockers] }
             : null,
-          gate: { status: "BLOCKED", blockers: [...plan.gate.blockers] },
+          gate: { status: plan.gate.status, blockers: [...plan.gate.blockers] },
           exportWarnings: [...plan.exportInfo.warnings],
           reviewRequirements: [...plan.reviewRequirements],
           remoteVerification: "NOT_CHECKED",
-          lastModifiedId: { value: PROVISIONAL_LAST_MODIFIED_ID, status: "PROVISIONAL_UNVERIFIED" },
+          lastModifiedId: { value: DEFAULT_LAST_MODIFIED_ID, status: "OWNER_CONFIRMED" },
           reviewCode: reviewCodeOf(digest as string),
         }
       : null,
@@ -311,12 +327,12 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
           }),
           blocked: rp.blocked.map((b) => ({ candidateId: b.candidateId, path: b.path, line: b.line, reason: b.reason, detail: b.detail, requiredEdit: b.requiredEdit })),
           coverageRestrictions: [...rp.coverageRestrictions],
-          execution: { status: "DISABLED" as const, blockers: replacementGate(rp, plan, true).blockers },
+          execution: { status: replacementBlockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers: replacementBlockers },
         }
       : null,
     replacementIssues: plan ? [...m.replacementIssues] : [],
     stale: s.stale ? { reasons: [...s.stale] } : null,
-    operation: latestOp ? { operationId: latestOp.operationId, state: latestOp.state, terminal: latestOp.terminal, evidenceClass: latestOp.evidenceClass, workflowMode: latestOp.workflowMode, currentPlan: latestOp.payloadPlan.planId === s.planId, remote: { outcome: latestOp.remote.outcome, expected: latestOp.remote.expected, verified: latestOp.remote.verified, failed: latestOp.remote.failed, conflicts: latestOp.remote.conflicts, unresolved: latestOp.remote.unresolved }, replacement: { ...latestOp.replacement }, recoveryRequired: latestOp.recoveryRequired, blockers: latestOp.blockers.slice(0, 5) } : null,
+    operation: latestOp ? { operationId: latestOp.operationId, state: latestOp.state, terminal: latestOp.terminal, workflowMode: latestOp.workflowMode, currentPlan: latestOp.payloadPlan.planId === s.planId, payloadSha256: latestOp.payloadPlan.sha256, replacementPlanId: latestOp.replacementPlan?.replacementPlanId ?? null, replacementFingerprint: latestOp.replacementPlan?.fingerprint ?? null, remote: { ...latestOp.remote }, replacement: { ...latestOp.replacement }, recoveryRequired: latestOp.recoveryRequired, blockers: latestOp.blockers.slice(0, 5) } : null,
     operationCount: ops.length,
     confirmation: conf ? confirmationOut(conf) : null,
     confirmationHistory: s.confirmationHistory.map(confirmationOut),
@@ -325,12 +341,13 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
       localKeyValidation: draft.status === "LOCALLY_VALIDATED" ? "LOCALLY_VALIDATED (repository-local; provisional)" : `NOT_COMPLETE (${draft.status})`,
       translationSemanticReview: conf ? "CONFIRMED BY THE DEVELOPER IN THE HOST DIALOG (review only)" : "TRANSLATION_SEMANTIC_REVIEW_REQUIRED",
       coverageAcknowledgement: !draft.restrictions.partialExtraction ? "NOT_REQUIRED" : conf?.acknowledgements.partialCoverageAcknowledged ? "ACKNOWLEDGED (does not make PARTIAL complete)" : "REQUIRED",
-      remoteVerification: "NOT_CHECKED",
+      remoteVerification: latestOp ? `bulkupsert response: ${latestOp.remote.outcome} (${latestOp.remote.origin})` : "NOT_SUBMITTED (no remote lookup is required: upsert)",
       reviewConfirmation: conf ? `CONFIRMED (review code ${conf.reviewCode}, until ${conf.expiresAt})` : "NOT_CONFIRMED",
       executionAuthorization: "NOT_GRANTED",
     },
-    directSubmission: { enabled: false, reasons: ["No live HTTP transport exists (ADR-067, OD-051).", "API contract blockers BLK-001…BLK-006 are unresolved.", "BLK-007: trusted confirmation in Cursor is not verified; a review confirmation never authorizes execution."] },
-    sourceReplacement: { enabled: false, reason: "Production source replacement is DISABLED: the source diff is a preview only. It requires verified remote creation for every key and brand (BLK-001…BLK-006) and a trusted execution authorization (BLK-007); a review confirmation never authorizes it." },
+    directSubmission: { enabled: directReasons.length === 0, reasons: directReasons },
+    sourceReplacement: { enabled: replacementBlockers.length === 0 && rp !== null, reason: replacementBlockers.length ? replacementBlockers.join("; ") : rp ? "Ready: the developer confirms the exact diff in a host dialog." : "No current source diff." },
+    manualResponse: { enabled: manualEnabled, reason: manualEnabled ? "Paste the API's response to the exported JSON; it is validated against the exact payload and confirmed in a host dialog." : "Available after the current payload was exported (Copy JSON + operation) and before a confirmed response." },
     apiRequestSent: false,
     repositoryModified: false,
   };

@@ -9,11 +9,11 @@ import type { Config } from "../config/schema.js";
 import { defaultConfigPath } from "../config/load-config.js";
 import type { DraftRevision } from "../draft/model.js";
 import { LocalizationMcpError } from "../errors.js";
-import { buildBulkUpsertPayload, PROVISIONAL_LAST_MODIFIED_ID, type BuiltPayload } from "../payload/builder.js";
+import { buildBulkUpsertPayload, DEFAULT_LAST_MODIFIED_ID, type BuiltPayload } from "../payload/builder.js";
 import { DEFAULT_LOCALIZATION_ENDPOINT } from "../payload/endpoint.js";
 import { computePlanFingerprint, type WorkflowMode } from "../payload/plan-identity.js";
 import type { PayloadPlan, PayloadPlanEvidence, PlanReason } from "../payload/plan-store.js";
-import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
+import { activationPolicy, guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { fullDraftValidation } from "./drafts.js";
 import { withSlot } from "./git-scope.js";
 
@@ -34,7 +34,7 @@ const EXPORT_NOTE =
 const Id = z.string().min(1).max(64);
 const BrandOut = z.object({ id: z.string(), displayName: z.string(), tenantId: z.int(), storeId: z.int() });
 const Prereq = z.object({ id: z.string(), title: z.string(), status: z.enum(["SATISFIED", "NOT_SATISFIED"]), detail: z.string() });
-const GateOut = z.object({ status: z.literal("BLOCKED"), prerequisites: z.array(Prereq), blockers: z.array(z.string()) });
+const GateOut = z.object({ status: z.enum(["READY", "BLOCKED"]), prerequisites: z.array(Prereq), blockers: z.array(z.string()) });
 const DestinationOut = z.object({
   entered: z.string().nullable(),
   canonical: z.string().nullable(),
@@ -64,7 +64,7 @@ const PlanSummaryOut = z.object({
   entries: z.array(z.object({ key: z.string(), tr: z.string(), en: z.string() })),
   sha256: z.string(),
   counts: z.object({ logicalKeys: z.int(), brands: z.int(), records: z.int(), languageValues: z.int(), tags: z.int(), bytes: z.int() }),
-  lastModifiedId: z.object({ value: z.int(), status: z.literal("PROVISIONAL_UNVERIFIED") }),
+  lastModifiedId: z.object({ value: z.int(), status: z.literal("OWNER_CONFIRMED") }),
   destination: DestinationOut.nullable(),
   endpointIgnored: z.string().nullable(),
   localValidation: z.object({ status: z.literal("LOCALLY_VALIDATED"), detail: z.string() }),
@@ -108,7 +108,7 @@ function summarize(p: PayloadPlan, stale: boolean): z.infer<typeof PlanSummaryOu
     entries: p.entries.map((e) => ({ ...e })),
     sha256: p.sha256,
     counts: { ...p.counts },
-    lastModifiedId: { value: PROVISIONAL_LAST_MODIFIED_ID, status: "PROVISIONAL_UNVERIFIED" },
+    lastModifiedId: { value: DEFAULT_LAST_MODIFIED_ID, status: "OWNER_CONFIRMED" },
     destination: destinationOut(p.destination),
     endpointIgnored: p.endpointIgnored,
     localValidation: { ...p.localValidation },
@@ -119,7 +119,7 @@ function summarize(p: PayloadPlan, stale: boolean): z.infer<typeof PlanSummaryOu
   };
 }
 
-function configDir(ctx: ToolContext): string {
+export function configDir(ctx: Pick<ToolContext, "env" | "homedir">): string {
   return dirname(defaultConfigPath({ env: ctx.env, platform: process.platform, homedir: ctx.homedir }));
 }
 
@@ -143,7 +143,7 @@ function reviewRequirements(d: DraftRevision): string[] {
   return [...r].sort();
 }
 
-function gateFor(mode: WorkflowMode, destination: DestinationEvaluation | null, remote: PayloadPlanEvidence["remoteVerification"], current: { planCurrent: boolean; evidenceValid: boolean; bodyVerified: boolean }): GateDecision {
+function gateFor(mode: WorkflowMode, destination: DestinationEvaluation | null, durableRecords: boolean, current: { planCurrent: boolean; evidenceValid: boolean; bodyVerified: boolean }): GateDecision {
   return evaluateExecutionGate({
     workflowMode: mode,
     planCurrent: current.planCurrent,
@@ -151,9 +151,8 @@ function gateFor(mode: WorkflowMode, destination: DestinationEvaluation | null, 
     reservationsValid: current.evidenceValid,
     localConflictsResolved: current.evidenceValid,
     contract: API_CONTRACT_EVIDENCE,
-    remote: { status: remote.status, provenance: remote.provenance },
     destination: destination ? { authorized: destination.allowlisted, transportAcceptable: destination.transportAcceptable } : null,
-    approval: null,
+    durableRecords,
     bodyVerified: current.bodyVerified,
   });
 }
@@ -164,12 +163,13 @@ function summaryLines(p: PayloadPlan, validity: string): string[] {
     `Draft ${p.draft.draftId} revision ${p.draft.revision} (${p.draft.status}) · extraction ${p.extraction.coverage}${p.extraction.coverage === "PARTIAL" ? " (acknowledgement required)" : ""}`,
     `Brands: ${p.brands.map((b) => `${b.displayName} (tenantId ${b.tenantId}, storeId ${b.storeId})`).join(", ")} · tags ${JSON.stringify(p.tags)}`,
     `Records: ${p.counts.logicalKeys} logical key(s) × ${p.counts.brands} brand(s) = ${p.counts.records} records, ${p.counts.languageValues} language values · ${p.counts.bytes} bytes · body SHA-256 ${p.sha256}`,
-    `lastModifiedId ${PROVISIONAL_LAST_MODIFIED_ID} is PROVISIONAL (semantics unverified, BLK-006).`,
+    `lastModifiedId ${DEFAULT_LAST_MODIFIED_ID} (owner-confirmed). The API UPSERTS: existing remote records with these keys are updated.`,
     ...(p.destination
-      ? [`Destination: ${p.destination.canonical ?? p.destination.entered ?? "(none)"} · allowlisted ${p.destination.allowlisted ? p.destination.allowlistSource : "NO"} · transport ${p.destination.transport ?? "-"} · approved for live execution: NO`]
+      ? [`Destination: ${p.destination.canonical ?? p.destination.entered ?? "(none)"} · allowlisted ${p.destination.allowlisted ? p.destination.allowlistSource : "NO"} · transport ${p.destination.transport ?? "-"}${p.destination.transportAcceptable ? " (authorized)" : " (NOT authorized)"}`]
       : [`Destination: not used (MANUAL_EXPORT)${p.endpointIgnored ? ` — entered endpoint ignored: ${p.endpointIgnored}` : ""}`]),
-    `Remote verification: ${p.remoteVerification.status} (${p.remoteVerification.note})`,
-    `Live execution: BLOCKED — ${p.gate.blockers.length} unmet prerequisite(s); there is no execution tool in PHASE 06.`,
+    p.gate.status === "READY"
+      ? "Direct submission: READY to be offered — it still requires a localization operation and the host-confirmed single-use authorization (localization_execute_api_submission)."
+      : `Direct submission: BLOCKED — ${p.gate.blockers.length} unmet prerequisite(s).`,
     ...p.gate.blockers.map((b) => `  - ${b}`),
     ...(p.reviewRequirements.length ? [`Review requirements (${p.reviewRequirements.length}): ${p.reviewRequirements.slice(0, 8).join("; ")}${p.reviewRequirements.length > 8 ? " …" : ""}`] : []),
   ];
@@ -193,8 +193,7 @@ export function createPlanForDraft(ctx: ToolContext, start: DraftRevision, brand
   const targets = built.brands.map((b) => ({ tenantId: b.tenantId, storeId: b.storeId }));
   const remote = notChecked(built.payload.map((r) => r.key).filter((k, i, a) => a.indexOf(k) === i), targets);
   const warnings = [
-    "remote verification NOT_CHECKED: existing remote records with these keys cannot be excluded",
-    `lastModifiedId ${PROVISIONAL_LAST_MODIFIED_ID} is provisional (BLK-006); tag semantics are unconfirmed (OD-040)`,
+    "the API upserts: submitting this JSON updates existing remote records with the same key, tenant and store",
     "translations and key semantics still require human review (PHASE 07)",
     ...(start.restrictions.partialExtraction ? ["the extraction was PARTIAL: this payload is not a complete localization of the change set"] : []),
   ];
@@ -219,7 +218,7 @@ export function createPlanForDraft(ctx: ToolContext, start: DraftRevision, brand
     remoteVerification: remote,
     reviewRequirements: reviewRequirements(start),
     exportInfo: { available: true, warnings },
-    gate: gateFor(mode, destination, remote, { planCurrent: true, evidenceValid: true, bodyVerified: true }),
+    gate: gateFor(mode, destination, activationPolicy(ctx).stateDirectory === "ENABLED", { planCurrent: true, evidenceValid: true, bodyVerified: true }),
   };
   const fingerprint = computePlanFingerprint({ workflowMode: mode, scopeId: start.scope.scopeId, profileId: start.profile.profileId, entries: evidence.entries, brandIds: built.brands.map((b) => b.id), tags: built.tags, payloadSha256: built.sha256, endpoint: destination?.canonical ?? null, sourcePatchId: null });
   return { ok: true, plan: ctx.planStore.create(evidence, fingerprint) };
@@ -257,7 +256,7 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
     {
       title: "Prepare payload plan (read-only)",
       description:
-        "Fully revalidates a LOCALLY_VALIDATED server-owned translation draft (current revision) and builds an immutable payload plan: the exact bulkupsert JSON array for the selected brands (no default; tenantId/storeId from the fixed registry) and tags (default [\"atlas\"]), with body SHA-256, plan fingerprint, destination assessment (DIRECT_API_SUBMISSION only) and the live-execution prerequisites (always BLOCKED in PHASE 06). Sends nothing, replaces nothing. Export the JSON with localization_get_payload_plan section export.",
+        "Fully revalidates a LOCALLY_VALIDATED server-owned translation draft (current revision) and builds an immutable payload plan: the exact bulkupsert JSON array for the selected brands (no default; tenantId/storeId from the fixed registry) and tags (default [\"atlas\"]), with body SHA-256, plan fingerprint, destination assessment (DIRECT_API_SUBMISSION only) and the execution prerequisites P1–P8 (READY or BLOCKED). Sends nothing, replaces nothing; sending happens only via localization_execute_api_submission after a host-confirmed dialog. Export the JSON with localization_get_payload_plan section export.",
       inputSchema: z.strictObject({
         draftId: Id,
         draftRevision: z.int().min(1).max(1_000_000).describe("The draft's current revision."),
@@ -358,7 +357,7 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
       guarded(ctx, VALIDATE_PLAN_TOOL, async () => {
         const config: Config = requireValidConfig(ctx);
         const checkedAt = new Date().toISOString();
-        const note = "VALID means the plan still matches fresh evidence and its exact body; it never authorizes execution (no execution tool exists in PHASE 06).";
+        const note = "VALID means the plan still matches fresh evidence and its exact body; it never authorizes execution (only a host-confirmed execution tool call can send).";
         const missing = missingApiEvidence();
         const f = ctx.planStore.lookup(args.planId);
         if (!f.ok) {
@@ -376,9 +375,9 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
           const superseded = reasons.some((r) => r.code === "SUPERSEDED_BY_NEWER_PLAN");
           const status = superseded ? "SUPERSEDED" : "STALE";
           const text = [`Payload plan ${p.planId}: ${status} (permanent)`, ...reasons.map((r) => `- ${r.code}: ${r.detail}`), "Export unavailable for this plan; prepare a new plan from current evidence.", note].join("\n");
-          return textAndStructured(text, { ...base, status, reasons, exportAvailable: false, gate: gateFor(p.workflowMode, p.destination, p.remoteVerification, { planCurrent: false, evidenceValid: false, bodyVerified: false }) });
+          return textAndStructured(text, { ...base, status, reasons, exportAvailable: false, gate: gateFor(p.workflowMode, p.destination, activationPolicy(ctx).stateDirectory === "ENABLED", { planCurrent: false, evidenceValid: false, bodyVerified: false }) });
         }
-        const gate = gateFor(p.workflowMode, p.destination, p.remoteVerification, { planCurrent: true, evidenceValid: true, bodyVerified: true });
+        const gate = gateFor(p.workflowMode, p.destination, activationPolicy(ctx).stateDirectory === "ENABLED", { planCurrent: true, evidenceValid: true, bodyVerified: true });
         const text = [
           `Payload plan ${p.planId}: VALID · body SHA-256 ${p.sha256.slice(0, 16)} rebuilt identically · export available`,
           `Live execution: BLOCKED (${gate.blockers.length} unmet prerequisite(s)):`,

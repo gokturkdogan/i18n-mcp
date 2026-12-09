@@ -344,6 +344,22 @@ States: `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION`, `SUBMISSION_IN_P
 
 One process per Cursor MCP session: Cursor starts `node <install>/dist/index.js` over stdio with the absolute Node.js path from `~/.cursor/mcp.json`. The installation directory is either the source checkout or an extracted local `pnpm pack` tarball (runtime dependencies installed from the bundled lockfile). The process never uses its working directory to identify a repository; the target repository comes only from `workspacePath`, `LOCALIZATION_MCP_WORKSPACE` or MCP roots (§4.1). Build identity = SHA-256 over the loaded `dist/**/*.js` (identical for checkout and package); `localization_health` compares it with the build on disk (stale-process warning) and reports Node.js/Git prerequisites. No daemon, supervisor, auto-update, HTTP listener or hosted component exists.
 
+## 7c. Activation lifecycle and execution path (activation milestone, ADR-089…094) — supersedes §7a where they differ
+
+States (13): PREPARED, EXPORTED, SUBMISSION_IN_PROGRESS, REMOTE_OUTCOME_UNKNOWN, REMOTE_PARTIAL, DIRECT_RESPONSE_CONFIRMED, MANUAL_RESPONSE_CONFIRMED, REPLACEMENT_IN_PROGRESS, COMPLETED, RECOVERY_REQUIRED, BLOCKED, STALE, CANCELLED (removed: AWAITING_REMOTE_VERIFICATION, REMOTE_VERIFIED, AWAITING_REPLACEMENT_APPROVAL, REMOTE_CONFLICT).
+
+| From | To (server evidence) |
+|---|---|
+| PREPARED | EXPORTED (export) · SUBMISSION_IN_PROGRESS (host-confirmed, single-use API_SUBMISSION consumed) · STALE · BLOCKED · CANCELLED |
+| EXPORTED | MANUAL_RESPONSE_CONFIRMED / REMOTE_PARTIAL (pasted response analysed + origin host-confirmed) · CANCELLED |
+| SUBMISSION_IN_PROGRESS | DIRECT_RESPONSE_CONFIRMED (complete success response) · REMOTE_PARTIAL (incomplete) · REMOTE_OUTCOME_UNKNOWN (non-2xx, isSuccess false, malformed, timeout, redirect, interruption) · BLOCKED (not sent) |
+| REMOTE_OUTCOME_UNKNOWN | MANUAL_RESPONSE_CONFIRMED / REMOTE_PARTIAL (developer-pasted response after an independent resubmission) |
+| REMOTE_PARTIAL | MANUAL_RESPONSE_CONFIRMED |
+| DIRECT_/MANUAL_RESPONSE_CONFIRMED | REPLACEMENT_IN_PROGRESS (host-confirmed, single-use SOURCE_REPLACEMENT consumed) — a stale source only blocks the replacement, the state and JSON are kept |
+| REPLACEMENT_IN_PROGRESS | COMPLETED · RECOVERY_REQUIRED · BLOCKED (failed before any write) |
+
+Execution path: tool (`src/tools/execution.ts`) → `src/operation/executor.ts` → (`src/api/client.ts` → `src/api/http-transport.ts`) or `src/replace/writer.ts`. Preconditions in order: gate (allowlisted destination with authorized transport, owner contract) → owner policy (`activation`, ADR-093) → accidental-repeat ledger → in-process + cross-process lock → full revalidation → host dialog → single-use authorization → write-ahead durable record → one attempt → response analysis (`src/api/bulkupsert-response.ts`).
+
 ## 8. Concurrency
 
 - **Implemented (PHASE 09):** in-process `RepositoryCoordinator` keyed by the canonical Git common directory: explicit acquisition with a random owner token, release only with that token, no expiry, no stealing, no files. Cross-process coordination is NOT implemented (BLK-009; it needs the OD-016 state directory). The target design below remains the plan.

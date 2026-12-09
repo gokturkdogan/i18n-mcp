@@ -39,4 +39,10 @@ export default tseslint.config(
     files: ["eslint.config.js", "scripts/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
   },
+  {
+    // Activation milestone (OD-051): the ONE reviewed transport module may use the built-in network modules.
+    // Every other server file keeps the restriction above (static and compiled reachability tests enforce it too).
+    files: ["src/api/http-transport.ts"],
+    rules: { "no-restricted-imports": "off" },
+  },
 );

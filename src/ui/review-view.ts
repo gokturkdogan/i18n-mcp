@@ -1,9 +1,11 @@
 /**
- * Browser-side script of the interactive localization review (PHASE 07). Plain JavaScript; every state transition goes
- * through the unit-tested `reduceReview`. Server calls: localization_update_review (validated changes, correlated by
- * review session ID and strictly increasing request revisions) and localization_confirm_review (host dialog). All
- * repository-derived values are rendered with textContent / input values only — never as HTML. No network requests;
- * the endpoint field is text only. Clipboard success is reported only when it actually happened.
+ * Browser-side script of the interactive localization review (PHASE 07, activation). Plain JavaScript; every state
+ * transition goes through the unit-tested `reduceReview`. Server calls: localization_update_review (validated changes,
+ * correlated by review session ID and strictly increasing request revisions), localization_confirm_review (host
+ * dialog), and the execution tools (prepare operation, send, pasted response, replace) with identifiers and expected
+ * hashes only — the server decides availability and asks the HOST for the developer's confirmation. All repository- and
+ * response-derived values are rendered with textContent / input values only — never as HTML. The page itself makes no
+ * network requests; the endpoint field is text only. Clipboard success is reported only when it actually happened.
  */
 export const REVIEW_VIEW_SCRIPT = String.raw`
 (() => {
@@ -18,6 +20,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   let opSeq = 0;
   let opPending = false;
   let opShownFor = null;
+  let execPending = false;
   const byId = (id) => document.getElementById(id);
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
 
@@ -154,10 +157,16 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
       for (const b of dest.blockers) lines.append(el("li", "Blocker: " + b));
     } else lines.append(el("li", "Waiting for the server's destination assessment…"));
 
-    byId("direct").disabled = true;
-    byId("direct-reasons").textContent = st.directSubmissionReasons.join(" ");
-    byId("replace").disabled = true;
+    const settled = !!exportableJson(state);
+    byId("direct").disabled = !settled || !st.directSubmissionEnabled || execPending;
+    byId("direct-reasons").textContent = st.directSubmissionEnabled ? "Opens a host dialog showing endpoint, brands, tags, record count and payload hash; sent once." : st.directSubmissionReasons.join(" ");
+    byId("replace").disabled = !settled || !st.sourceReplacementEnabled || execPending;
     byId("replace-reason").textContent = st.sourceReplacementReason;
+    const currentOp = st.operation && st.operation.currentPlan ? st.operation : null;
+    byId("op-prepare").disabled = !settled || !!currentOp || execPending || !!st.stale;
+    byId("manual-reason").textContent = st.manualResponseReason;
+    byId("manual-response").disabled = !st.manualResponseEnabled || execPending;
+    byId("manual-validate").disabled = !st.manualResponseEnabled || execPending || !byId("manual-response").value.trim();
     const staleEl = byId("stale");
     staleEl.hidden = !st.stale;
     staleEl.textContent = st.stale ? "STALE REVIEW — evidence changed: " + st.stale.join("; ") + ". Nothing can be confirmed; open a new review." : "";
@@ -303,6 +312,61 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
       .catch((error) => dispatch({ type: "confirm-result", isError: true, structured: null, error: error && error.message ? error.message : String(error) }));
   }
 
+  // Execution actions: the server decides availability and asks the HOST for the developer's confirmation; the view
+  // sends identifiers and expected hashes only (never a URL, body, state or approval) and then refreshes the state.
+  function execCall(name, args, describe) {
+    if (execPending) return Promise.resolve(null);
+    execPending = true;
+    byId("op-message").textContent = "Waiting for the server and the host dialog…";
+    render();
+    return app
+      .callServerTool({ name, arguments: args })
+      .then((res) => {
+        execPending = false;
+        const sc = res && res.structuredContent;
+        byId("op-message").textContent = !res || res.isError || !sc ? "Rejected by the server." : describe(sc);
+        dispatch({ type: "refresh" });
+        return sc || null;
+      })
+      .catch((error) => {
+        execPending = false;
+        byId("op-message").textContent = "Request failed: " + (error && error.message ? error.message : String(error));
+        render();
+        return null;
+      });
+  }
+  function prepareOperation() {
+    const st = state.server;
+    if (!st || !st.plan || !exportableJson(state)) return Promise.resolve(null);
+    const args = { planId: st.plan.planId, expectedFingerprint: st.plan.fingerprint };
+    if (st.replacement) { args.replacementPlanId = st.replacement.replacementPlanId; args.expectedReplacementFingerprint = st.replacement.fingerprint; }
+    return execCall("localization_prepare_operation", args, (sc) => "Operation " + (sc.operation ? sc.operation.operationId + " " + sc.operation.state : "prepared") + ".");
+  }
+  async function sendDirect() {
+    let st = state.server;
+    if (!st || !st.plan) return;
+    let op = st.operation && st.operation.currentPlan ? st.operation : null;
+    if (!op) {
+      const sc = await prepareOperation();
+      if (!sc || !sc.operation) return;
+      op = { operationId: sc.operation.operationId, payloadSha256: sc.operation.payloadPlan.sha256 };
+    }
+    execCall("localization_execute_api_submission", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256 }, (sc) => sc.outcome === "SENT" ? "Sent once: " + sc.api.classification + " · " + (sc.operation ? sc.operation.remote.confirmed + " of " + sc.operation.remote.expected + " record(s) confirmed" : "") : "Not sent: " + (sc.reason || (sc.api ? sc.api.notes.join("; ") : "")));
+  }
+  function replaceSourceText() {
+    const st = state.server;
+    const op = st && st.operation && st.operation.currentPlan ? st.operation : null;
+    if (!op || !op.replacementPlanId || !op.replacementFingerprint) return;
+    execCall("localization_execute_source_replacement", { operationId: op.operationId, replacementPlanId: op.replacementPlanId, expectedReplacementFingerprint: op.replacementFingerprint }, (sc) => sc.outcome === "EXECUTED" ? "Source replacement executed: " + (sc.operation ? sc.operation.state : "") + (sc.files || []).map((f) => " · " + f.path + " " + f.outcome).join("") : "Not executed: " + sc.reason);
+  }
+  function validateManualResponse() {
+    const st = state.server;
+    const op = st && st.operation && st.operation.currentPlan ? st.operation : null;
+    const text = byId("manual-response").value;
+    if (!op || !text.trim() || text.length > 1000000) return;
+    execCall("localization_record_manual_response", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256, responseJson: text }, (sc) => (sc.outcome === "RECORDED" ? "Response recorded: " : "Response not recorded: " + sc.reason + " · ") + (sc.analysis && sc.analysis.counts ? sc.analysis.counts.confirmed + " of " + sc.analysis.counts.expected + " record(s) confirmed" : ""));
+  }
+
   byId("select-all").addEventListener("change", () => dispatch({ type: "set-brands", ids: toggleAll(state.brands, state.server ? state.server.brands.map((b) => b.id) : []) }));
   byId("tag-input").addEventListener("input", (ev) => dispatch({ type: "tag-draft", text: ev.target.value }));
   byId("tag-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addTags(); } });
@@ -314,6 +378,11 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   byId("discard").addEventListener("click", () => { renderedServer = null; dispatch({ type: "discard-edits" }); });
   byId("copy").addEventListener("click", () => { copyJson(); });
   byId("confirm").addEventListener("click", confirmReview);
+  byId("direct").addEventListener("click", () => { sendDirect(); });
+  byId("replace").addEventListener("click", replaceSourceText);
+  byId("op-prepare").addEventListener("click", () => { prepareOperation(); });
+  byId("manual-response").addEventListener("input", () => render());
+  byId("manual-validate").addEventListener("click", validateManualResponse);
   byId("op-copy-historical").addEventListener("click", () => opCall("localization_get_operation_payload", (res, sc) => { copyHistorical(res, sc); }));
   byId("op-status").addEventListener("click", () => opCall("localization_get_operation_status", (res, sc) => {
     byId("op-message").textContent = "Status loaded.";
@@ -321,7 +390,8 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     const lines = recs.slice(0, 50).map((r) => r.key + " @ " + r.tenantId + "/" + r.storeId + ": " + r.state);
     if (recs.length > 50) lines.push("… " + (recs.length - 50) + " more record(s)");
     for (const f of Array.isArray(sc.replacementFiles) ? sc.replacementFiles : []) lines.push("file " + f.path + ": " + f.outcome);
-    for (const b of (sc.executionGate && Array.isArray(sc.executionGate.blockers) ? sc.executionGate.blockers : [])) lines.push("execution blocker: " + b);
+    const gates = sc.executionGate || {};
+    for (const k of ["apiSubmission", "sourceReplacement"]) for (const b of (gates[k] && Array.isArray(gates[k].blockers) ? gates[k].blockers : [])) lines.push(k + " blocker: " + b);
     showDetail(lines);
   }));
   byId("op-recovery").addEventListener("click", () => opCall("localization_inspect_recovery", (res, sc) => {

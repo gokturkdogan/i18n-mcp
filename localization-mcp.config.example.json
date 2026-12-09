@@ -8,6 +8,11 @@
     "rootsTimeoutMs": 5000
   },
   "api": {
-    "mode": "disabled"
+    "timeoutMs": 30000,
+    "maxResponseBytes": 1048576
+  },
+  "activation": {
+    "stateDirectory": "DISABLED",
+    "sourceWriter": "DISABLED"
   }
 }

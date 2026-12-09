@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BRAND_IDS, BRANDS } from "../../src/brands/registry.js";
 import { DIAGNOSTIC_BRANDS } from "../../src/diagnostics/brand-fixture.js";
-import { buildBulkUpsertPayload, PAYLOAD_LIMITS, PROVISIONAL_LAST_MODIFIED_ID, type BuiltPayload, type LocalizationEntry } from "../../src/payload/builder.js";
+import { buildBulkUpsertPayload, PAYLOAD_LIMITS, DEFAULT_LAST_MODIFIED_ID, type BuiltPayload, type LocalizationEntry } from "../../src/payload/builder.js";
 import { assessEndpoint, DEFAULT_LOCALIZATION_ENDPOINT, effectiveAllowlist, validateEndpointSyntax } from "../../src/payload/endpoint.js";
 import { approvalImpact, computePlanFingerprint, type ExecutionPlanInput } from "../../src/payload/plan-identity.js";
 import { addTagsFromInput, removeTag, tagLimits, validateTags } from "../../src/payload/tags.js";
@@ -75,8 +75,8 @@ describe("PHASE 03.1 pure bulkupsert payload builder (API_CONTRACT §2)", () => 
   it("one key × Beymen + Network with two tags produces the owner's example exactly", () => {
     const r = built({ entries: [DISCOVER], brandIds: ["network", "beymen"], tags: ["atlas", "cop_locales"] });
     expect(r.payload).toEqual([
-      { key: "productDetailDiscover", storeId: 1, tenantId: 1, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] },
-      { key: "productDetailDiscover", storeId: 3, tenantId: 2, lastModifiedId: 1, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] },
+      { key: "productDetailDiscover", storeId: 1, tenantId: 1, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] },
+      { key: "productDetailDiscover", storeId: 3, tenantId: 2, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] },
     ]);
     expect(r.json).toBe(JSON.stringify(r.payload, null, 2));
     expect(JSON.parse(r.json)).toEqual(r.payload); // the export IS the array, no wrapper
@@ -84,7 +84,7 @@ describe("PHASE 03.1 pure bulkupsert payload builder (API_CONTRACT §2)", () => 
     expect(Object.keys(r.payload[0]?.values[0] as object)).toEqual(["value", "languageCode"]);
     expect(r.json).not.toMatch(/scope|repository|endpoint|http|status|diagnostic/i);
     expect(r.counts).toMatchObject({ logicalKeys: 1, brands: 2, records: 2, languageValues: 4, tags: 2 });
-    expect(PROVISIONAL_LAST_MODIFIED_ID).toBe(1);
+    expect(DEFAULT_LAST_MODIFIED_ID).toBe(0); // owner decision (activation brief §4.4)
   });
 
   it("K × B records and 2 values each; Beymen and Divarese stay distinct; registry order regardless of selection order", () => {
