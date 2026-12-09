@@ -94,6 +94,14 @@ Existing tests changed in PHASE 01.1 (none removed or skipped): tool count 6 →
 | `git-scope-engine.test.ts` (+13) | assume-unchanged / skip-worktree block (flags untouched); flags on non-eligible paths → warning; moves without `git mv`: exact, move + edits (renamed, edit-only ranges), repeated Turkish text, multiple plausible sources, one source → two destinations, weak similarity, unrelated new + deleted, analysis impossible; coarse diff → `RANGES_UNRESOLVED`; `core.autocrlf` never omits |
 | `git-scope-tools.test.ts` (+3) | STALE never returns to VALID after a revert (incl. narrowed relative); response truncation vs complete server scope (narrowing to a file not in the response); unresolved-range file cannot be narrowed into scope |
 
+### PHASE 11 additions (642 tests in 55 files: 637 previous + 5 new)
+
+| File | Added |
+|---|---|
+| `tests/integration/package-install.test.ts` (5) | AC-115 real `pnpm pack` contents (allowlist, no sources/tests/maps/harness/secrets/user paths, notices cover every runtime dependency, size); AC-116 print-only config helper (absolute paths with spaces, expected build ID, writes nothing); AC-117 packaged server via the official SDK client from a foreign cwd (version, phase, build ID equal to the repository build, 38 strict tools, prerequisites, mutations disabled); AC-118 packaged workspace resolution (cwd never used, literal `${workspaceFolder}` ignored, conflicting sources refused, explicit path works, repository unchanged); AC-119 Git missing from PATH → degraded + fail closed, Node below the engine minimum |
+
+Existing test changed in PHASE 11: `production-reachability.test.ts` (AC-114/AC-120) now asserts the synthetic harness is **not compiled at all** (stronger than "compiled but unreachable") and that `diagnostics/prerequisites.js` is reachable. Runtime dependencies are linked from the project in the package test (no registry access in tests); one real `pnpm install --prod --frozen-lockfile` into a path with spaces was run manually (PHASE_STATUS §16).
+
 ### PHASE 10 additions (637 tests in 54 files: 612 previous + 25 new)
 
 | File | Added |

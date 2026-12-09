@@ -362,36 +362,44 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 - **Decision:** `src/operation/synthetic-executor.ts` drives the lifecycle through the PHASE 06 client (injected transport, synthetic contract, test-granted API_SUBMISSION authorization, synthetic read-backs) and the PHASE 08 writer (test-granted SOURCE_REPLACEMENT authorization). It is the only importer of the writer and the only caller of `sendBulkUpsert`; static tests assert nothing imports it. Every operation it touches is permanently `SYNTHETIC_TEST`. Production gates (P1…P9, R1…R7) are unchanged and BLOCKED-only.
 
 ### ADR-079 — Creation evidence is attributed by the operation's own submission receipt, never by the body hash alone (PHASE 10, defect D1)
-- **Status:** Proposed — verified by automated tests (synthetic contract only).
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** reconciliation verifies a record only when the read-back names the exact body SHA-256 **and** the remote-issued receipt that the operation recorded from its own (single) submission response. `ResponseContract.parse` may return such a receipt; the real API's equivalent is unknown (BLK-002/BLK-003, OD-056). **Why:** PHASE 09 accepted any read-back row naming the body hash; identical bytes can come from another attempt, another operation or an independent manual submission of the exported JSON, so that evidence was reusable. **Consequence:** a timed-out or manually exported operation cannot be verified until a contract attributes such submissions (it stays REMOTE_OUTCOME_UNKNOWN / AWAITING_REMOTE_VERIFICATION; replacement stays impossible). Two PHASE 09 test expectations that encoded the unsafe behaviour (AC-090, AC-092) were changed accordingly.
 
 ### ADR-080 — Payload ledger: exported or submitted bytes are never submitted directly again (PHASE 10, defect D2)
-- **Status:** Proposed — verified by automated tests.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** the operation store keeps a bounded ledger (default 4 096 body hashes, never evicted with operations) of payload bodies EXPORTED or SUBMITTED by any operation. The state machine refuses `SUBMISSION_IN_PROGRESS` for such a hash and, when the ledger is full, for every hash (fail closed); the synthetic executor refuses earlier (before consuming an authorization). **Why:** PHASE 09 prevented a second submission only within one operation and one active operation per plan; a superseding plan (e.g. an endpoint-only change) or a new operation with identical bytes could be submitted after the JSON had been exported. **Limitation:** memory-only like the store (lost on restart, BLK-009).
 
 ### ADR-081 — Write-ahead operation evidence (PHASE 10, defects D3/D4)
-- **Status:** Proposed — verified by automated tests.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** the in-progress record is saved before a request is sent or a file is touched; if that save fails the operation moves to BLOCKED (submission `NOT_SENT`, replacement `FAILED_BEFORE_WRITE`) and nothing happens. A failed per-file evidence save stops the writer before the next file. A failed save after a completed transition is recorded on the operation (blocker), never thrown over it; a durable record left "in progress" is classified INTERRUPTED after a restart. **Why:** previously a failed save left the operation stuck in an in-progress state or escaped as an exception after RECOVERY_REQUIRED.
 
 ### ADR-082 — Rule-driven localization binding selection (PHASE 10, OD-053)
-- **Status:** Proposed — verified by unit and integration tests on synthetic repositories.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** rule lines yield `BINDING_STYLE` (`COMPOSER_T` / `GLOBAL_T`) and `I18N_IMPORT_STYLE` (`EXPLICIT_IMPORT` / `AUTO_IMPORT`) constraints through fixed patterns (Turkish and English preferences, rejections, ambiguity). For each file, only explicit constraints of rules that APPLY are enforced; ambiguous or POTENTIAL ones are "unresolved" and block a result they contradict; disagreeing applicable rules block. Resolution (`REPLACEMENT_POLICY.md` §5.1): `COMPOSER_T` reuses the existing composer (incl. aliases), else adds the minimal §8.4 binding (existing `$t` untouched); `GLOBAL_T` uses `$t` only where the template proves it and otherwise blocks; `EXPLICIT_IMPORT` adds `import { useI18n } from '#imports'` under the Nuxt auto-import (`'vue-i18n'` without it); `AUTO_IMPORT` without auto-import evidence blocks. No rule → the PHASE 08 order unchanged. Binding constraints are ignored by key checks. Nothing about Atlas is hard-coded.
 
 ### ADR-083 — Owner-local state-directory foundation, not activated (PHASE 10, OD-016 synthetic acceptance, BLK-009)
-- **Status:** Proposed — verified only in isolated temporary directories and with independent processes.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** `src/operation/state-dir.ts` provides `defaultStateDirectory` (`~/.config/localization-mcp/state/` on macOS/Linux, XDG/APPDATA conventions), private directories (0700, owner, no symlinks, never inside a repository), durable manifests (same strict value-free codec; temp → fsync → rename → dir fsync inside the state directory; explicit retention of settled COMPLETED/CANCELLED records only) and an owner-local repository lock (complete record hard-linked into place = atomic exclusive creation; no expiry; never removed automatically; PID liveness reported, PID reuse treated as held; release only by owner token). It is the second module allowed write primitives and is imported by no production module (static and compiled-graph tests). **Not activated:** persisting company operation metadata needs explicit owner authorization; BLK-009 stays open.
 
 ### ADR-084 — Strict input schemas for every tool (PHASE 10, defect D5)
-- **Status:** Proposed — verified on the compiled server.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** the 21 PHASE 01–04 tools that declared non-strict (or no) input schemas now reject unknown arguments (`additionalProperties: false`; the SDK validates missing arguments as `{}`). **Why:** unknown arguments such as `approved: true` were silently stripped — no privilege, but the Agent could believe an ignored flag took effect, inconsistent with PHASE 05+ tools.
 
 ### ADR-085 — Writer outcome for a content-correct write that reported an error (PHASE 10, defect D6)
-- **Status:** Proposed — verified by fault injection.
+- **Status:** Accepted within its documented limitations (owner, PHASE 11 brief, 2026-12-09).
 - **Decision:** when the write/truncate/sync reports an error but the read-back equals the expected result, the file outcome is `WRITTEN_UNVERIFIED` ("durability not verified") instead of `WRITE_FAILED_CONTENT_UNKNOWN` with a detail claiming the content matches neither hash. Status and state are unchanged (RECOVERY_REQUIRED). Test-only injection points for truncate, sync and the pre-read-back moment were added.
 
 ### ADR-086 — Recommended production writer policy (PHASE 10 assessment, OD-052) 
-- **Status:** **Proposed recommendation — owner decision required; production source writes stay DISABLED.**
+- **Status:** **Accepted as a production writer recommendation (owner, PHASE 11 brief, 2026-12-09) — not an implementation or activation authorization; OD-052 remains unresolved and production source writes stay DISABLED.**
 - **Recommendation:** keep in-place writing (ADR-012: same inode, permissions, extended attributes, hard links and editor file watchers preserved; no files in the repository) and add, before production: (1) write-ahead durable operation records in the approved state directory (ADR-081/083); (2) an owner-authorized, bounded, owner-only **preimage backup outside the repository** of exactly the files of the current operation, deleted after the operation settles (resolves the torn-write gap that inspection alone cannot repair, OD-055); (3) recovery that remains inspection-first, with any restore an explicit, separately confirmed action. Same-filesystem temp + rename is atomic per file but changes the inode, can drop extended attributes/ACLs and break hard links, creates transient files in the repository (scope exception) and is still not atomic across files — not recommended. No strategy removes the external-editor race; the write boundary must keep its identity/content checks. See `REPLACEMENT_POLICY.md` §14a.
+
+### ADR-087 — Local distribution: source checkout or local `pnpm pack` tarball with the lockfile (PHASE 11)
+- **Status:** Proposed — verified by `tests/integration/package-install.test.ts` and one manual registry install.
+- **Decision:** two install paths, both local stdio and both using the exact lockfile: (a) the project directory (`pnpm install --frozen-lockfile`, `pnpm build`); (b) a local tarball from `pnpm pack` (`files` allowlist: `dist/**/*.js`, `pnpm-lock.yaml`, config helper, two examples, `INSTALLATION.md`, `PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md`; README and package.json implicit), extracted anywhere and installed with `pnpm install --prod --frozen-lockfile --ignore-scripts`. The TEST-ONLY synthetic harness is excluded from the production build (`tsconfig.build.json`), so the repository `dist/` and the packaged `dist/` are identical and share one build ID. No bundling, single executable, `bin` shim, installer framework, publication or upload (package stays `private`). **Why:** smallest standard model; the lockfile keeps transitive dependencies exact; source maps are useless without `src/` and are excluded.
+
+### ADR-088 — Prerequisite diagnostics and a print-only Cursor configuration helper (PHASE 11)
+- **Status:** Proposed — verified by automated tests.
+- **Decision:** `localization_health` adds `prerequisites` (Node.js vs the `engines` minimum; Git found by the hardened runner vs the minimum verified 2.54.0 — `SUPPORTED` / `UNSUPPORTED` / `UNAVAILABLE`); readiness is `degraded` when one fails; an unsupported Node.js is logged at startup (stderr) with the executable path. `scripts/cursor-config.mjs` (`pnpm cursor-config`) prints the `localization-mcp` entry with the real absolute Node.js and entry paths (nvm-aware note) and the expected build ID; it never writes the Cursor configuration, a repository or state. No checks were weakened; Git tools keep failing closed. No new tool (38 unchanged).
 
 ## Dependency justifications (INV-010)
 
@@ -408,7 +416,7 @@ The owner conditionally approved PHASE 00 in the PHASE 01 brief (2026-12-03), su
 | `vitest` | 5.1.2 | dev | Test runner (owner-specified) |
 | `eslint`, `@eslint/js`, `typescript-eslint` | 10.16.0, 10.0.1, 8.74.0 | dev | Type-aware linting incl. no-console / no-network-import rules |
 
-PHASE 10 added no dependency.
+PHASE 10 and PHASE 11 added no dependency.
 
 ## Change requests
 

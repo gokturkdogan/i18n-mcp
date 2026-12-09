@@ -147,6 +147,10 @@ Review additions: `operation` (newest operation prepared from one of the review'
 
 The 38-tool surface is unchanged. Every tool's input schema is now strict (`additionalProperties: false`, AC-114): the 21 PHASE 01–04 tools that previously stripped unknown arguments (or declared none) reject them with `InvalidParams`; calls without arguments still validate as `{}`. Path-like inputs exist only where documented (`workspacePath`/`useRoots` of the scan and workspace probe, `keepPaths`/`removePaths` of scope narrowing, the `path` filter of `localization_get_extraction`).
 
+## 0k. PHASE 11 — no new tools
+
+`localization_health` additionally returns `prerequisites` (`node`: version, minimum, SUPPORTED/UNSUPPORTED; `git`: version, minimum verified, SUPPORTED/UNSUPPORTED/UNAVAILABLE, detail); `readiness` is `degraded` when a prerequisite fails. The tool surface stays at 38 strict tools.
+
 The sections below describe the **future** localization tool surface (PHASE 08+), unchanged in direction; PHASE 05/06/07 implemented the translation-task, payload and review parts as the tools above (§3.4 is superseded by §0g).
 
 ## 1. Design principles

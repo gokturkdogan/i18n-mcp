@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-09 (PHASE 10) |
-| Current phase | **PHASE 10 — Security, End-to-End Testing & Final Readiness: implementation checkpoint reached (637/637 tests, compiled-server verification, complete synthetic end-to-end workflow; submission, verification and source write verified only through the synthetic harness). Manual JSON export is the only operational production workflow; API execution and source replacement DISABLED; owner review and the consolidated Cursor smoke test pending; Atlas verification deferred** |
-| Next phase | PHASE 11 — blocked until explicit owner approval (not started) |
+| Last updated | 2026-12-09 (PHASE 11) |
+| Current phase | **PHASE 11 — Local Installation, Distribution & Daily Usability: implementation checkpoint reached (642/642 tests; local package installed from the registry with the lockfile into a path with spaces and verified end to end with the official SDK client). The development roadmap is technically complete; manual JSON export and source diff preview are ready for daily use; API submission, remote verification and source replacement stay DISABLED pending `PRODUCTION_ACTIVATION.md`. Owner review and the final Cursor smoke test pending; Atlas verification deferred** |
+| Next phase | None in the roadmap. Production activation is a separate milestone requiring explicit owner approval and the prerequisites in `PRODUCTION_ACTIVATION.md` (not started) |
 
 ## 1. Phase table
 
@@ -23,8 +23,8 @@
 | 07 Interactive Review & Human Approval | **Technically approved** within documented limitations; ADR-069…071 accepted within their reported limitations | Owner, PHASE 08 brief, 2026-12-09 |
 | 08 Scoped Code Replacement | **Technically approved** within documented limitations; ADR-072…075 accepted; OD-052 (in-place for synthetic development), OD-053, OD-054 decided | Owner, PHASE 09 brief, 2026-12-09 |
 | 09 Verification, Recovery & Execution Integrity | **Technically approved** within documented limitations; ADR-076…078 accepted; OD-016 (synthetic state directory), OD-042 (bounded memory), OD-052 (in-place for synthetic testing), OD-055 (no persistent backups) decided | Owner, PHASE 10 brief, 2026-12-09 |
-| 10 Security & End-to-End Testing | Implementation checkpoint (E2E synthetic workflow, 6 confirmed defects fixed, OD-053 implemented, state-directory foundation not activated, reachability audit); owner review pending | — |
-| 11 Local Installation, Cursor Integration & Internal Distribution | Not started | — |
+| 10 Security & End-to-End Testing | **Technically approved** within documented limitations; ADR-079…085 accepted, ADR-086 accepted as a recommendation only, OD-053 and OD-057 accepted | Owner, PHASE 11 brief, 2026-12-09 |
+| 11 Local Installation, Cursor Integration & Internal Distribution | Implementation checkpoint (local install + package, config helper, prerequisite diagnostics, install/update/uninstall docs, activation checklist); owner review pending | — |
 
 ## 2. PHASE 00 record (summary)
 
@@ -475,4 +475,33 @@ Two earlier full runs (one-worker-per-core) exited 1 with 634/637: three multi-s
 
 ### 15.4 Pending (owner)
 Owner review of PHASE 10 and ADR-079…086; consolidated Cursor smoke test (`MANUAL_SMOKE_TEST.md` top section); decisions OD-016 (authorize persistence of company operation metadata), OD-052/ADR-086 (production writer policy), OD-055, OD-056 (creation-attribution contract), OD-057 (review latency). Production activation additionally requires BLK-001…007 and BLK-009. PHASE 11 not started.
+
+## 16. PHASE 11 record (Local Installation, Distribution & Daily Usability)
+
+### 16.1 Baseline and owner decisions
+Baseline: owner commit `4ebde31 phase 10` with a clean working tree; build recomputed from the committed tree = `4bdef80bfa6c`, 38 tools; that tree passed `pnpm check` 637/637 (§15.3). A re-run of the full gate during PHASE 11 was not usable: the first attempt was stopped because sources were edited while it ran; a second attempt on a `git archive` extract (not a Git checkout, under the temp directory, linked `node_modules`) ended 624 passed / 13 failed (956 s; timeouts plus one test that depends on the installation directory being the project checkout) and is recorded as inconclusive, not as baseline evidence. Owner decisions recorded: ADR-079…085 accepted; ADR-086 accepted as a recommendation only; OD-053 accepted as implemented; OD-057 accepted (optimization deferred); OD-016 synthetic only; OD-042 bounded memory; OD-052, OD-055, OD-056, OD-040, OD-051 open; BLK-001…007 and BLK-009 open; BLK-008d deferred.
+
+### 16.2 Implemented
+- Local distribution (ADR-087): `package.json` `files` allowlist incl. `pnpm-lock.yaml`; synthetic harness excluded from the production build (`tsconfig.build.json`) so checkout and package share one build ID; `THIRD_PARTY_NOTICES.md` (28 runtime packages, MIT/Apache-2.0/BSD/ISC).
+- Prerequisite diagnostics and print-only Cursor helper (ADR-088): `src/diagnostics/prerequisites.ts`, `localization_health.prerequisites` (+ `degraded` readiness), startup log of an unsupported Node.js and of the Node executable; `scripts/cursor-config.mjs` / `pnpm cursor-config`.
+- Docs: README (rewritten, practical), INSTALLATION (install/package/config/workspace/diagnostics/update/uninstall), new `PRODUCTION_ACTIVATION.md` (single activation checklist), MANUAL_SMOKE_TEST (final installation + Cursor test), ARCHITECTURE §7b, SECURITY_POLICY §4.4k, MCP_TOOL_CONTRACTS §0k, DECISION_LOG (ADR-087/088), OPEN_DECISIONS (OD-021, OD-053, OD-057), PROJECT_REQUIREMENTS (REQ-INS-001…005, AC-115…120), TEST_STRATEGY, CURSOR_COMPATIBILITY, ROADMAP, CLAUDE.md.
+- Defect found by the new package test: the packaged `INSTALLATION.md` contained the owner's absolute home path in an example; replaced by neutral placeholders (AC-115 now passes).
+
+### 16.3 Quality gates (actual runs, 2026-12-09, final code)
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm typecheck` | 0 | no errors |
+| `pnpm lint` | 0 | no errors or warnings |
+| `pnpm build` | 0 | ok |
+| `pnpm check` | 0 | **642 passed** in 55 files (637 previous + 5 new), 0 failed, 0 skipped, 473.5 s (max 6 workers) |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+The previous full run (before the placeholder fix) exited 1 with 641/642 (AC-115: owner path in the package) — the defect above.
+
+### 16.4 Package and installed-server verification
+`pnpm pack` → `localization-mcp-0.11.0.tgz`, 308 871 bytes, 103 files. Extracted into `…/Final Install/Localization MCP` (path with spaces) and installed with `pnpm install --prod --frozen-lockfile --ignore-scripts` from the registry (29 packages, 60 MB on disk). Official SDK client over stdio, cwd = the synthetic fixture, `LOCALIZATION_MCP_WORKSPACE` = literal `${workspaceFolder}`: `Localization MCP 0.11.0 (PHASE 11) — ready`, build **`5feaca0be8b4`** (same as the checkout), 38 tools / 38 strict, prerequisites Node 24.22.1 and Git 2.54.0 SUPPORTED, mutations DISABLED; scan without workspace → `WORKSPACE_NOT_SPECIFIED` (cwd not used); explicit path → 7 eligible files, 11 candidates (PARTIAL), draft LOCALLY_VALIDATED, review opens with no brand and tag `atlas`, Beymen + Network + `atlas,cop_locales` → 22 records, diff PARTIALLY_ELIGIBLE, send/replace disabled, exported JSON identical, status AWAITING_REMOTE_VERIFICATION / UNSUPPORTED / gate BLOCKED, fixture repository and index byte-identical.
+
+### 16.5 Pending (owner)
+Owner review of PHASE 11 and ADR-087/088; the final installation + Cursor smoke test (`MANUAL_SMOKE_TEST.md` top). Production activation requires every open item in `PRODUCTION_ACTIVATION.md` and a separate owner approval.
 

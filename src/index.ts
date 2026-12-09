@@ -8,6 +8,7 @@ import { loadConfig } from "./config/load-config.js";
 import { createLogger, redirectConsoleToLogger } from "./logging/logger.js";
 import { createLocalizationServer } from "./server/create-server.js";
 import { STARTUP_BUILD } from "./build-info.js";
+import { nodePrerequisite } from "./diagnostics/prerequisites.js";
 import { CURRENT_PHASE, SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 /**
@@ -35,6 +36,10 @@ process.on("unhandledRejection", (reason) => {
   logger.error("unhandled promise rejection", { error: reason });
   exit(1);
 });
+
+// Startup diagnostic (stderr only): an unsupported Node.js is reported clearly; localization_health repeats it with Git.
+const node = nodePrerequisite();
+if (node.status !== "SUPPORTED") logger.error("unsupported Node.js version", { node: node.version, minimum: node.minimum, executable: process.execPath });
 
 const installDir = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
 const loadedConfig = loadConfig({ env: process.env, platform: process.platform, homedir: homedir() });
@@ -79,7 +84,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 try {
   await server.connect(transport);
-  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId, pid: process.pid, transport: "stdio", installDir });
+  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId, pid: process.pid, transport: "stdio", installDir, node: node.version, nodeExecutable: process.execPath, cwdUsedForResolution: false });
 } catch (error) {
   logger.error("failed to start stdio transport", { error });
   exit(1);

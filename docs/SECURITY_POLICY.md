@@ -153,6 +153,13 @@
 - `src/operation/state-dir.ts` (ADR-083) is the only module besides the writer allowed write primitives, and only inside the private state directory (0700 directories, 0600 files, symlinks and group/other permissions refused, never inside a repository); nothing in production imports it (source and compiled-graph tests). Records hold identifiers, hashes, relative paths, states and timestamps — no values, JSON bodies, sources or credentials. Checksums detect accidental corruption only; a process running as the same user can rewrite records, so a record is never an authorization. Locks never expire and are never removed automatically; they do not control editors or other processes.
 - Compiled reachability audit (AC-114): the writer, the synthetic harness, the state-directory foundation, the API client and `review/authorization.ts` are unreachable from `dist/index.js`; no reachable module contains a network transport, shell, write primitive, request call, bypass flag or undocumented environment variable.
 
+### 4.4k Installation and distribution (PHASE 11)
+- The local package is built from an allowlist (`package.json` `files`) and verified by AC-115: no sources, tests, source maps, synthetic harness, payloads, secrets, recovery records or user paths; `private: true`, never published or uploaded.
+- The synthetic execution harness is excluded from the production build (`tsconfig.build.json`), not merely unreachable (AC-120); the compiled reachability audit (AC-114) is repeated on every test run.
+- The Cursor configuration helper only prints; installation and update never edit `~/.cursor/mcp.json`, other MCP entries (e.g. Figma), Cursor rules or target repositories. Uninstall removes only the `localization-mcp` entry and the installation directory; unresolved state is never deleted automatically.
+- Prerequisite diagnostics never relax checks: an old or missing Git keeps Git tools failing closed.
+- The MCP SDK packages install transitive HTTP/SSE client libraries (`THIRD_PARTY_NOTICES.md`); the server never imports them (static and compiled-graph audits).
+
 ### 4.5 Secrets
 
 - If the API requires authentication (OD-009), the config references an environment variable **name**; the value is read at request time only.

@@ -1,11 +1,21 @@
 {
   "name": "localization-mcp",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
-  "description": "Local stdio MCP server that automates Git-scoped localization for Beymen frontend repositories (read-only analysis phases; no mutation capability).",
+  "description": "Local stdio MCP server for Cursor that localizes Git-scoped static text changes in Beymen frontend repositories (reviewed JSON export; API execution and source replacement disabled).",
   "license": "UNLICENSED",
   "type": "module",
   "main": "dist/index.js",
+  "files": [
+    "dist/**/*.js",
+    "pnpm-lock.yaml",
+    "scripts/cursor-config.mjs",
+    "integrations/cursor/mcp.example.json",
+    "localization-mcp.config.example.json",
+    "docs/INSTALLATION.md",
+    "docs/PRODUCTION_ACTIVATION.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "engines": {
     "node": ">=22.12.0"
   },
@@ -19,7 +29,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test",
+    "cursor-config": "node scripts/cursor-config.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4",

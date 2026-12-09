@@ -340,6 +340,10 @@ States: `PREPARED`, `EXPORTED`, `AWAITING_REMOTE_VERIFICATION`, `SUBMISSION_IN_P
 
 **PHASE 10 additions (ADR-079…083).** Entering `SUBMISSION_IN_PROGRESS` additionally requires that no operation exported or submitted the same payload bytes (bounded payload ledger, fail closed when full). Reconciliation attributes creation only through this operation's submission receipt. The executor saves the in-progress record before any mutation (failure → `BLOCKED`, nothing sent/written) and records, never throws, a failed save after a transition. The owner-local state-directory foundation (durable manifests, cross-process hard-link locks) exists but is not used by the running server (BLK-009).
 
+## 7b. Local installation and distribution (PHASE 11, ADR-087/088)
+
+One process per Cursor MCP session: Cursor starts `node <install>/dist/index.js` over stdio with the absolute Node.js path from `~/.cursor/mcp.json`. The installation directory is either the source checkout or an extracted local `pnpm pack` tarball (runtime dependencies installed from the bundled lockfile). The process never uses its working directory to identify a repository; the target repository comes only from `workspacePath`, `LOCALIZATION_MCP_WORKSPACE` or MCP roots (§4.1). Build identity = SHA-256 over the loaded `dist/**/*.js` (identical for checkout and package); `localization_health` compares it with the build on disk (stale-process warning) and reports Node.js/Git prerequisites. No daemon, supervisor, auto-update, HTTP listener or hosted component exists.
+
 ## 8. Concurrency
 
 - **Implemented (PHASE 09):** in-process `RepositoryCoordinator` keyed by the canonical Git common directory: explicit acquisition with a random owner token, release only with that token, no expiry, no stealing, no files. Cross-process coordination is NOT implemented (BLK-009; it needs the OD-016 state directory). The target design below remains the plan.

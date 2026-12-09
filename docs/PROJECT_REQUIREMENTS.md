@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-09 (PHASE 10: REQ-REP-013, REQ-REC-013…016, REQ-SEC tool strictness, AC-102…114; AC-090/AC-092 tightened) |
+| Last updated | 2026-12-09 (PHASE 11: REQ-INS-001…005, AC-115…120) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -305,6 +305,11 @@ Format: `ID — statement — label — detailed in`.
 | REQ-SEC-004 | stdout carries only MCP protocol messages; diagnostics go to stderr. | [OWNER] | SECURITY_POLICY §4.8 |
 | REQ-SEC-005 | The plaintext HTTP test endpoint requires recorded owner confirmation of the internal network policy before live use. | [OWNER] | SECURITY_POLICY §4.6, BLK-005 |
 | REQ-SEC-012 | Every tool input schema is strict (unknown arguments are rejected, never silently stripped). | [OWNER] (PHASE 10 brief §17) | MCP_TOOL_CONTRACTS §0j |
+| REQ-INS-001 | The server installs locally from the project directory or a local package with the exact lockfile; no hosted service, container, database, daemon or API key; nothing is installed into target repositories. | [OWNER] (PHASE 11 brief §5, §8) | INSTALLATION §2 |
+| REQ-INS-002 | The Cursor entry uses absolute Node.js and entry paths; a helper prints it without writing any configuration; existing MCP entries (e.g. Figma) are never modified. | [OWNER] (PHASE 11 brief §6–§7) | INSTALLATION §3 |
+| REQ-INS-003 | The running build is identifiable (version, phase, build ID, tool count, stale-process warning) and prerequisites (Node.js, Git) are reported with fail-closed behaviour. | [OWNER] (PHASE 11 brief §6, §11) | INSTALLATION §5 |
+| REQ-INS-004 | The local package contains only runtime files, metadata, lockfile, notices and install docs — no sources, tests, synthetic harness, payloads, secrets, recovery records or user paths — and is never published. | [OWNER] (PHASE 11 brief §8) | ADR-087 |
+| REQ-INS-005 | Update and uninstall procedures preserve owner configuration, other MCP servers, target repositories and unresolved state; no automatic updates. | [OWNER] (PHASE 11 brief §12) | INSTALLATION §6–§7 |
 
 ### 5.14 Non-functional (REQ-NFR)
 
@@ -434,5 +439,11 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-112 | Manual export in a separate operation: exact JSON for each of the five brands, Select All, duplicates and overrides refused, exact field order; endpoint-only change keeps the body; exported bytes never directly submittable; later source change keeps history and blocks replacement. | REQ-PAY-*, REQ-REC-012, REQ-REC-014 |
 | AC-113 | Confirmation binding: missing PARTIAL acknowledgement confirms nothing; key-only edits and narrowing invalidate; replayed old confirmations confirm nothing. | REQ-UI-*, BLK-007 |
 | AC-114 | Compiled production reachability: writer, synthetic harness, state-directory foundation and API client unreachable from dist/index.js; no network, shell, write primitive, request call, bypass flag or undocumented environment switch reachable; 38 strict tools without approval/state/command/patch inputs. | REQ-SEC-001, REQ-SEC-012 |
+| AC-115 | The local package holds exactly the allowlisted files, no sources/tests/maps/harness/secrets/user paths, lists every runtime dependency in the notices, and is < 1 MB. | REQ-INS-004 |
+| AC-116 | The configuration helper prints absolute Node.js and entry paths (spaces preserved) and the expected build ID from any directory and writes nothing. | REQ-INS-002 |
+| AC-117 | The packaged server (path with spaces, foreign cwd) reports the exact version, phase and build ID, 38 strict tools, supported prerequisites and all mutations disabled. | REQ-INS-003, REQ-SEC-012 |
+| AC-118 | Packaged-server workspace resolution: never the cwd, an uninterpolated `${workspaceFolder}` is ignored, conflicting sources are refused, explicit paths work, repositories stay unchanged. | REQ-INS-002 |
+| AC-119 | Missing Git or an old Node.js are diagnosed; Git tools fail closed. | REQ-INS-003 |
+| AC-120 | The synthetic execution harness is not part of the production build or the package. | REQ-INS-004, REQ-SEC-001 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

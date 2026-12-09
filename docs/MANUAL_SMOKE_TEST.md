@@ -1,13 +1,15 @@
-# Final consolidated Cursor smoke test — PHASE 10 (one synthetic workflow)
+# Final installation + Cursor smoke test — PHASE 11 (one synthetic workflow)
 
-Purpose: one owner-executable run covering the whole product on a **synthetic** repository — Git scope, extraction, Agent keys and English, the real review app, brands and tags, exact JSON, URL editing, source diff, host confirmation (decline / cancel / accept), operation status and historical JSON — and confirming that API execution and source writes stay disabled. It replaces repeating the earlier phase-specific tests. No Atlas, no company repository, no Beymen host is involved. GUI behaviour observed here is evidence only for this host build; record host limitations separately.
+Purpose: one owner-executable run covering installation and the whole supported workflow on a **synthetic** repository — install, Cursor configuration, health/build identity, Git scope, extraction, Agent keys and English, the real review app, brands and tags, exact JSON and copy, URL edit/reset, source diff, host confirmation (decline / cancel / accept), operation status and historical JSON — and confirming that API execution and source writes stay disabled and the repository is not modified. It replaces the earlier phase-specific tests. No Atlas, no company repository, no Beymen host is involved. GUI observations are evidence only for this Cursor build; record host limitations separately.
 
-## Step 0 — Runtime
+## Step 0 — Install, configure, restart, verify
 
 ```bash
-cd ~/Desktop/Projects/i18n-mcp && pnpm install --frozen-lockfile && pnpm check
+cd ~/Desktop/Projects/i18n-mcp
+pnpm install --frozen-lockfile && pnpm check     # expect exit 0, 642 tests passed (~6–7 min); or: pnpm typecheck && pnpm build
+node scripts/cursor-config.mjs                   # prints the entry + "build 5feaca0be8b4"; writes nothing
 ```
-Expected: exit 0, **637 tests** passed. Fully quit and restart Cursor, then ask the Agent: *"Call localization_health."* Expected: `Localization MCP 0.10.0 (PHASE 10)`, build `4bdef80bfa6c`, `38 tools registered`, all mutations disabled, **no** `staleProcess` warning.
+Merge **only** the printed `"localization-mcp"` entry into `~/.cursor/mcp.json` (keep Figma and all other entries; never replace the file). Quit Cursor completely (**⌘Q**) and reopen it. Ask the Agent: *"Call localization_health."* Expected: `Localization MCP 0.11.0 (PHASE 11) — ready`, `Build: 5feaca0be8b4 (compiled) · entry dist/index.js`, `38 tools registered`, `Prerequisites: Node 24.22.1 (minimum 22.12.0) SUPPORTED · Git 2.54.0 (minimum verified 2.54.0) SUPPORTED` (your versions), all mutations DISABLED, no `STALE PROCESS` line. If the build differs: see `INSTALLATION.md` §5.
 
 ## Step 1 — Fixture (synthetic "Atelier Nuxt", same files as the automated end-to-end test)
 
@@ -277,9 +279,13 @@ git status --short
 ```
 Expected `git status --short`: `M ` CheckoutSummary (staged), `MM` CampaignBanner (staged change reverted in the working tree), ` M` AppFooter, InfoList, LegacyNotice, ProductCard, PromoBanner, `??` ProductBadge.vue and `.env.local` (`generated/` ignored).
 
-## Step 2 — Primary Cursor prompt
+## Step 2 — One Cursor prompt
 
-> Use the Localization MCP on `~/lmcp-final-smoke/atelier-nuxt` (absolute path). Scan the Git scope, discover the repository, extract the static texts and prepare a translation draft. Propose a meaningful new key that follows the repository rules and an English translation for every candidate, fix anything the server rejects, then open the review for the validated draft. Do not edit any file.
+Open `~/lmcp-final-smoke/atelier-nuxt` as the (single) Cursor workspace folder (File → Open Folder), then in the Agent:
+
+> Use localization-mcp to localize the newly added or modified static user-facing text in my current Git changes. Follow this repository's i18n rules, generate unique new localization keys and natural English translations, preserve the original Turkish values, and open the interactive localization review. Do not modify existing localization expressions or unrelated code.
+
+The Agent must use only the MCP tools (no shell, curl or file edits). If health/probe shows `${workspaceFolder}` uninterpolated, it should pass the absolute repository path as `workspacePath` — record which happened.
 
 Expected (tool texts):
 - Scope: **7 eligible files** (CheckoutSummary — staged; ProductCard, PromoBanner, LegacyNotice, AppFooter, InfoList — unstaged; ProductBadge — untracked). Excluded: CampaignBanner `NO_NET_CHANGE`, `.env.local` `SECRET_OR_CREDENTIAL_FILE`; `generated/` absent.

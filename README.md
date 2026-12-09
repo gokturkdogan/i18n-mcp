@@ -1,61 +1,70 @@
 # Localization MCP (i18n-mcp)
 
-A local MCP server, used from Cursor IDE, that will automate the localization step **after** frontend implementation is done in Beymen frontend repositories:
+A local MCP server for **Cursor** that localizes the static user-facing text you just added or changed in a Beymen frontend repository:
 
-1. Locks the developer's current Git working-tree changes as the only modifiable scope.
-2. Discovers the repository's localization rules and indexes existing keys (read-only).
-3. Extracts newly introduced static Turkish user-facing text occurrences from those changes.
-4. Has the Cursor Agent propose contextual English translations and new, unique, repository-compliant keys, then validates them deterministically.
-5. Shows an interactive review (brands, translations, keys, exact API body, exact code diff) and requires explicit human confirmation.
-6. Creates the records through the Beymen localization API, verifies them for every selected brand, and only then replaces the static texts with the new keys.
+1. Reads only your current Git working-tree changes (net, against HEAD).
+2. Finds newly added or modified static Turkish text (HTML and Vue 3 SFC templates).
+3. Reads the repository's localization rules and existing keys (read-only).
+4. Lets the Cursor Agent propose new, unique, rule-compliant keys and natural English translations; the server validates them.
+5. Opens an interactive review: edit keys/English (Turkish is read-only), select brands and tags, see the **exact JSON** and the **exact source diff**, copy the JSON.
+6. *(Future, disabled)* submits the approved JSON to the localization API, verifies every record and replaces only the corresponding text occurrences.
 
-## Status
+**It never** modifies existing localization keys or values, rewrites existing localized expressions, touches unchanged text or unrelated code, formats or refactors, changes CSS or logic, runs repository scripts, or runs Git commands that change a repository. It runs only when you invoke it — no background work, no cloud service, no extra AI provider.
 
-**PHASE 10 — Security, end-to-end testing & final readiness (v0.10.0).** The server runs over stdio and exposes the unchanged **38 tools** (all inputs strict), none of which sends a request, writes a source file or mutates Git. The full workflow — Git scope, extraction, Agent keys and English, the review app, brands/tags, exact JSON export, source diff, operations, historical JSON — is verified end to end on a synthetic Nuxt repository; submission, per-record verification and the guarded source write run **only in a synthetic test harness**. PHASE 10 adds rule-driven binding selection (OD-053), operation-bound creation evidence, duplicate-submission protection for exported payloads, write-ahead operation evidence and an owner-local state-directory foundation that the running server does **not** use. **Manual JSON export is the only operational production workflow today**; API execution and source replacement remain **disabled** (BLK-001…007, BLK-009; OD-052). Cursor GUI behaviour is verified only by the owner smoke test; Atlas verification is deferred. See [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+## Status — v0.11.0 (PHASE 11)
 
-Live writes to the localization API remain blocked (see [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md)).
+| | Status |
+|---|---|
+| Development roadmap (PHASE 00–11) | Complete — technical acceptance only |
+| Local installation | Ready (source checkout or local package); verified with the official MCP SDK client |
+| **Manual JSON export** + source diff preview | **Ready for daily use** — your own Cursor smoke test still pending |
+| Cursor GUI (review rendering, dialogs, clipboard) | Not yet verified by the owner (BLK-007) |
+| Atlas compatibility | Not verified (deferred, BLK-008d) |
+| API submission · remote verification · source replacement | **Disabled** — required final capabilities, blocked by real-API evidence and owner decisions ([docs/PRODUCTION_ACTIVATION.md](docs/PRODUCTION_ACTIVATION.md)) |
 
-Supported formats for extraction: standard HTML (`.html`, `.htm`, `html@1`) and Vue 3 single-file components (`.vue`, `vue-sfc@1`), verified on synthetic fixtures. JSX/TSX, Angular and Svelte templates are reported as unsupported (BLK-008). See [docs/EXTRACTION_POLICY.md](docs/EXTRACTION_POLICY.md). PHASE 03 *detects* frameworks and recognizes existing keys of i18next/react-i18next, next-intl and (partially) ngx-translate on synthetic fixtures only — see [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md).
+## Install (macOS)
 
-## Quick start
+Requirements: Node.js ≥ 22.12 (verified 24.22.1), pnpm 10.28.2, Git ≥ 2.54.0, Cursor. No Docker, database, cloud service or API key.
 
 ```bash
+cd ~/Desktop/Projects/i18n-mcp          # or wherever this directory lives
 pnpm install --frozen-lockfile
-pnpm check          # typecheck, lint, build, tests
+pnpm build
+node scripts/cursor-config.mjs           # prints the Cursor entry; writes nothing
 ```
 
-Then add the server to Cursor: [integrations/cursor/README.md](integrations/cursor/README.md), and follow [docs/MANUAL_SMOKE_TEST.md](docs/MANUAL_SMOKE_TEST.md). Details: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+Merge **only** the printed `"localization-mcp"` entry into `~/.cursor/mcp.json` (keep Figma and every other server), then **fully quit Cursor (⌘Q) and reopen it**. Ask the Agent: *"Call localization_health."* — it must show `0.11.0 (PHASE 11)`, the build printed by the script, `38 tools registered`, prerequisites `SUPPORTED`, and no `STALE PROCESS` warning. Details, local package install, update, uninstall and troubleshooting: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
-Requirements: Node.js ≥ 22.12, pnpm 10, Git. No cloud service, database, container, remote Git provider or AI API key.
+## Daily use — one prompt
 
-## Key guarantees (summary — authoritative text in the requirements)
+In the Cursor Agent, inside your frontend repository with uncommitted changes:
 
-- Runs locally over stdio; no cloud services, databases or extra AI providers.
-- Never modifies files outside the locked Git change scope; never runs Git commands that change the repository or its index.
-- Never reuses an existing localization key; never knowingly overwrites remote records.
-- Nothing is sent to the API and no source file is changed without explicit human confirmation of the exact plan.
+> Use localization-mcp to localize the newly added or modified static user-facing text in my current Git changes. Follow this repository's i18n rules, generate unique new localization keys and natural English translations, preserve the original Turkish values, and open the interactive localization review. Do not modify existing localization expressions or unrelated code.
+
+The Agent runs scan → discover → extract → draft → proposals (fixing anything the server rejects) → review. It stops and tells you when there are no eligible changes or texts, the syntax is unsupported, evidence is stale or proposals stay unresolved.
+
+In the review: edit keys/English and press **Apply**; untick occurrences you do not want; tick brands (none by default; **Select All** available) — Beymen 1/1, Beymen Club 1/2, Beymen Beauty 1/6, Network 2/3, Divarese 2/1 (tenant/store); add tags (default `atlas`); the **exact JSON** appears — press **Copy JSON**. The source-diff section shows exactly what a future replacement would change. The API URL field (default test endpoint, with Reset) is only needed for the future direct mode; manual export never needs it. Send/replace controls stay disabled.
+
+## Key guarantees
+
+- Only the net Git changes are a candidate scope; existing localized expressions and unchanged text are never edited.
+- Every new occurrence gets its own new key; existing keys are never reused or overwritten.
+- No request is sent and no source file is written by this version; no setting, environment variable or tool input can enable it.
+- The review confirmation is review-only, never an execution authorization.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) | Invariants (INV), requirements (REQ), acceptance criteria (AC), provenance labels |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data model, approval design, state machine, host capability findings |
-| [docs/GIT_SCOPE_POLICY.md](docs/GIT_SCOPE_POLICY.md) | Scope semantics, Git commands, file- and occurrence-level eligibility, revalidation |
-| [docs/EXTRACTION_POLICY.md](docs/EXTRACTION_POLICY.md) | Static text extraction: adapters, contexts, coordinates, occurrence matching, eligibility, snapshots, coverage |
-| [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md) | Rules discovery, framework/mechanism detection, existing key index, coverage, key conflict checker, profile freshness |
-| [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | Confirmed `bulkupsert` contract, unknowns, live-write prerequisites, mock API |
-| [docs/BRAND_REGISTRY.md](docs/BRAND_REGISTRY.md) | The five brands, composite identity, payload expansion |
-| [docs/SECURITY_POLICY.md](docs/SECURITY_POLICY.md) | Threat model and controls |
-| [docs/MCP_TOOL_CONTRACTS.md](docs/MCP_TOOL_CONTRACTS.md) | Implemented diagnostic tools (§0) and the future tool surface |
-| [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) | Review interface and fallback |
-| [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) | Test levels, matrix, implemented tests, manual checklist |
-| [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Phases 00–11 and exit criteria |
-| [docs/DECISION_LOG.md](docs/DECISION_LOG.md) | Architecture decisions (ADR), statuses, dependency justifications |
-| [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md) | Open decisions (OD) and blockers (BLK) |
-| [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md) | Phase progress, gate results, pending approvals |
-| [docs/CURSOR_COMPATIBILITY.md](docs/CURSOR_COMPATIBILITY.md) | Evidence-based Cursor capability matrix |
-| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Local installation, configuration, development commands |
-| [docs/MANUAL_SMOKE_TEST.md](docs/MANUAL_SMOKE_TEST.md) | Owner-executable Cursor smoke test |
+| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Install, Cursor configuration, package, update, uninstall, diagnostics |
+| [docs/MANUAL_SMOKE_TEST.md](docs/MANUAL_SMOKE_TEST.md) | One consolidated installation + Cursor smoke test |
+| [docs/PRODUCTION_ACTIVATION.md](docs/PRODUCTION_ACTIVATION.md) | What must be true before API submission and source replacement are enabled |
+| [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md) | Invariants, requirements, acceptance criteria |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, lifecycle, distribution |
+| [docs/GIT_SCOPE_POLICY.md](docs/GIT_SCOPE_POLICY.md) · [docs/EXTRACTION_POLICY.md](docs/EXTRACTION_POLICY.md) · [docs/REPOSITORY_INTELLIGENCE.md](docs/REPOSITORY_INTELLIGENCE.md) · [docs/KEY_TRANSLATION_POLICY.md](docs/KEY_TRANSLATION_POLICY.md) · [docs/REPLACEMENT_POLICY.md](docs/REPLACEMENT_POLICY.md) | Behaviour policies |
+| [docs/API_CONTRACT.md](docs/API_CONTRACT.md) · [docs/BRAND_REGISTRY.md](docs/BRAND_REGISTRY.md) | API knowledge and evidence checklist; brands |
+| [docs/SECURITY_POLICY.md](docs/SECURITY_POLICY.md) · [docs/MCP_TOOL_CONTRACTS.md](docs/MCP_TOOL_CONTRACTS.md) · [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) | Controls, tools, review UI |
+| [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) · [docs/CURSOR_COMPATIBILITY.md](docs/CURSOR_COMPATIBILITY.md) | Tests and host evidence |
+| [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md) · [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) · [docs/DECISION_LOG.md](docs/DECISION_LOG.md) · [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md) | Progress, decisions, blockers |
 
 Development rules for contributors and AI assistants: [CLAUDE.md](CLAUDE.md).

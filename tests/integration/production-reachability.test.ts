@@ -46,18 +46,20 @@ function allJs(dir = DIST): string[] {
 }
 
 describe("PHASE 10 §17 production reachability of the compiled server", { timeout: 60_000 }, () => {
-  it("AC-114 (SEC-REACH-001) writer, synthetic harness and state-directory foundation are compiled but unreachable from dist/index.js", () => {
+  it("AC-114 (SEC-REACH-001) writer and state-directory foundation are compiled but unreachable from dist/index.js; the synthetic harness is not compiled at all (PHASE 11)", () => {
     const reachable = new Set([...importGraph(ENTRY)].map(rel));
     const compiled = new Set(allJs().map(rel));
-    for (const m of ["replace/writer.js", "operation/synthetic-executor.js", "operation/state-dir.js"]) {
+    for (const m of ["replace/writer.js", "operation/state-dir.js"]) {
       expect(compiled.has(m), m).toBe(true);
       expect(reachable.has(m), m).toBe(false);
     }
+    // PHASE 11 (AC-120): the TEST-ONLY synthetic execution harness is excluded from the production build and the package.
+    expect(compiled.has("operation/synthetic-executor.js")).toBe(false);
     // Sanity: the production tool modules are reachable through the graph.
-    for (const m of ["server/create-server.js", "tools/operations.js", "tools/source-diff.js", "replace/planner.js", "replace/binding-rules.js"]) expect(reachable.has(m), m).toBe(true);
-    // Every unreachable compiled module is a known test-only or foundation-only module (no forgotten production path).
+    for (const m of ["server/create-server.js", "tools/operations.js", "tools/source-diff.js", "replace/planner.js", "replace/binding-rules.js", "diagnostics/prerequisites.js"]) expect(reachable.has(m), m).toBe(true);
+    // Every unreachable compiled module is a known foundation-only module (no forgotten production path).
     // Even the API client foundation (no transport) is unreachable; review/authorization.ts has no production caller.
-    expect([...compiled].filter((m) => !reachable.has(m)).sort()).toEqual(["api/client.js", "operation/state-dir.js", "operation/synthetic-executor.js", "replace/writer.js", "review/authorization.js"]);
+    expect([...compiled].filter((m) => !reachable.has(m)).sort()).toEqual(["api/client.js", "operation/state-dir.js", "replace/writer.js", "review/authorization.js"]);
   });
 
   it("AC-114 (SEC-REACH-002) no reachable module has a network transport, shell, write primitive, request call, bypass flag or undocumented environment switch", () => {

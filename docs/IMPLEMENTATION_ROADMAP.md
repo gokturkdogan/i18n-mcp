@@ -93,10 +93,12 @@
 - Exit: partial success, unknown outcome and recovery tests pass; journal allows reconstruction after simulated crash at each state; lock behavior tested.
 
 ### PHASE 10 — Security & End-to-End Testing
+- **Status (2026-12-09, PHASE 11 brief):** **technically approved** within documented limitations; ADR-079…085 accepted, ADR-086 accepted as a recommendation only.
 - **Status (2026-12-09):** implementation checkpoint reached — complete synthetic E2E workflow (AC-111…113), six confirmed defects fixed (ADR-079…081, 084, 085), OD-053 rule-driven binding (ADR-082), state-directory foundation not activated (ADR-083), compiled reachability audit (AC-114), production writer assessment (ADR-086); 38 tools unchanged; 637 tests. Owner review pending.
 - Exit: every row of the `SECURITY_POLICY.md` §3 threat table has linked test evidence or a documented accepted residual risk; full E2E mock suite passes; manual Cursor checklist completed.
 
 ### PHASE 11 — Local Installation, Cursor Integration & Internal Distribution
+- **Status (2026-12-09):** implementation checkpoint reached — local install (checkout or local package with lockfile, ADR-087), print-only Cursor config helper and prerequisite diagnostics (ADR-088), install/update/uninstall/diagnostics docs, production activation checklist (`PRODUCTION_ACTIVATION.md`); 38 tools unchanged. **This completes the development roadmap technically; production activation (API submission, verification, source replacement) is a separate owner-approved milestone (`PRODUCTION_ACTIVATION.md`).** Owner review and Cursor smoke test pending.
 - Exit: a developer can install from a local directory or internal archive following the README; Cursor configuration documented; versioning and update procedure documented.
 
 ## 3. Roadmap refinements — **accepted by the owner in the PHASE 01 brief (ADR-027)**
