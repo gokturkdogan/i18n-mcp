@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | PHASE 00 conditionally approved by owner; PHASE 01 corrections COR-001…COR-005 applied |
-| Last updated | 2026-12-09 (activation: REQ-ACT-001…006, AC-121…137; REQ-REC-013 superseded) |
+| Last updated | 2026-12-09 (activation: REQ-ACT-001…006, AC-121…138; REQ-REC-013 superseded) |
 | Authority | Authoritative for invariants (INV), requirements (REQ) and acceptance criteria (AC) |
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication.
@@ -315,7 +315,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-ACT-003 | The real transport is the only network module: http/https, no credentials, pinned DNS, refused metadata/link-local/unspecified/multicast/loopback (loopback test-only), private ranges allowed, no proxy, no redirects, bounded, one attempt; HTTP only for the owner-authorized destination. | [OWNER] (activation §8) | ADR-090 |
 | REQ-ACT-004 | API submission, pasted-response recording and source replacement each require full revalidation, the owner policy in the owner config, repository locks, a host dialog naming exactly what happens, and a single-use authorization of the right purpose; review confirmations, app buttons, Agent statements and tool arguments never authorize. | [OWNER] (activation §9–§13) | ADR-092 |
 | REQ-ACT-005 | Manual export stays independent; a pasted response is validated against the immutable exported payload with the same parser and recorded only after a host-confirmed origin statement (MANUAL_RESPONSE_CONFIRMED); nothing is sent. | [OWNER] (activation §10) | ADR-092 |
-| REQ-ACT-006 | Source replacement requires a complete confirmed response bound to the current exact diff, the owner writer policy (in-place or same-directory atomic) and durable records; stale sources block it while the API result and JSON are kept; no backups, rollback or Git recovery. | [OWNER] (activation §11–§12) | ADR-093, ADR-094 |
+| REQ-ACT-006 | Source replacement requires a complete confirmed response bound to the current exact diff, the owner writer policy (in-place; an atomic replace is refused before any change because it could discard file metadata, ADR-095) and durable records; stale sources block it while the API result and JSON are kept; no backups, rollback or Git recovery. | [OWNER] (activation §11–§12) | ADR-093, ADR-094 |
 
 ### 5.14 Non-functional (REQ-NFR)
 
@@ -460,7 +460,7 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-127 | A source change after a confirmed response blocks only the replacement; API result and JSON kept; nothing re-sent. | REQ-ACT-006 |
 | AC-128 | A cross-process lock held elsewhere refuses execution; a failed write-ahead record sends nothing. | REQ-ACT-004, REQ-REC-015 |
 | AC-129 | Writer fault matrix on the production executor (open, truncate, sync, post-write, partial write, crash between files) — never success, retry or repair; INTERRUPTED durable record. | REQ-ACT-006 |
-| AC-130 | Same-directory atomic writer: exact result, new inode, permissions kept, no leftovers; hard-linked files refused. | REQ-ACT-006 |
+| AC-130 | Writer metadata safety: ATOMIC_SAME_DIRECTORY refused before any modification (gate R4 without dialog, executor and writer; no temp file, file/inode unchanged, response kept, health shows the refusal); IN_PLACE keeps inode, permissions, owner, group, an extended attribute and an ACL entry (macOS). | REQ-ACT-006 |
 | AC-131 | Client: exact request, owner contract classification, PARTIAL/UNKNOWN classes, NOT_SENT with VPN hint. | REQ-ACT-001, REQ-ACT-002 |
 | AC-132 | Parser: owner example verbatim (TR-only coverage limitation), complete two-language (synthetic), every mismatch class, malformed inputs. | REQ-ACT-002 |
 | AC-133 | Real transport against loopback servers: exact request, loopback/metadata/credentials/scheme/method refusals, pinned DNS + Host, private ranges allowed, proxies ignored, redirects returned, bounded body, refused connection, timeout once. | REQ-ACT-003 |
@@ -468,5 +468,6 @@ These criteria define "done" for the complete product (end of PHASE 10). Phase-l
 | AC-135 | Revised state machine and response-only record states. | REQ-ACT-002 |
 | AC-136 | Revised replacement prerequisites R1–R6. | REQ-ACT-006 |
 | AC-137 | Static guards: network only in the transport; writer/send only via the executor; execution tools identifier-only; no generic HTTP/shell/write/patch tool; loopback permission never in source. | REQ-SEC-001, REQ-ACT-003, REQ-ACT-004 |
+| AC-138 | The owner activation policy is honoured only from a config file owned by the current user and not group/world-writable; otherwise ignored with a warning, execution DISABLED. | REQ-ACT-004 |
 | AC-036 | The default endpoint is the exact owner URL; malformed, non-http(s), credential-bearing or fragment URLs are rejected; a syntactically valid URL is never approved for execution; an endpoint change leaves the body identical but invalidates the plan fingerprint. | REQ-PAY-005…007 |
 | AC-032 | Symlinks, outside/sibling references, nested repositories, tracked-but-ignored and oversized files are excluded and reported; limits fail closed. | REQ-WS-005, REQ-KEY-013 |

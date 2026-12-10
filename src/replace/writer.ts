@@ -1,7 +1,7 @@
 import { constants as fsConstants } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { lstat, open, readdir, readFile, rename, unlink, type FileHandle } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, open, readdir, readFile, type FileHandle } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { ATOMIC_WRITER_METADATA_REFUSAL } from "./prerequisites.js";
 import { safeReadRepoFile } from "../scope/path-policy.js";
 import { decodeSource, sha256 } from "../scope/source-text.js";
 import { applyEdits, verifyResult } from "./planner.js";
@@ -35,8 +35,8 @@ export interface WriterDeps {
   /** Atomically consumes a single-use SOURCE_REPLACEMENT authorization bound to this plan. */
   authorize(): { ok: true } | { ok: false; reason: string };
   /**
-   * Production writer strategy chosen by the OWNER (OD-052; `activation.sourceWriter`): in-place (ADR-012, default) or
-   * same-directory atomic replace (temp file next to the exact target, rename; hard-linked files refused).
+   * Production writer strategy chosen by the OWNER (OD-052; `activation.sourceWriter`). Only IN_PLACE writes (ADR-012:
+   * same inode, every metadata item kept); ATOMIC_SAME_DIRECTORY is refused before any change (metadata safety, OD-058).
    */
   mode?: "IN_PLACE" | "ATOMIC_SAME_DIRECTORY";
   /** Test-only fault/race injection points. */
@@ -91,13 +91,6 @@ async function gitMetadataDigest(commonDir: string): Promise<Map<string, string>
   return out;
 }
 
-async function fsyncDirectory(dir: string): Promise<void> {
-  const h = await open(dir, fsConstants.O_RDONLY).catch(() => null);
-  if (!h) return;
-  await h.sync().catch(() => undefined);
-  await h.close().catch(() => undefined);
-}
-
 async function dirEntries(dir: string): Promise<Set<string>> {
   try {
     return new Set(await readdir(dir));
@@ -111,6 +104,9 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
   const files: FileOutcome[] = plan.files.map((f) => ({ path: f.path, outcome: "NOT_ATTEMPTED", detail: "not attempted", beforeSha256: f.beforeSha256, expectedAfterSha256: f.afterSha256, observedSha256: null }));
   const report = (status: ExecutionReport["status"], stage: ExecutionReport["stage"], reasons: string[], git: ExecutionReport["gitMetadata"] = { unchanged: null, changed: [] }, extra: string[] = []): ExecutionReport => ({ replacementPlanId: plan.replacementPlanId, fingerprint: plan.fingerprint, status, stage, reasons, files, gitMetadata: git, unexpectedNewEntries: extra, retried: false, rollback: "NOT_ATTEMPTED", expectedChanges });
 
+  // Metadata safety (OD-052 / OD-058): an atomic replace would silently discard metadata this server cannot inspect —
+  // refused before revalidation, authorization or any filesystem change. Only the in-place write exists.
+  if (deps.mode === "ATOMIC_SAME_DIRECTORY") return report("FAILED_BEFORE_WRITE", "ELIGIBILITY", [ATOMIC_WRITER_METADATA_REFUSAL]);
   if (plan.eligibility !== "ELIGIBLE" || plan.files.length === 0) return report("FAILED_BEFORE_WRITE", "ELIGIBILITY", [`replacement plan eligibility ${plan.eligibility}; every selected occurrence must have an exact edit`]);
   const stale = await deps.revalidate();
   if (stale.length) return report("FAILED_BEFORE_WRITE", "REVALIDATION", stale.map((r) => `${r.code}: ${r.detail}`));
@@ -118,7 +114,6 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
   if (!auth.ok) return report("FAILED_BEFORE_WRITE", "AUTHORIZATION", [auth.reason]);
 
   // Prepare every file before the first write.
-  const mode = deps.mode ?? "IN_PLACE";
   const prepared: Array<{ path: string; abs: string; mode: number; ino: number; dev: number; after: Buffer }> = [];
   for (const f of plan.files) {
     const read = await safeReadRepoFile(deps.root, f.path, deps.maxFileBytes);
@@ -136,7 +131,6 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
     }
     const abs = join(deps.root, f.path);
     const st = await lstat(abs);
-    if (mode === "ATOMIC_SAME_DIRECTORY" && st.nlink > 1) return report("FAILED_BEFORE_WRITE", "PREPARATION", [`${f.path}: the file has ${st.nlink} hard links; an atomic replace would break them (use the in-place writer or remove the extra links)`]);
     prepared.push({ path: f.path, abs, mode: st.mode & 0o7777, ino: read.stat.ino, dev: read.stat.dev, after });
   }
   const gitBefore = await gitMetadataDigest(deps.commonDir);
@@ -177,41 +171,7 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
       break;
     }
     let writeError: string | null = null;
-    if (mode === "ATOMIC_SAME_DIRECTORY") {
-      // Same-directory atomic replace (owner-selectable, OD-052): a narrowly scoped temp file next to the exact target,
-      // re-verification of the original immediately before rename, permissions preserved, temp removed on any failure.
-      const temp = join(dirname(p.abs), `.${basename(p.abs)}.lmcp-${randomUUID().slice(0, 8)}.tmp`);
-      let created = false;
-      let renamed = false;
-      try {
-        const fh = await open(temp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), p.mode);
-        created = true;
-        try {
-          if (deps.fsOverrides?.write) await deps.fsOverrides.write(fh, p.after);
-          else await fh.write(p.after, 0, p.after.length, 0);
-          if (deps.fsOverrides?.sync) await deps.fsOverrides.sync(fh);
-          else await fh.sync();
-          await fh.chmod(p.mode);
-        } finally {
-          await fh.close().catch(() => undefined);
-        }
-        await deps.hooks?.beforeOpen?.(p.path);
-        const final = await recheck();
-        if (final.problem !== null) {
-          await unlink(temp).catch(() => undefined);
-          created = false;
-          stop("NOT_WRITTEN_EXTERNAL_CHANGE", `${final.problem} just before the replace; the external edit was not overwritten`);
-          break;
-        }
-        await rename(temp, p.abs);
-        renamed = true;
-        created = false;
-        await fsyncDirectory(dirname(p.abs));
-      } catch (error) {
-        writeError = error instanceof Error ? error.message : String(error);
-        if (created && !renamed) await unlink(temp).catch(() => undefined);
-      }
-    } else {
+    {
       // Open the SAME file (never created, never followed through a symlink) and verify the descriptor before writing.
       let handle: FileHandle | undefined;
       try {
@@ -251,10 +211,9 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
     }
     if (back.ok && out.observedSha256 === out.expectedAfterSha256) {
       const st = await lstat(p.abs);
-      // An atomic replace creates a new inode by design; in-place writing must keep the original inode (ADR-012).
-      const identityOk = mode === "ATOMIC_SAME_DIRECTORY" ? true : st.ino === p.ino;
-      out.outcome = (st.mode & 0o7777) === p.mode && identityOk ? "WRITTEN_VERIFIED" : "WRITTEN_UNVERIFIED";
-      out.detail = out.outcome === "WRITTEN_VERIFIED" ? (mode === "ATOMIC_SAME_DIRECTORY" ? "replaced atomically (same directory); content hash and permission bits verified (new inode)" : "written in place; content hash, inode and permission bits verified") : "written; inode or permission bits differ from the original";
+      // In-place writing keeps the original inode (ADR-012) and with it owner, group, extended attributes and ACLs.
+      out.outcome = (st.mode & 0o7777) === p.mode && st.ino === p.ino ? "WRITTEN_VERIFIED" : "WRITTEN_UNVERIFIED";
+      out.detail = out.outcome === "WRITTEN_VERIFIED" ? "written in place; content hash, inode and permission bits verified" : "written; inode or permission bits differ from the original";
     } else {
       out.outcome = "WRITTEN_UNVERIFIED";
       out.detail = back.ok ? "written, but the read-back content differs from the expected result (possible concurrent edit)" : `written, but the read-back failed (${back.reason})`;

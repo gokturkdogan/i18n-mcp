@@ -98,6 +98,22 @@ describe("configuration (OD-020)", () => {
     expect(result.ok && result.warnings.length).toBe(1);
   });
 
+  it("AC-138 the owner activation policy is honoured only from an owner-only config file; a group/world-writable file keeps execution DISABLED (fail closed)", () => {
+    const policy = JSON.stringify({ activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" }, logLevel: "debug" });
+    const ok = loadConfig(ctxWithFile(policy));
+    expect(ok.ok && ok.config.activation).toEqual({ stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" });
+    const ctx = ctxWithFile(policy);
+    chmodSync(ctx.path, 0o666);
+    const loose = loadConfig(ctx);
+    expect(loose.ok && loose.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED" });
+    expect(loose.ok && loose.config.logLevel).toBe("debug");
+    expect(loose.ok && loose.warnings.join(" ")).toMatch(/Owner activation policy IGNORED/);
+    const g = ctxWithFile(policy);
+    chmodSync(g.path, 0o620);
+    const groupWritable = loadConfig(g);
+    expect(groupWritable.ok && groupWritable.config.activation.stateDirectory).toBe("DISABLED");
+  });
+
   it("ships a valid example configuration and a parseable Cursor example without secrets or placeholders for credentials", () => {
     const example = readFileSync(resolve(PROJECT_ROOT, "localization-mcp.config.example.json"), "utf8");
     expect(ConfigSchema.safeParse(JSON.parse(example)).success).toBe(true);

@@ -110,6 +110,9 @@ Existing tests changed because the owner superseded their requirement (activatio
 
 Added after the compiled-server verification found two defects (PHASE_STATUS §17.3): a pasted TR-only response is recorded as REMOTE_PARTIAL (AC-126 TR-only test; the earlier "confirms none" expectation now reads "contains none" and applies only to foreign responses) and an accepted submission that provably sent nothing reports `outcome: NOT_SENT` (AC-131 connectivity test).
 
+### Final activation check (2026-12-09)
+AC-130 rewritten (the atomic writer is refused before any change instead of replacing files; new macOS test that IN_PLACE keeps inode, permissions, owner, group, an extended attribute and an ACL entry — set up with the system `xattr`/`chmod +a` commands in the TEST only); AC-136 adds `ATOMIC_SAME_DIRECTORY` → R4; new AC-138 (activation policy only from an owner-only config file).
+
 ### PHASE 11 additions (642 tests in 55 files: 637 previous + 5 new)
 
 | File | Added |

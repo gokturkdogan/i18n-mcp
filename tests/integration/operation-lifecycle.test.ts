@@ -1,8 +1,10 @@
-import { chmodSync, cpSync, linkSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, cpSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
 import { replaceSource } from "../../src/operation/executor.js";
+import { executeReplacementPlan } from "../../src/replace/writer.js";
 import { classifyStoredManifests, type ManifestStore } from "../../src/operation/manifest.js";
 import { acquireStateLock, createDurableManifestStore, releaseStateLock } from "../../src/operation/state-dir.js";
 import type { LocalizationOperation } from "../../src/operation/store.js";
@@ -340,26 +342,52 @@ describe("Activation: production writer (AC-129…AC-130)", { timeout: 400_000 }
     expect(classifyStoredManifests(store).find((x) => x.key === g.opId)).toMatchObject({ status: "INTERRUPTED", recoveryState: "RECOVERY_REQUIRED" });
   });
 
-  it("AC-130 same-directory atomic writer (owner-selectable): exact result, new inode, permissions kept, no temporary leftovers; hard-linked files are refused before any write", async () => {
+  it("AC-130 ATOMIC_SAME_DIRECTORY is refused before any modification (it would silently discard extended attributes, ACLs and file flags this server cannot inspect): R4 blocked, no dialog, no temporary file, file and inode unchanged, response kept, health reports the refusal", async () => {
     const f = await setup({ withCard: true, activation: { sourceWriter: "ATOMIC_SAME_DIRECTORY" } });
-    await f.send();
+    expect((await f.send()).sc.outcome).toBe("SENT");
+    const before = snapshotRepo(f.repo.root);
     const ino = statSync(join(f.repo.root, PD)).ino;
-    const mode = statSync(join(f.repo.root, PD)).mode & 0o777;
+    const r = await f.replace();
+    expect(r.sc.outcome).toBe("REFUSED");
+    expect(r.sc.reason).toMatch(/R4 .*ATOMIC_SAME_DIRECTORY is refused before any modification.*extended attributes, ACLs and file flags/);
+    expect(f.dialogs).toHaveLength(1); // only the POST dialog; no replacement dialog, no authorization issued
+    expect(f.op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED" } });
+    expect(f.op().replacement).toBeNull();
+    expect(snapshotRepo(f.repo.root)).toEqual(before);
+    expect(statSync(join(f.repo.root, PD)).ino).toBe(ino);
+    for (const d of ["app/components/product", "app/components/promo"]) expect(readdirSync(join(f.repo.root, d)).filter((n) => n.includes(".lmcp-"))).toEqual([]);
+    const h = await call<{ mutations: { sourceReplacement: string } }>(f.h, "localization_health", {});
+    expect(h.sc.mutations.sourceReplacement).toBe("disabled");
+    expect(h.text).toMatch(/source replacement REFUSED \(ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE\)/);
+    // Defense in depth: the executor and the writer refuse the atomic mode on their own, before revalidation or authorization.
+    let revalidated = false;
+    const direct = await replaceSource(executionEnv(f.h.context), f.opId, { replacementPlan: f.rp, root: f.repo.root, commonDir: join(f.repo.root, ".git"), maxFileBytes: 1_000_000, writerMode: "ATOMIC_SAME_DIRECTORY", revalidate: () => { revalidated = true; return Promise.resolve([]); }, confirm: () => Promise.reject(new Error("no dialog expected")) });
+    expect(direct).toMatchObject({ ok: false, reason: expect.stringMatching(/refused before any modification/) as unknown });
+    expect(revalidated).toBe(false);
+    const w = await executeReplacementPlan(f.rp, { root: f.repo.root, commonDir: join(f.repo.root, ".git"), maxFileBytes: 1_000_000, mode: "ATOMIC_SAME_DIRECTORY", revalidate: () => { revalidated = true; return Promise.resolve([]); }, authorize: () => { throw new Error("authorization must not be consumed"); } });
+    expect(w).toMatchObject({ status: "FAILED_BEFORE_WRITE", stage: "ELIGIBILITY" });
+    expect(w.files.every((x) => x.outcome === "NOT_ATTEMPTED")).toBe(true);
+    expect(revalidated).toBe(false);
+    expect(snapshotRepo(f.repo.root)).toEqual(before);
+  });
+
+  it.skipIf(process.platform !== "darwin")("AC-130 IN_PLACE keeps the same file and therefore its metadata: permissions, owner, group, an extended attribute and an ACL entry are unchanged after the replacement (macOS)", async () => {
+    const f = await setup({ withCard: true, activation: { sourceWriter: "IN_PLACE" } });
+    const abs = join(f.repo.root, PD);
+    chmodSync(abs, 0o640);
+    execFileSync("xattr", ["-w", "com.localization-mcp.test", "kept", abs]);
+    execFileSync("chmod", ["+a", "everyone allow readattr", abs]);
+    const acl = (): string => execFileSync("ls", ["-le", abs], { encoding: "utf8" }).split("\n").slice(1).join("\n");
+    const aclBefore = acl();
+    expect(aclBefore).toMatch(/everyone allow readattr/);
+    const st0 = statSync(abs);
+    expect((await f.send()).sc.outcome).toBe("SENT");
     const r = await f.replace();
     expect(r.sc.outcome, r.text).toBe("EXECUTED");
-    expect(f.dialogs[1]?.message).toContain("same-directory atomic replace");
-    expect(f.op()).toMatchObject({ state: "COMPLETED", replacement: { status: "COMPLETE", gitMetadataUnchanged: true } });
-    expect(statSync(join(f.repo.root, PD)).ino).not.toBe(ino);
-    expect(statSync(join(f.repo.root, PD)).mode & 0o777).toBe(mode);
     expect(read(f.repo, PD)).toContain("{{ t('productDetail.delivery.freeShipping') }}");
-    for (const d of ["app/components/product", "app/components/promo"]) expect(readdirSync(join(f.repo.root, d)).filter((n) => n.includes(".lmcp-"))).toEqual([]);
-    const g = await setup({ activation: { sourceWriter: "ATOMIC_SAME_DIRECTORY" } });
-    await g.send();
-    linkSync(join(g.repo.root, PD), join(makeTempDir("lmcp-hardlink-"), "other-name.vue"));
-    await g.replace();
-    expect(g.op()).toMatchObject({ state: "BLOCKED", replacement: { status: "FAILED_BEFORE_WRITE" } });
-    expect(g.op().replacement?.reasons.join(" ")).toMatch(/hard links/);
-    expect(read(g.repo, PD)).toBe(PD_CHANGED);
-    expect(lstatSync(join(g.repo.root, PD)).nlink).toBe(2);
+    const st1 = statSync(abs);
+    expect({ ino: st1.ino, mode: st1.mode & 0o7777, uid: st1.uid, gid: st1.gid }).toEqual({ ino: st0.ino, mode: 0o640, uid: st0.uid, gid: st0.gid });
+    expect(execFileSync("xattr", ["-p", "com.localization-mcp.test", abs], { encoding: "utf8" }).trim()).toBe("kept");
+    expect(acl()).toBe(aclBefore);
   });
 });

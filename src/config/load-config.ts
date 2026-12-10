@@ -72,6 +72,9 @@ export function loadConfig(ctx: ConfigContext): LoadedConfig {
 
   let fileValue: unknown = {};
   let fileFound = false;
+  // The owner activation policy is trusted only from a file owned by the current user and not group/world-writable
+  // (same rule as the owner destinations file); otherwise it is ignored and execution stays DISABLED (fail closed).
+  let ownerOnly = false;
   try {
     const stats = statSync(configPath);
     if (!stats.isFile()) return invalid(configPath, "Config path exists but is not a regular file.");
@@ -79,6 +82,8 @@ export function loadConfig(ctx: ConfigContext): LoadedConfig {
     if (ctx.platform !== "win32" && (stats.mode & 0o022) !== 0) {
       warnings.push("Config file is group- or world-writable; restrict it to the current user (chmod 600).");
     }
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    ownerOnly = ctx.platform !== "win32" && uid !== null && stats.uid === uid && (stats.mode & 0o022) === 0;
     const raw = readFileSync(configPath, "utf8");
     fileFound = true;
     try {
@@ -113,7 +118,12 @@ export function loadConfig(ctx: ConfigContext): LoadedConfig {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
     return invalid(configPath, "Configuration failed validation.", issues);
   }
-  return { ok: true, config: parsed.data, configPath, fileFound, appliedSources, warnings };
+  const config = parsed.data;
+  if (!ownerOnly && (config.activation.stateDirectory !== "DISABLED" || config.activation.sourceWriter !== "DISABLED")) {
+    warnings.push("Owner activation policy IGNORED: the config file must be owned by the current user and not group- or world-writable (chmod 600); execution stays DISABLED.");
+    config.activation = { stateDirectory: "DISABLED", sourceWriter: "DISABLED" };
+  }
+  return { ok: true, config, configPath, fileFound, appliedSources, warnings };
 }
 
 /** Exposed for documentation tests: the default (empty-file) configuration. */

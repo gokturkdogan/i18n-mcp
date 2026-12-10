@@ -4,7 +4,7 @@
 |---|---|
 | Last updated | 2026-12-09 (activation candidate) |
 | Current phase | **ACTIVATION CANDIDATE v0.12.0 — implemented and tested (§17): host-confirmed direct bulkupsert submission through the real built-in transport, owner-contract response validation, pasted-response recording, host-confirmed source replacement with the owner writer policy, durable value-free records and cross-process locks under the owner policy. Verified only with isolated loopback test servers and synthetic repositories. Not verified: actual Cursor GUI (BLK-007), the real Beymen API, Atlas (BLK-008d). Owner review and the owner-executed final activation test pending; 1.0.0 not declared** |
-| Next phase | None. Next step is the owner's final activation test (`MANUAL_SMOKE_TEST.md` top, incl. the owner-approved real API test) and review |
+| Next phase | None. Final activation check implemented (§18, build `24505e386a92`, 650/650); next: owner approval of the policies, the owner-executed final test (`MANUAL_SMOKE_TEST.md` top) and review. 1.0.0 not declared |
 
 ## 1. Phase table
 
@@ -25,7 +25,8 @@
 | 09 Verification, Recovery & Execution Integrity | **Technically approved** within documented limitations; ADR-076…078 accepted; OD-016 (synthetic state directory), OD-042 (bounded memory), OD-052 (in-place for synthetic testing), OD-055 (no persistent backups) decided | Owner, PHASE 10 brief, 2026-12-09 |
 | 10 Security & End-to-End Testing | **Technically approved** within documented limitations; ADR-079…085 accepted, ADR-086 accepted as a recommendation only, OD-053 and OD-057 accepted | Owner, PHASE 11 brief, 2026-12-09 |
 | 11 Local Installation, Cursor Integration & Internal Distribution | Implementation checkpoint; ADR-087/088 accepted by the owner in the activation brief | Owner, activation brief, 2026-12-09 |
-| Activation candidate (v0.12.0) | Implementation checkpoint reached (§17); owner review and final activation test pending | — |
+| Activation candidate (v0.12.0) | **Technically accepted** within its reported limitations (build `47139538194b`, 41 tools, 648/648); ADR-089…094 accepted within their limitations | Owner, final activation check brief, 2026-12-09 |
+| Final activation owner configuration & safety check | Correction implemented (§18): writer metadata safety (ADR-095); owner review and owner-executed final test pending | — |
 
 ## 2. PHASE 00 record (summary)
 
@@ -537,3 +538,24 @@ Build `47139538194b`, isolated HOME, a copy of the synthetic op-smoke fixture, o
 
 ### 17.6 Not verified / pending (owner)
 Actual Cursor GUI behaviour of the three execution dialogs and app buttons (BLK-007); the real Beymen API (first request = owner-approved test, `PRODUCTION_ACTIVATION.md` §C), in particular whether its response returns both TR and EN and its error schema (BLK-003); Atlas (BLK-008d). Owner review of ADR-089…094 and the activation candidate. Nothing was staged, committed, pushed or published.
+
+## 18. Final activation check — owner configuration & safety (2026-12-09)
+
+### 18.1 Findings and correction
+- **Metadata safety (brief item 3) was NOT enforced:** `ATOMIC_SAME_DIRECTORY` created a new file — extended attributes, ACLs and file flags were dropped and owner/group could change, silently. The server cannot inspect or copy them (no Node.js API; Git-only child processes; no approved native dependency). Correction (ADR-095): the atomic mode is refused before any change at gate R4 (no dialog, no authorization), in the executor and in the writer; the atomic write branch was removed (the writer creates no temporary files in target repositories); `IN_PLACE` is the only writing mode and keeps the inode, hence permissions, owner, group, extended attributes and ACLs. New OD-058 for any future atomic mode.
+- **Activation policy trust:** ADR-093 stated that group/world-writable config files are rejected, but the loader only warned. Now the `activation` policy is honoured only from a config file owned by the current user and not group/world-writable; otherwise it is ignored (warning shown in the health text) and execution stays DISABLED (AC-138).
+- Confirmed unchanged (items 5–7): durable records + cross-process locks are required inside the executor at both mutation boundaries (lock before revalidation/dialog; write-ahead record before the POST or the first write; failure → nothing sent/written); the POST needs a host dialog showing endpoint, headers, brands, tags, record count and payload SHA-256, bound by a single-use authorization to SHA-256(payload hash | destination); replacement needs R3 (complete confirmed response bound to this diff) and its own host dialog and single-use authorization.
+
+### 18.2 Quality gates
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test, final code) | 0 | **650 passed** in 57 files (648 + AC-130 in-place metadata test + AC-138), 0 failed, 520.2 s (max 6 workers); build **`24505e386a92`** |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+A first full run on the same code exited **1** (12 of 650 failed in 10 files, 1517.9 s): all failures were timeouts or a session expiry caused by the slow run (test timeouts, `SdkError: Request timed out`, one STALE draft after > 7 min); none was an assertion on changed behaviour. The immediate re-run on unchanged code passed as above.
+
+### 18.3 Compiled-server verification (official SDK client — a test host, not Cursor), build `24505e386a92`
+- No policy → execution DISABLED. Policy `ENABLED` + `IN_PLACE` → both available; send declined → nothing sent; send accepted to a loopback destination → the **production** transport refused it before connecting (`NOT_SENT (FORBIDDEN_ADDRESS)`, 0 requests at the loopback server) — this is a refusal, **not** a successful production POST. Successful POSTs exist only in automated tests that use the TEST-ONLY `allowLoopback` transport (AC-111, AC-121…, AC-133).
+- Manual path: invalid JSON refused; synthetic TR-only response → REMOTE_PARTIAL; synthetic complete response → MANUAL_RESPONSE_CONFIRMED 6/6; replace declined → unchanged; accepted → COMPLETED, 2 files WRITTEN_VERIFIED; second replace refused; JSON identical; Git index unchanged; no temporary files.
+- Metadata: ProductDetail.vue carried an extended attribute and an ACL entry; after the in-place replacement inode, mode 644, uid, gid, the xattr value and the ACL entry were identical.
+- `ATOMIC_SAME_DIRECTORY` policy → health `source replacement REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)`. Group-writable config → `Owner activation policy IGNORED`, execution DISABLED.

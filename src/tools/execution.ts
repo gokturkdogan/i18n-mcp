@@ -218,7 +218,7 @@ export function registerExecutionTools(ctx: ToolContext): void {
           `Source diff ${rp.replacementPlanId} · fingerprint ${rp.fingerprint} · ${rp.counts.replacements} occurrence(s) in ${rp.counts.files} file(s), ${rp.counts.bindingAdditions} binding/import addition(s)`,
           ...rp.files.map((f) => `  • ${f.path}: ${f.replacements} replacement(s)${f.additions ? `, ${f.additions} addition(s)` : ""}`),
           `Associated payload SHA-256 ${op.payload.sha256} · response ${op.state === "DIRECT_RESPONSE_CONFIRMED" ? "DIRECT_RESPONSE_CONFIRMED" : "MANUAL_RESPONSE_CONFIRMED (owner-provided)"}`,
-          `Writer policy: ${policy === "ATOMIC_SAME_DIRECTORY" ? "same-directory atomic replace per file (temporary file next to each target; not atomic across files)" : "in-place write per file (a crash during a write can leave a torn file)"} · existing localized expressions and unrelated bytes are not changed.`,
+          "Writer policy: in-place write per file (same file: permissions, owner, extended attributes and ACLs kept; a crash during a write can leave a torn file; not atomic across files) · existing localized expressions and unrelated bytes are not changed.",
         ].join("\n");
         const r = await replaceSource(executionEnv(ctx), op.operationId, {
           replacementPlan: rp,

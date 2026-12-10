@@ -2,6 +2,7 @@ import { z } from "zod";
 import { currentBuildStatus } from "../build-info.js";
 import { gitPrerequisite, nodePrerequisite } from "../diagnostics/prerequisites.js";
 import { CURRENT_PHASE, GIT_MUTATION, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
+import { writerPolicyUsable } from "../replace/prerequisites.js";
 import { activationPolicy, guarded, textAndStructured, type ToolContext } from "./context.js";
 
 export const HEALTH_TOOL = "localization_health";
@@ -65,7 +66,8 @@ export function registerHealthTool(ctx: ToolContext): void {
         const prerequisitesOk = node.status === "SUPPORTED" && git.status === "SUPPORTED";
         const policy = activationPolicy(ctx);
         const apiAvailable = cfg.ok && ctx.stateDir !== null;
-        const srcAvailable = apiAvailable && policy.sourceWriter !== "DISABLED";
+        const writer = writerPolicyUsable(policy.sourceWriter);
+        const srcAvailable = apiAvailable && writer.ok;
         const build = currentBuildStatus();
         const structured: z.infer<typeof HealthOutput> = {
           server: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
@@ -93,8 +95,8 @@ export function registerHealthTool(ctx: ToolContext): void {
             : []),
           `Transport: stdio · Node ${process.version} · ${process.platform}/${process.arch}`,
           `Prerequisites: Node ${node.version} (minimum ${node.minimum}) ${node.status} · Git ${git.version ?? "?"} (minimum verified ${git.minimum}) ${git.status}${git.status === "SUPPORTED" ? "" : ` — ${git.detail}`}`,
-          `Configuration: ${structured.configuration.status}${cfg.ok ? "" : ` — ${cfg.error.message}`}`,
-          `Execution: localization API ${apiAvailable ? "available (host-confirmed, once)" : "DISABLED"} · source replacement ${srcAvailable ? `available (host-confirmed, ${policy.sourceWriter})` : "DISABLED"} · Git mutation DISABLED`,
+          `Configuration: ${structured.configuration.status}${cfg.ok ? (cfg.warnings.length ? ` — WARNING: ${cfg.warnings.join(" ")}` : "") : ` — ${cfg.error.message}`}`,
+          `Execution: localization API ${apiAvailable ? "available (host-confirmed, once)" : "DISABLED"} · source replacement ${srcAvailable ? `available (host-confirmed, ${policy.sourceWriter})` : policy.sourceWriter === "ATOMIC_SAME_DIRECTORY" ? "REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)" : "DISABLED"} · Git mutation DISABLED`,
           `Owner activation policy: stateDirectory ${policy.stateDirectory}${ctx.stateDir ? " (open)" : ` (${ctx.stateDirProblem ?? "unavailable"})`} · sourceWriter ${policy.sourceWriter}`,
           "API connectivity: not checked by health",
         ].join("\n");

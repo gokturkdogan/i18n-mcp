@@ -21,11 +21,12 @@ The activation candidate implements the complete workflow: Git scope → extract
 ## A. Owner decisions (in `~/.config/localization-mcp/config.json`, never via the Agent)
 
 ```json
-{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "ATOMIC_SAME_DIRECTORY" } }
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
 ```
 
 - [ ] **OD-016 / BLK-009 — local metadata storage:** `stateDirectory: "ENABLED"` accepts storing value-free operation records (identifiers, hashes, relative paths, outcomes — never payload values, source or secrets) and lock files in `~/.config/localization-mcp/state/` (0700/0600). Required for direct submission and source replacement.
-- [ ] **OD-052 — writer strategy:** `"IN_PLACE"` (ADR-012: same file, a crash mid-write can leave a torn file) or `"ATOMIC_SAME_DIRECTORY"` (recommended: a temp file next to each target, then rename; no torn files; new inode, extended attributes/ACLs not kept, hard-linked files refused; not atomic across files). Leave `"DISABLED"` to keep source writes off.
+- [ ] **OD-052 — writer strategy:** `"IN_PLACE"` (ADR-012: the same file is rewritten, so permissions, owner, group, extended attributes and ACLs are kept; a crash during one file's write can leave that file torn — detected, reported, never repaired). `"ATOMIC_SAME_DIRECTORY"` is accepted by the schema but **every replacement is refused before any change** (it would silently discard metadata the server cannot inspect — ADR-095, OD-058). Leave `"DISABLED"` to keep source writes off.
+- [ ] The config file must be owned by you and not group/world-writable (`chmod 600`); otherwise the policy is ignored and execution stays DISABLED.
 - [ ] **OD-055 — preimage backups:** not authorized and not implemented; recovery stays inspection-only.
 - [ ] Optional: other HTTP destinations only via the owner destinations file (`authorized-destinations.json`, `allowInsecureHttp: true` for plain HTTP).
 

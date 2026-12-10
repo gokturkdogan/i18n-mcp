@@ -71,9 +71,9 @@ Optional server config (`~/.config/localization-mcp/config.json`, see `localizat
 
 **Owner activation policy (v0.12.0):** direct API submission and source replacement are offered only when you set, in `config.json` (owner-only permissions):
 ```json
-{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "ATOMIC_SAME_DIRECTORY" } }
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
 ```
-`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE`, `ATOMIC_SAME_DIRECTORY` or `DISABLED` (see `PRODUCTION_ACTIVATION.md` A). Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports "nothing was sent — check the VPN". No authentication is configured.
+`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE` or `DISABLED` (`ATOMIC_SAME_DIRECTORY` is refused before any change — metadata safety; see `PRODUCTION_ACTIVATION.md` A). Keep the file `chmod 600` and owned by you, otherwise the policy is ignored. Merge command: `MANUAL_SMOKE_TEST.md` step 5. Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports "nothing was sent — check the VPN". No authentication is configured.
 
 ## 4. First run and daily use
 

@@ -147,7 +147,7 @@ export const ConfigSchema = z.strictObject({
     .strictObject({
       /** Durable value-free operation records and cross-process locks in ~/.config/localization-mcp/state (OD-016, BLK-009). */
       stateDirectory: z.enum(["DISABLED", "ENABLED"]).default("DISABLED"),
-      /** Production source-writer strategy (OD-052): DISABLED, in-place (ADR-012) or same-directory atomic replace. */
+      /** Production source-writer strategy (OD-052): DISABLED or in-place (ADR-012). ATOMIC_SAME_DIRECTORY is accepted as a value but every replacement is refused before any change (metadata safety, OD-058). */
       sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]).default("DISABLED"),
     })
     .prefault({}),

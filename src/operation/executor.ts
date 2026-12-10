@@ -1,3 +1,4 @@
+import { ATOMIC_WRITER_METADATA_REFUSAL } from "../replace/prerequisites.js";
 import { analyzeBulkUpsertResponse, type ExpectedUpsertRecord, type UpsertResponseAnalysis } from "../api/bulkupsert-response.js";
 import { prepareRequest, sendBulkUpsert, type ApiOutcome, type Transport } from "../api/client.js";
 import type { ReplacementPlan } from "../replace/store.js";
@@ -185,6 +186,7 @@ export async function replaceSource(env: ExecutionEnv, operationId: string, a: R
   if (!bound || bound.replacementPlanId !== a.replacementPlan.replacementPlanId || bound.fingerprint !== a.replacementPlan.fingerprint) return { ok: false, reason: "the source diff is not the operation's bound source diff (prepare the operation with its current source diff)" };
   if (a.replacementPlan.eligibility !== "ELIGIBLE") return { ok: false, reason: `the source diff is ${a.replacementPlan.eligibility}: every selected occurrence needs an exact edit` };
   if (a.writerMode === "DISABLED") return { ok: false, reason: "production source writes are DISABLED by the owner policy (activation.sourceWriter, OD-052)" };
+  if (a.writerMode === "ATOMIC_SAME_DIRECTORY") return { ok: false, reason: ATOMIC_WRITER_METADATA_REFUSAL };
   const held = lock(env, op, "SOURCE_REPLACEMENT");
   if (!held.ok) return held;
   try {

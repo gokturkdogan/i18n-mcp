@@ -172,6 +172,9 @@ describe("REQ-REP-001 / INV-008 replacement execution prerequisites (activation:
     expect(unmet({ operation: { ...confirmedOp, boundToThisDiff: false } })).toEqual(["R3"]);
     expect(unmet({ operation: { ...confirmedOp, sourceEvidenceStale: true } })).toEqual(["R3"]);
     expect(unmet({ writerPolicy: "DISABLED" })).toEqual(["R4"]);
+    // Metadata safety: the atomic writer would discard extended attributes / ACLs / file flags the server cannot inspect.
+    expect(unmet({ writerPolicy: "ATOMIC_SAME_DIRECTORY" })).toEqual(["R4"]);
+    expect(evaluateReplacementGate({ ...base, writerPolicy: "ATOMIC_SAME_DIRECTORY" }).blockers.join(" ")).toMatch(/refused before any modification/);
     expect(unmet({ durableRecords: false })).toEqual(["R5"]);
     expect(unmet({ eligibility: "PARTIALLY_ELIGIBLE" })).toEqual(["R2"]);
     expect(unmet({ replacementValid: false })).toEqual(["R1"]);
