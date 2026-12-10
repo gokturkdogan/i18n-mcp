@@ -2,7 +2,8 @@ import tsDefault from "typescript";
 import type * as TS from "typescript";
 import { describe, expect, it } from "vitest";
 import type { DiscoveredFile } from "../../src/intel/inventory.js";
-import { buildKeyIndex } from "../../src/intel/key-index.js";
+import { UNBOUNDED_DYNAMIC_KEY_POLICY, type UnboundedDynamicKeyPolicy } from "../../src/intel/key-check.js";
+import { buildKeyIndex, isUnboundedPattern, patternMatches } from "../../src/intel/key-index.js";
 import { discoverRules, type RuleRecord } from "../../src/intel/rules.js";
 import type { DraftCandidate, DraftEntry } from "../../src/draft/model.js";
 import { draftStatusOf, emptyEntry, foldKey, structuralChecks, validateProposals, type Proposal, type ReservationHolder } from "../../src/draft/validate.js";
@@ -41,7 +42,7 @@ const EXISTING = [
 ];
 const MDC: Array<[string, string, DiscoveredFile["category"]]> = [[".cursor/rules/i18n.mdc", "---\nglobs: app/**/*.{vue,ts}\n---\n- i18n keys use the `feature.subGroup.element` format; each segment camelCase.\n", "cursor-rule"]];
 
-async function run(proposals: Proposal[], opts: { candidates?: DraftCandidate[]; previous?: DraftEntry[]; files?: DiscoveredFile[]; rules?: RuleRecord[]; holder?: (k: string) => ReservationHolder; baseline?: DiscoveredFile[]; baselineIncomplete?: boolean; capacity?: number } = {}) {
+async function run(proposals: Proposal[], opts: { candidates?: DraftCandidate[]; previous?: DraftEntry[]; files?: DiscoveredFile[]; rules?: RuleRecord[]; holder?: (k: string) => ReservationHolder; baseline?: DiscoveredFile[]; baselineIncomplete?: boolean; capacity?: number; policy?: UnboundedDynamicKeyPolicy; maxDynamicPatterns?: number } = {}) {
   const candidates = opts.candidates ?? [cand("c1", "Ücretsiz Kargo"), cand("c2", "Keşfet", "app/components/campaign/CampaignBanner.vue")];
   return validateProposals({
     draftId: "d1",
@@ -49,12 +50,13 @@ async function run(proposals: Proposal[], opts: { candidates?: DraftCandidate[];
     candidates,
     previous: opts.previous ?? candidates.map((c) => emptyEntry(c.candidateId)),
     proposals,
-    index: index(opts.files ?? EXISTING),
+    index: opts.maxDynamicPatterns ? index(opts.files ?? EXISTING, { limits: { maxIndexedKeys: 10_000, maxLocationsPerKey: 20, maxDynamicPatterns: opts.maxDynamicPatterns } }) : index(opts.files ?? EXISTING),
     rules: opts.rules ?? (await rules(MDC)),
     baselineIndex: opts.baseline ? index(opts.baseline) : null,
     baselineIncomplete: opts.baselineIncomplete ?? false,
     holderOf: opts.holder ?? (() => null),
     reservationCapacity: opts.capacity ?? 100,
+    ...(opts.policy ? { unboundedDynamicPolicy: opts.policy } : {}),
   });
 }
 const codes = (o: Awaited<ReturnType<typeof run>>, id: string) => [...new Set(o.entries.find((e) => e.candidateId === id)?.reasons.map((r) => r.code))];
@@ -209,5 +211,70 @@ describe("REQ-TR-008 translation contract (structural only; never a linguistic q
     const built = buildBulkUpsertPayload({ entries: [{ key: "productDetail.shipping.freeShipping", tr: entity.tr, en: "Free Shipping!" }], brandIds: ["beymen"], tags: ["atlas"] });
     expect(built.ok && built.payload[0]?.values).toEqual([{ value: `Ücretsiz${nbsp}Kargo!`, languageCode: "tr" }, { value: "Free Shipping!", languageCode: "en" }]);
     expect(entity.tr).not.toContain("&nbsp;");
+  });
+});
+
+// Synthetic repository with every kind of dynamic key expression (generic names; no real repository paths).
+const DYNAMIC = [
+  ...EXISTING,
+  // UNBOUNDED: a parameter and a function result — no static key text at all.
+  file("app/composables/page/usePageHeader.ts", "export function usePageHeader(titleKey: string) {\n  const { t } = useI18n()\n  return { title: t(titleKey), subtitle: t(resolveSubtitleKey()) }\n}\n"),
+  // BOUNDED by middle text only.
+  file("app/composables/page/useSection.ts", "export const useSection = (section: string, part: string) => { const { t } = useI18n(); return t(`${section}.header.${part}`) }\n"),
+  // Finite values and a bounded template, both through block-scoped `const` aliases.
+  file("app/composables/order/useOrderStatus.ts", "export const useOrderStatus = (paid: boolean, code: string) => {\n  const { t } = useI18n()\n  const statusKey = paid ? 'order.status.paid' : 'order.status.unpaid'\n  const errorKey = `error.${code}.title`\n  return [t(statusKey), t(errorKey)]\n}\n"),
+];
+
+describe("OD-059 dynamic key classification: exact keys, finite values, bounded and unbounded patterns", () => {
+  it("AC-139 (OD-059) the key index classifies patterns: const aliases resolve finite values (indexed as usages) and bounded templates; middle text bounds a pattern; parameters and function results are unbounded", () => {
+    const idx = index(DYNAMIC);
+    expect(idx.entries.has("order.status.paid") && idx.entries.has("order.status.unpaid")).toBe(true);
+    const by = (path: string) => idx.dynamic.filter((d) => d.path === path).map((d) => ({ prefix: d.prefix, suffix: d.suffix, infix: d.infix, reason: d.reason, unbounded: isUnboundedPattern(d) }));
+    expect(by("app/composables/page/usePageHeader.ts")).toEqual([
+      { prefix: "", suffix: "", infix: undefined, reason: "UNKNOWN_VARIABLE", unbounded: true },
+      { prefix: "", suffix: "", infix: undefined, reason: "FUNCTION_RESULT", unbounded: true },
+    ]);
+    expect(by("app/composables/page/useSection.ts")).toEqual([{ prefix: "", suffix: "", infix: [".header."], reason: "TEMPLATE_LITERAL", unbounded: false }]);
+    expect(by("app/composables/order/useOrderStatus.ts")).toEqual([{ prefix: "error.", suffix: ".title", infix: undefined, reason: "TEMPLATE_LITERAL", unbounded: false }]);
+    expect(by("app/composables/useBanner.ts")).toEqual([{ prefix: "campaign.banner.", suffix: "", infix: undefined, reason: "TEMPLATE_LITERAL", unbounded: false }]);
+    // Middle text must appear in order; separators alone never bound a pattern.
+    expect(patternMatches({ prefix: "", suffix: "", infix: [".header."] }, "checkout.header.title")).toBe(true);
+    expect(patternMatches({ prefix: "", suffix: "", infix: [".header."] }, "checkout.footer.title")).toBe(false);
+    expect(patternMatches({ prefix: "a.", suffix: "", infix: ["x", "y"] }, "a.y.x")).toBe(false);
+    expect(isUnboundedPattern({ prefix: "", suffix: "", infix: ["."] })).toBe(true);
+  });
+
+  it("AC-139 (OD-059) the production default is the owner-approved WARN_ONLY; the former BLOCK behaviour (every new key UNRESOLVED, counted as unbounded) exists only as an explicit policy value that production never passes", async () => {
+    expect(UNBOUNDED_DYNAMIC_KEY_POLICY).toBe("WARN_ONLY");
+    const o = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }], { files: DYNAMIC, policy: "BLOCK" });
+    expect(status(o, "c1")).toBe("UNRESOLVED");
+    expect(codes(o, "c1")).toEqual(["DYNAMIC_KEY_OVERLAP"]);
+    expect(o.entries[0]?.reasons[0]?.detail).toMatch(/0 bounded, 2 unbounded/);
+    expect(o.reserve).toEqual([]);
+  });
+
+  it("AC-139 (OD-059) approved WARN_ONLY (production default, no override): an unrelated valid new key proceeds with a visible warning, while existing keys, HEAD keys, finite alias values, bounded overlaps (prefix, suffix, middle text), case variants, duplicates, naming violations and pattern overflow stay protected", async () => {
+    const W = { files: DYNAMIC };
+    const ok = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }], W);
+    expect(status(ok, "c1")).toBe("LOCALLY_VALIDATED");
+    expect(ok.entries[0]?.review.join(" ")).toMatch(/UNBOUNDED_DYNAMIC_KEY_USAGE \(2 expression\(s\) without static key text could produce any key at runtime; a collision with this key is not excluded\)/);
+    expect(ok.entries[0]?.keyCheck).toMatchObject({ status: "NOT_FOUND_IN_REPOSITORY_INDEX", dynamicOverlaps: 2 });
+    expect(ok.reserve.map((r) => r.key)).toEqual(["productDetail.shipping.freeShipping"]);
+    const one = async (key: string) => run([{ candidateId: "c1", key, en: "Text" }], W);
+    expect(codes(await one("productDetail.info.title"), "c1")).toEqual(["EXISTING_KEY_CONFLICT"]);
+    expect(codes(await one("order.status.paid"), "c1")).toEqual(["EXISTING_KEY_CONFLICT"]);
+    expect(codes(await one("campaign.banner.discover"), "c1")).toEqual(["DYNAMIC_KEY_OVERLAP"]);
+    expect(codes(await one("error.notFound.title"), "c1")).toEqual(["DYNAMIC_KEY_OVERLAP"]);
+    expect(codes(await one("checkout.header.title"), "c1")).toEqual(["DYNAMIC_KEY_OVERLAP"]);
+    expect((await one("checkout.header.title")).entries[0]?.reasons[0]?.detail).toMatch(/1 bounded, 2 unbounded.*middle \[".header."\]/);
+    expect(codes(await one("product.Detail.FreeShipping"), "c1")).toContain("NAMING_RULE_VIOLATION");
+    expect(codes(await one("productDetail.info.titlE"), "c1")).toContain("CASE_OR_NORMALIZATION_VARIANT");
+    const head = [file("app/components/product/Old.vue", "<template><p>{{ t('productDetail.legacy.freeShipping') }}</p></template>\n<script setup>\nconst { t } = useI18n()\n</script>\n", "template-source")];
+    expect(codes(await run([{ candidateId: "c1", key: "productDetail.legacy.freeShipping", en: "Free Shipping" }], { ...W, baseline: head }), "c1")).toEqual(["BASELINE_KEY_EVIDENCE"]);
+    const dup = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "A" }, { candidateId: "c2", key: "productDetail.shipping.freeShipping", en: "B" }], W);
+    expect(codes(dup, "c1")).toEqual(["DUPLICATE_NEW_KEY"]);
+    const overflow = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }], { ...W, maxDynamicPatterns: 1 });
+    expect(codes(overflow, "c1")).toContain("DYNAMIC_KEY_OVERLAP");
+    expect(status(overflow, "c1")).toBe("UNRESOLVED");
   });
 });

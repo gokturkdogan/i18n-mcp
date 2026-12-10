@@ -1,6 +1,6 @@
 import { buildBulkUpsertPayload, type PayloadIssue } from "../payload/builder.js";
-import { checkKey, type KeyCheckResult } from "../intel/key-check.js";
-import type { KeyIndex } from "../intel/key-index.js";
+import { checkKey, type KeyCheckResult, type UnboundedDynamicKeyPolicy } from "../intel/key-check.js";
+import { isUnboundedPattern, patternMatches, type KeyIndex } from "../intel/key-index.js";
 import type { RuleRecord } from "../intel/rules.js";
 import type { DraftCandidate, DraftEntry, DraftReason, DraftStatus, EntryStatus } from "./model.js";
 
@@ -32,6 +32,8 @@ export interface ValidationInput {
   baselineIncomplete: boolean;
   holderOf: (foldedKey: string) => ReservationHolder;
   reservationCapacity: number;
+  /** Defaults to the compiled-in UNBOUNDED_DYNAMIC_KEY_POLICY (WARN_ONLY, OD-059). Production callers never pass another value. */
+  unboundedDynamicPolicy?: UnboundedDynamicKeyPolicy;
 }
 
 export const foldKey = (key: string): string => key.normalize("NFC").toLowerCase();
@@ -96,8 +98,13 @@ export function keyCheckReasons(r: KeyCheckResult): { reject: DraftReason[]; unr
     unresolved.push({ code: x.code, detail: x.detail, ...(x.matchedKeys ? { matchedKeys: x.matchedKeys.slice(0, 5) } : {}) });
   }
   if (r.namespace.status === "UNCERTAIN") unresolved.push({ code: "NAMESPACE_AMBIGUITY", detail: r.namespace.reasons[0]?.detail ?? "namespace-dependent collision cannot be excluded" });
-  if (r.dynamicUncertainty.status === "OVERLAP") {
-    unresolved.push({ code: "DYNAMIC_KEY_OVERLAP", detail: `${r.dynamicUncertainty.overlapping} dynamic key pattern(s) could produce this key at runtime${r.dynamicUncertainty.examples[0] ? ` (e.g. ${r.dynamicUncertainty.examples[0].path}:${r.dynamicUncertainty.examples[0].line} prefix ${JSON.stringify(r.dynamicUncertainty.examples[0].prefix)} suffix ${JSON.stringify(r.dynamicUncertainty.examples[0].suffix)})` : ""}` });
+  const dyn = r.dynamicUncertainty;
+  if (dyn.status === "OVERLAP") {
+    const ex = dyn.examples[0];
+    unresolved.push({ code: "DYNAMIC_KEY_OVERLAP", detail: `${dyn.overlapping} dynamic key pattern(s) could produce this key at runtime (${dyn.boundedOverlapping} bounded, ${dyn.unboundedOverlapping} unbounded)${ex ? ` (e.g. ${ex.path}:${ex.line} prefix ${JSON.stringify(ex.prefix)} suffix ${JSON.stringify(ex.suffix)}${ex.infix ? ` middle ${JSON.stringify(ex.infix)}` : ""})` : ""}` });
+  } else if (dyn.unboundedStatus === "WARNING") {
+    // WARN_ONLY (owner-approved OD-059): visible, never silent; not a uniqueness claim; repeated in the review confirmation.
+    review.push(`UNBOUNDED_DYNAMIC_KEY_USAGE (${dyn.unboundedOverlapping} expression(s) without static key text could produce any key at runtime; a collision with this key is not excluded)`);
   }
   for (const u of r.ruleCompliance.uncertain) unresolved.push({ code: "RULE_APPLICABILITY_UNRESOLVED", detail: `${u.kind} ${u.value}: ${u.detail}` });
   if (r.indexCoverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS") unresolved.push({ code: "LOCAL_KEY_COVERAGE_INCOMPLETE", detail: `repository key index coverage is ${r.indexCoverage}; absence of a collision cannot be established locally` });
@@ -147,7 +154,7 @@ export function validateProposals(input: ValidationInput): ValidationOutput {
     }
     let keyCheck: DraftEntry["keyCheck"] = null;
     if (s.reject.every((r) => !r.code.startsWith("KEY_"))) {
-      const r = checkKey({ index: input.index, rules: input.rules, stale: false }, p.key, c.path);
+      const r = checkKey({ index: input.index, rules: input.rules, stale: false, ...(input.unboundedDynamicPolicy ? { unboundedDynamicPolicy: input.unboundedDynamicPolicy } : {}) }, p.key, c.path);
       keyCheck = { status: r.status, ruleCompliance: r.ruleCompliance.status, dynamicOverlaps: r.dynamicUncertainty.overlapping };
       const k = keyCheckReasons(r);
       reject.push(...k.reject);
@@ -160,7 +167,7 @@ export function validateProposals(input: ValidationInput): ValidationOutput {
         else if (b.existingKey.reasons.some((x) => x.code === "CASE_OR_NORMALIZATION_VARIANT")) unresolved.push({ code: "BASELINE_CASE_OR_NORMALIZATION_VARIANT", detail: "a HEAD version of a changed file uses a key differing only by case/normalization" });
         // Only BOUNDED HEAD-version patterns are evidence: the HEAD-version index covers changed files only, so cross-file
         // constants are unresolved there and become unbounded artifacts. Unbounded patterns of the CURRENT index still apply.
-        const bounded = input.baselineIndex.dynamic.find((d) => (d.prefix !== "" || d.suffix !== "") && p.key.length >= d.prefix.length + d.suffix.length && p.key.startsWith(d.prefix) && p.key.endsWith(d.suffix));
+        const bounded = input.baselineIndex.dynamic.find((d) => !isUnboundedPattern(d) && patternMatches(d, p.key));
         if (bounded && !k.unresolved.some((x) => x.code === "DYNAMIC_KEY_OVERLAP")) unresolved.push({ code: "BASELINE_DYNAMIC_KEY_OVERLAP", detail: `a dynamic key pattern at HEAD in a changed file (${bounded.path}:${bounded.line}, prefix ${JSON.stringify(bounded.prefix)}) could produce this key` });
       }
       if (input.baselineIncomplete) unresolved.push({ code: "BASELINE_KEY_EVIDENCE_INCOMPLETE", detail: "some HEAD versions of changed files could not be read; removed keys cannot be ruled out" });

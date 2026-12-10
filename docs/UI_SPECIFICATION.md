@@ -186,3 +186,7 @@ No UI change. The PHASE 10 end-to-end test (AC-111) drives the production review
 - Section I: "Prepare operation for the current payload", a bounded (1 MB) paste field + "Validate pasted response (host-confirmed)" enabled only when `manualResponse.enabled` (exported payload, no confirmed response yet), and response status lines (expected / confirmed / missing-mismatched / unresolved, outcome, origin).
 - The view sends identifiers and expected hashes only; all response- and source-derived text is rendered with `textContent`. Native/fallback delivery, Cursor dialogs and clipboard remain owner-verified items (BLK-007).
 
+
+## Review confirmation: dynamic key warning (OD-059, 2026-12-10)
+
+When any planned key carries `UNBOUNDED_DYNAMIC_KEY_USAGE`, the host review-confirmation message adds one line "Dynamic keys: N key(s) (…) carry UNBOUNDED_DYNAMIC_KEY_USAGE — … a runtime collision with these new keys cannot be excluded locally. Local validation is not global uniqueness; the API would upsert an existing remote key." The review view already lists the item under the plan's review requirements. No new control, field or layout change.

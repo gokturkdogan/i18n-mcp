@@ -1,4 +1,4 @@
-import type { CoverageStatus, DynamicPattern, KeyEntry, KeyIndex } from "./key-index.js";
+import { isUnboundedPattern, patternMatches, type CoverageStatus, type DynamicPattern, type KeyEntry, type KeyIndex } from "./key-index.js";
 import { BINDING_CONSTRAINT_KINDS, effectiveApplicability, type CaseStyle, type RuleConstraint, type RuleRecord } from "./rules.js";
 
 /**
@@ -31,7 +31,19 @@ export interface KeyCheckResult {
     uncertain: Array<{ constraintId: string; kind: string; value: string; detail: string }>;
     semanticStatementsToReview: number;
   };
-  dynamicUncertainty: { status: "OVERLAP" | "NONE"; overlapping: number; examples: Array<Pick<DynamicPattern, "path" | "line" | "prefix" | "suffix" | "namespace" | "reason">> };
+  dynamicUncertainty: {
+    status: "OVERLAP" | "NONE";
+    /** All patterns that could produce this key (bounded + unbounded). */
+    overlapping: number;
+    /** Patterns with static prefix / suffix / middle text that matches this key — always blocking. */
+    boundedOverlapping: number;
+    /** Patterns with no static text at all (they match every key). */
+    unboundedOverlapping: number;
+    /** How unbounded patterns were treated (UNBOUNDED_DYNAMIC_KEY_POLICY; OD-059). */
+    unboundedPolicy: UnboundedDynamicKeyPolicy;
+    unboundedStatus: "BLOCKING" | "WARNING" | "NONE";
+    examples: Array<Pick<DynamicPattern, "path" | "line" | "prefix" | "suffix" | "infix" | "namespace" | "reason">>;
+  };
   indexCoverage: CoverageStatus;
   /** Repository-local vs runtime/remote message sources (remote is never contacted). */
   messageSources: { repositoryLocal: "INDEXED" | "NONE_FOUND" | "UNKNOWN"; runtimeLoading: "NOT_DETECTED" | "DETECTED_NOT_INDEXED" | "UNKNOWN"; remoteApiChecked: false; remote: "NOT_CHECKED" };
@@ -101,10 +113,25 @@ export function violates(c: Pick<RuleConstraint, "kind" | "value">, key: string,
   }
 }
 
+/**
+ * Treatment of UNBOUNDED dynamic key expressions — no static prefix, suffix or middle text (e.g. `t(key)` with a
+ * parameter, `t(getKey())`), which could produce ANY key:
+ *   BLOCK      — every proposed key overlaps them and stays UNCERTAIN / UNRESOLVED (the behaviour before OD-059);
+ *   WARN_ONLY  — ACTIVE (owner-approved OD-059, ADR-096, 2026-12-10): they no longer block on their own; every affected
+ *                key carries the visible review item UNBOUNDED_DYNAMIC_KEY_USAGE and the review confirmation names the
+ *                residual collision risk. Repository-local validation is never global uniqueness.
+ * Bounded overlaps, existing keys, finite values, duplicates, naming violations and pattern overflow stay blocking under
+ * both. Changing this constant changes the active validation policy and requires the owner's recorded approval.
+ */
+export type UnboundedDynamicKeyPolicy = "BLOCK" | "WARN_ONLY";
+export const UNBOUNDED_DYNAMIC_KEY_POLICY: UnboundedDynamicKeyPolicy = "WARN_ONLY";
+
 export interface CheckContext {
   index: KeyIndex | null;
   rules: readonly RuleRecord[];
   stale: boolean;
+  /** Defaults to UNBOUNDED_DYNAMIC_KEY_POLICY (WARN_ONLY). Production code never passes another value. */
+  unboundedDynamicPolicy?: UnboundedDynamicKeyPolicy;
 }
 
 export function checkKey(ctx: CheckContext, key: string, sourcePath: string | null): KeyCheckResult {
@@ -115,7 +142,7 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     existingKey: { status: "NOT_FOUND", reasons: [] },
     namespace: { status: "NONE", reasons: [] },
     ruleCompliance: { status: "NO_ENFORCEABLE_RULES", violations: [], uncertain: [], semanticStatementsToReview: 0 },
-    dynamicUncertainty: { status: "NONE", overlapping: 0, examples: [] },
+    dynamicUncertainty: { status: "NONE", overlapping: 0, boundedOverlapping: 0, unboundedOverlapping: 0, unboundedPolicy: ctx.unboundedDynamicPolicy ?? UNBOUNDED_DYNAMIC_KEY_POLICY, unboundedStatus: "NONE", examples: [] },
     indexCoverage: ctx.index?.coverage.status ?? "FAILED",
     messageSources: ctx.index?.coverage.messageSources ? { ...ctx.index.coverage.messageSources } : { repositoryLocal: "UNKNOWN", runtimeLoading: "UNKNOWN", remoteApiChecked: false, remote: "NOT_CHECKED" },
     availability: "NOT_ESTABLISHED",
@@ -194,14 +221,23 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
   }
   // 6. Dynamic patterns.
   const forms: Array<{ text: string; ns: string | null }> = [{ text: key, ns: null }, ...splits.map((s) => ({ text: s.rest, ns: s.ns }))];
-  const overlapping = idx.dynamic.filter((d) =>
-    forms.some((f) => (d.namespace === null || f.ns === null || f.ns === d.namespace) && f.text.length >= d.prefix.length + d.suffix.length && f.text.startsWith(d.prefix) && f.text.endsWith(d.suffix)),
-  );
+  const overlapping = idx.dynamic.filter((d) => forms.some((f) => (d.namespace === null || f.ns === null || f.ns === d.namespace) && patternMatches(d, f.text)));
+  const bounded = overlapping.filter((d) => !isUnboundedPattern(d));
+  const unbounded = overlapping.filter((d) => isUnboundedPattern(d));
+  const policy = base.dynamicUncertainty.unboundedPolicy;
+  const unboundedStatus = unbounded.length === 0 ? "NONE" : policy === "BLOCK" ? "BLOCKING" : "WARNING";
+  // Pattern overflow: unlisted patterns cannot be classified — always blocking.
+  const blocking = bounded.length > 0 || unboundedStatus === "BLOCKING" || idx.dynamicOverflow;
   if (overlapping.length > 0 || idx.dynamicOverflow) {
     base.dynamicUncertainty = {
-      status: "OVERLAP",
+      status: blocking ? "OVERLAP" : "NONE",
       overlapping: overlapping.length,
-      examples: overlapping.slice(0, 5).map((d) => ({ path: d.path, line: d.line, prefix: d.prefix, suffix: d.suffix, namespace: d.namespace, reason: d.reason })),
+      boundedOverlapping: bounded.length,
+      unboundedOverlapping: unbounded.length,
+      unboundedPolicy: policy,
+      unboundedStatus,
+      // Bounded (meaningful) patterns first.
+      examples: [...bounded, ...unbounded].slice(0, 5).map((d) => ({ path: d.path, line: d.line, prefix: d.prefix, suffix: d.suffix, ...(d.infix ? { infix: d.infix } : {}), namespace: d.namespace, reason: d.reason })),
     };
   }
   base.ruleCompliance = evaluateRules(ctx.rules, key, sourcePath);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Config } from "../config/schema.js";
 import { LocalizationMcpError } from "../errors.js";
 import { checkKey, type KeyCheckResult } from "../intel/key-check.js";
+import { isUnboundedPattern } from "../intel/key-index.js";
 import { collectProfile, compareProfiles, freshnessProblems, type FreshnessReason, type IntelLimits, type ProfileInternals, type RepositoryProfile } from "../intel/profile.js";
 import type { ScopeSnapshot } from "../scope/scope-store.js";
 import { validateCandidate } from "../workspace/workspace-probe.js";
@@ -196,7 +197,7 @@ const GetProfileOutput = z.object({
   coverage: CoverageOut.optional(),
   unresolved: z
     .object({
-      dynamicPatterns: z.array(z.object({ path: z.string(), line: z.int(), mechanism: z.string(), namespace: z.string().nullable(), namespaceStatus: z.string(), prefix: z.string(), suffix: z.string(), reason: z.string(), bounded: z.boolean() })),
+      dynamicPatterns: z.array(z.object({ path: z.string(), line: z.int(), mechanism: z.string(), namespace: z.string().nullable(), namespaceStatus: z.string(), prefix: z.string(), suffix: z.string(), infix: z.array(z.string()).optional(), reason: z.string(), bounded: z.boolean() })),
       dynamicOverflow: z.boolean(),
     })
     .optional(),
@@ -217,7 +218,15 @@ const CheckResultOut = z.object({
     uncertain: z.array(z.object({ constraintId: z.string(), kind: z.string(), value: z.string(), detail: z.string() })),
     semanticStatementsToReview: z.int(),
   }),
-  dynamicUncertainty: z.object({ status: z.enum(["OVERLAP", "NONE"]), overlapping: z.int(), examples: z.array(z.object({ path: z.string(), line: z.int(), prefix: z.string(), suffix: z.string(), namespace: z.string().nullable(), reason: z.string() })) }),
+  dynamicUncertainty: z.object({
+    status: z.enum(["OVERLAP", "NONE"]),
+    overlapping: z.int(),
+    boundedOverlapping: z.int(),
+    unboundedOverlapping: z.int(),
+    unboundedPolicy: z.enum(["BLOCK", "WARN_ONLY"]),
+    unboundedStatus: z.enum(["BLOCKING", "WARNING", "NONE"]),
+    examples: z.array(z.object({ path: z.string(), line: z.int(), prefix: z.string(), suffix: z.string(), infix: z.array(z.string()).optional(), namespace: z.string().nullable(), reason: z.string() })),
+  }),
   indexCoverage: z.string(),
   messageSources: z.object({ repositoryLocal: z.enum(["INDEXED", "NONE_FOUND", "UNKNOWN"]), runtimeLoading: z.enum(["NOT_DETECTED", "DETECTED_NOT_INDEXED", "UNKNOWN"]), remoteApiChecked: z.literal(false), remote: z.literal("NOT_CHECKED") }),
   availability: z.literal("NOT_ESTABLISHED"),
@@ -502,7 +511,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
           case "unresolved": {
             const { slice, page: pg } = page(internals.index.dynamic, args.offset, limit);
             out.page = pg;
-            out.unresolved = { dynamicPatterns: slice.map((d) => ({ ...d, bounded: d.prefix !== "" || d.suffix !== "" })), dynamicOverflow: internals.index.dynamicOverflow };
+            out.unresolved = { dynamicPatterns: slice.map((d) => ({ ...d, bounded: !isUnboundedPattern(d) })), dynamicOverflow: internals.index.dynamicOverflow };
             lines = [`Dynamic key patterns ${pg.offset + 1}–${pg.offset + pg.returned} of ${pg.total}:`, ...slice.map((d) => `- ${d.path}:${d.line} ${d.mechanism} ${d.reason} prefix=${JSON.stringify(d.prefix)} suffix=${JSON.stringify(d.suffix)}${d.namespace ? ` ns=${d.namespace}` : ""}`)];
             break;
           }
@@ -599,7 +608,7 @@ export function registerRepositoryIntelTools(ctx: ToolContext): void {
                 ...r.namespace.reasons.map((x) => x.code),
                 ...r.ruleCompliance.violations.map((v) => `RULE ${v.kind}: ${v.detail}`),
                 ...r.ruleCompliance.uncertain.map((v) => `RULE? ${v.kind}: ${v.detail}`),
-                ...(r.dynamicUncertainty.status === "OVERLAP" ? [`DYNAMIC_PATTERN_OVERLAP ×${r.dynamicUncertainty.overlapping}`] : []),
+                ...(r.dynamicUncertainty.status === "OVERLAP" ? [`DYNAMIC_PATTERN_OVERLAP ×${r.dynamicUncertainty.overlapping} (${r.dynamicUncertainty.boundedOverlapping} bounded, ${r.dynamicUncertainty.unboundedOverlapping} unbounded)`] : r.dynamicUncertainty.unboundedStatus === "WARNING" ? [`UNBOUNDED_DYNAMIC_KEY_WARNING ×${r.dynamicUncertainty.unboundedOverlapping}`] : []),
                 ...(r.status === "UNCERTAIN" && r.indexCoverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`INDEX_COVERAGE ${r.indexCoverage}`] : []),
               ];
               return `- ${JSON.stringify(r.key)}${r.sourcePath ? ` (${r.sourcePath})` : ""}: ${r.status}${why.length ? ` — ${why.join("; ")}` : ""}${r.status === "INDEX_STALE" || r.status === "INDEX_UNAVAILABLE" ? " · not evaluated" : ` · rules ${r.ruleCompliance.status}`} · availability NOT_ESTABLISHED · remote API NOT_CHECKED${r.messageSources.runtimeLoading === "DETECTED_NOT_INDEXED" ? " (runtime-loaded messages not indexed)" : ""}`;

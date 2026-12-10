@@ -110,6 +110,9 @@ Existing tests changed because the owner superseded their requirement (activatio
 
 Added after the compiled-server verification found two defects (PHASE_STATUS §17.3): a pasted TR-only response is recorded as REMOTE_PARTIAL (AC-126 TR-only test; the earlier "confirms none" expectation now reads "contains none" and applies only to foreign responses) and an accepted submission that provably sent nothing reports `outcome: NOT_SENT` (AC-131 connectivity test).
 
+### Atlas dynamic-key correction (2026-12-10)
+AC-139 (`tests/unit/draft-validate.test.ts`): synthetic composables with every dynamic-key kind (parameter, function result, middle-text template, finite and template `const` aliases); proves the active `BLOCK` behaviour and, by passing the proposed `WARN_ONLY` policy explicitly to `validateProposals`, that an unrelated valid key proceeds with a warning while existing keys, finite alias values, bounded overlaps, duplicates, naming violations and overflow stay blocked. After the owner approved OD-059 (WARN_ONLY active), the only changed expectation is the AC-139 policy test (default `WARN_ONLY`; `BLOCK` only when passed explicitly); the WARN_ONLY unit test now uses the production default, and a new end-to-end AC-139 test in `tests/integration/source-diff.test.ts` drives the real tools (draft → JSON → export → source diff → confirmation message → key check).
+
 ### Final activation check (2026-12-09)
 AC-130 rewritten (the atomic writer is refused before any change instead of replacing files; new macOS test that IN_PLACE keeps inode, permissions, owner, group, an extended attribute and an ACL entry — set up with the system `xattr`/`chmod +a` commands in the TEST only); AC-136 adds `ATOMIC_SAME_DIRECTORY` → R4; new AC-138 (activation policy only from an owner-only config file).
 

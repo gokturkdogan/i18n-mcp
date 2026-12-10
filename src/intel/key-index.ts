@@ -65,7 +65,52 @@ export interface DynamicPattern {
   namespaceStatus: NamespaceStatus;
   prefix: string;
   suffix: string;
+  /** Static literal text that must appear, in order, between prefix and suffix (template/concatenation middles). */
+  infix?: string[];
   reason: "TEMPLATE_LITERAL" | "CONCATENATION" | "UNKNOWN_VARIABLE" | "FUNCTION_RESULT" | "UNRESOLVED_IMPORTED_CONSTANT" | "UNSUPPORTED_EXPRESSION" | "NON_LITERAL_TEMPLATE_PIPE";
+}
+
+const MEANINGFUL_TEXT = /[\p{L}\p{N}]/u;
+
+/**
+ * UNBOUNDED: no static prefix, no static suffix and no static middle text containing a letter or digit — the
+ * expression could produce any key. Everything else is BOUNDED (it can only produce keys with that static text).
+ */
+export function isUnboundedPattern(d: Pick<DynamicPattern, "prefix" | "suffix" | "infix">): boolean {
+  return d.prefix === "" && d.suffix === "" && !(d.infix ?? []).some((x) => MEANINGFUL_TEXT.test(x));
+}
+
+/** Whether a dynamic pattern can produce `text`: prefix, suffix and every middle literal in order (sound: static text only). */
+export function patternMatches(d: Pick<DynamicPattern, "prefix" | "suffix" | "infix">, text: string): boolean {
+  if (text.length < d.prefix.length + d.suffix.length || !text.startsWith(d.prefix) || !text.endsWith(d.suffix)) return false;
+  const middle = text.slice(d.prefix.length, text.length - d.suffix.length);
+  let at = 0;
+  for (const part of d.infix ?? []) {
+    const found = middle.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+
+const MAX_INFIX_PARTS = 8;
+
+/** Prefix / suffix / ordered middle literals of a template or concatenation whose `null` pieces are non-constant. */
+function patternOfPieces(pieces: ReadonlyArray<string | null>): { prefix: string; suffix: string; infix?: string[] } {
+  const first = pieces.indexOf(null);
+  const last = pieces.lastIndexOf(null);
+  const infix: string[] = [];
+  let cur = "";
+  for (const piece of pieces.slice(first + 1, last)) {
+    if (piece === null) {
+      if (cur !== "") infix.push(cur.slice(0, MAX_PATTERN_TEXT));
+      cur = "";
+    } else cur += piece;
+  }
+  if (cur !== "") infix.push(cur.slice(0, MAX_PATTERN_TEXT));
+  const out = { prefix: pieces.slice(0, first).join("").slice(0, MAX_PATTERN_TEXT), suffix: pieces.slice(last + 1).join("").slice(-MAX_PATTERN_TEXT) };
+  // Fewer middle parts is still sound (a necessary subsequence); keep the first ones.
+  return infix.length ? { ...out, infix: infix.slice(0, MAX_INFIX_PARTS) } : out;
 }
 
 export interface HeuristicCall {
@@ -97,11 +142,13 @@ type Binding =
   | { kind: "const"; value: ConstValue }
   | { kind: "import"; module: string; name: string }
   | { kind: "nuxtApp" }
+  /** A block-scoped `const` whose initializer is not a constant value: its key parts are analysed in its own scope. */
+  | { kind: "keyExpr"; init: TS.Expression; scope: Scope }
   | { kind: "shadow" };
 
 type KeyPart =
   | { kind: "literal"; value: string; detection: Detection; container?: { values: string[]; path: string; line: number } }
-  | { kind: "pattern"; prefix: string; suffix: string; reason: DynamicPattern["reason"] }
+  | { kind: "pattern"; prefix: string; suffix: string; infix?: string[]; reason: DynamicPattern["reason"] }
   | { kind: "deferred"; module: string; name: string; members: string[]; dynamicIndex: boolean };
 
 interface Deferred {
@@ -300,6 +347,12 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
     if (ts.isArrayLiteralExpression(x)) return x.elements.flatMap((el) => keyParts(el, scope, depth + 1));
     const value = evalConst(x, scope);
     if (value?.kind === "string") return [{ kind: "literal", value: value.value, detection: ts.isTemplateExpression(x) || ts.isBinaryExpression(x) ? "call-literal" : "constant" }];
+    // A `const` alias (`const k = ok ? 'a.b' : 'a.c'`, `const k = \`error.${code}.title\``): never reassigned, so its
+    // initializer's finite values / static text are deterministic evidence (analysed, never executed).
+    if (ts.isIdentifier(x)) {
+      const alias = scope.get(x.text);
+      if (alias?.kind === "keyExpr") return keyParts(alias.init, alias.scope, depth + 1).map((p) => (p.kind === "literal" && p.detection === "call-literal" ? { ...p, detection: "constant" as const } : p));
+    }
     // Member of a constant container: also index the container's other string values (localization constants).
     const rootIdent = (n: TS.Expression): TS.Identifier | null => {
       const u = unwrap(ts, n);
@@ -356,11 +409,7 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
           pieces.push(v?.kind === "string" ? v.value : null, span.literal.text);
         }
       } else flatten(x);
-      const first = pieces.indexOf(null);
-      const last = pieces.lastIndexOf(null);
-      const prefix = pieces.slice(0, first).join("");
-      const suffix = pieces.slice(last + 1).join("");
-      return [{ kind: "pattern", prefix: prefix.slice(0, MAX_PATTERN_TEXT), suffix: suffix.slice(-MAX_PATTERN_TEXT), reason: ts.isTemplateExpression(x) ? "TEMPLATE_LITERAL" : "CONCATENATION" }];
+      return [{ kind: "pattern", ...patternOfPieces(pieces), reason: ts.isTemplateExpression(x) ? "TEMPLATE_LITERAL" : "CONCATENATION" }];
     }
     if (ts.isCallExpression(x)) return [{ kind: "pattern", prefix: "", suffix: "", reason: "FUNCTION_RESULT" }];
     if (ts.isIdentifier(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNKNOWN_VARIABLE" }];
@@ -389,7 +438,7 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
       if (p.kind === "literal") {
         a.observations.push({ key: p.value, kind: "usage", path: a.path, line, detection: detectionOverride ?? p.detection, mechanism: mech, namespace: ns.ns, namespaceStatus: ns.status, language: null, gitState: a.gitState, confidence: "CONFIRMED", nested: false });
       } else if (p.kind === "pattern") {
-        a.dynamic.push({ path: a.path, line, mechanism: mech, namespace: ns.ns, namespaceStatus: ns.status, prefix: p.prefix, suffix: p.suffix, reason: p.reason });
+        a.dynamic.push({ path: a.path, line, mechanism: mech, namespace: ns.ns, namespaceStatus: ns.status, prefix: p.prefix, suffix: p.suffix, ...(p.infix ? { infix: p.infix } : {}), reason: p.reason });
       } else a.deferred.push({ fromPath: a.path, line, part: p, mech, ns });
     }
   };
@@ -569,7 +618,7 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
       if (b?.kind === "import" && (HEURISTIC_NAME.test(b.name === "default" ? u.text : b.name) || LOC_MODULE.test(b.module))) {
         source = b.module;
         name = u.text;
-      } else if ((!b || b.kind === "shadow") && u.text === "t") {
+      } else if ((!b || b.kind === "shadow" || b.kind === "keyExpr") && u.text === "t") {
         source = "(local or unbound identifier)";
         name = u.text;
       }
@@ -708,7 +757,8 @@ export function analyzeScript(ts: TSModule, file: Pick<DiscoveredFile, "path" | 
       for (const d of node.declarations) {
         if (d.initializer) visit(d.initializer, scope);
         const binding = d.initializer ? bindingFromInit(d.initializer, scope) : null;
-        declareNames(d.name, scope, binding && (binding.kind !== "const" || isConst) ? binding : null);
+        if (!binding && isConst && d.initializer && ts.isIdentifier(d.name)) declareNames(d.name, scope, { kind: "keyExpr", init: d.initializer, scope });
+        else declareNames(d.name, scope, binding && (binding.kind !== "const" || isConst) ? binding : null);
       }
       return;
     }
@@ -928,7 +978,7 @@ export interface VueIndexOptions {
 
 type TemplatePart =
   | { kind: "literal"; value: string; detection: Detection }
-  | { kind: "pattern"; prefix: string; suffix: string; reason: DynamicPattern["reason"] }
+  | { kind: "pattern"; prefix: string; suffix: string; infix?: string[]; reason: DynamicPattern["reason"] }
   | { kind: "deferred"; module: string; name: string; members: string[]; dynamicIndex: boolean };
 
 /** Key parts of a template expression (Babel tree from the Vue parser, data only); constants come from `<script setup>`. */
@@ -995,9 +1045,7 @@ function templateKeyParts(n: BabelNode, consts: ReadonlyMap<string, ConstValue>,
     };
     flatten(n, depth);
     if (!pieces.includes(null)) return [{ kind: "literal", value: pieces.join(""), detection: "template-call" }];
-    const first = pieces.indexOf(null);
-    const last = pieces.lastIndexOf(null);
-    return [{ kind: "pattern", prefix: pieces.slice(0, first).join("").slice(0, MAX_PATTERN_TEXT), suffix: pieces.slice(last + 1).join("").slice(-MAX_PATTERN_TEXT), reason: n.type === "TemplateLiteral" ? "TEMPLATE_LITERAL" : "CONCATENATION" }];
+    return [{ kind: "pattern", ...patternOfPieces(pieces), reason: n.type === "TemplateLiteral" ? "TEMPLATE_LITERAL" : "CONCATENATION" }];
   }
   if (n.type === "CallExpression") return [{ kind: "pattern", prefix: "", suffix: "", reason: "FUNCTION_RESULT" }];
   return [{ kind: "pattern", prefix: "", suffix: "", reason: "UNSUPPORTED_EXPRESSION" }];
@@ -1054,7 +1102,7 @@ export function analyzeVueFile(ts: TSModule, file: Pick<DiscoveredFile, "path" |
     for (const p of parts) {
       if (p.kind === "literal") a.observations.push({ key: p.value, kind: "usage", path: a.path, line, detection: detection && p.detection === "template-call" ? detection : p.detection, mechanism: "vue-i18n", namespace: null, namespaceStatus: "NOT_APPLICABLE", language: null, gitState: a.gitState, confidence: "CONFIRMED", nested: false });
       else if (p.kind === "deferred") a.deferred.push({ fromPath: a.path, line, part: p, mech: "vue-i18n", ns: DEFAULT_NS });
-      else a.dynamic.push({ path: a.path, line, mechanism: "vue-i18n", namespace: DEFAULT_NS.ns, namespaceStatus: "NOT_APPLICABLE", prefix: p.prefix, suffix: p.suffix, reason: p.reason });
+      else a.dynamic.push({ path: a.path, line, mechanism: "vue-i18n", namespace: DEFAULT_NS.ns, namespaceStatus: "NOT_APPLICABLE", prefix: p.prefix, suffix: p.suffix, ...(p.infix ? { infix: p.infix } : {}), reason: p.reason });
     }
   };
   const visitExpression = (exp: SimpleExpressionNode, shadowed: ReadonlySet<string>): void => {
@@ -1332,7 +1380,7 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
       if (target && analyses.get(target)?.instanceExports.has(h.name)) {
         for (const p of h.parts) {
           if (p.kind === "literal") a.observations.push({ key: p.value, kind: "usage", path: a.path, line: h.line, detection: p.detection, mechanism: "i18next", namespace: null, namespaceStatus: "DEFAULT", language: null, gitState: a.gitState, confidence: "CONFIRMED", nested: false });
-          else a.dynamic.push({ path: a.path, line: h.line, mechanism: "i18next", namespace: null, namespaceStatus: "DEFAULT", prefix: p.kind === "pattern" ? p.prefix : "", suffix: p.kind === "pattern" ? p.suffix : "", reason: p.kind === "pattern" ? p.reason : "UNRESOLVED_IMPORTED_CONSTANT" });
+          else a.dynamic.push({ path: a.path, line: h.line, mechanism: "i18next", namespace: null, namespaceStatus: "DEFAULT", prefix: p.kind === "pattern" ? p.prefix : "", suffix: p.kind === "pattern" ? p.suffix : "", ...(p.kind === "pattern" && p.infix ? { infix: p.infix } : {}), reason: p.kind === "pattern" ? p.reason : "UNRESOLVED_IMPORTED_CONSTANT" });
         }
       } else {
         const lit = h.parts.find((p): p is Extract<KeyPart, { kind: "literal" }> => p.kind === "literal");
@@ -1543,8 +1591,8 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
         usages,
         constants,
         usagesWithoutDefinition: usedOnly,
-        dynamicBounded: dynamic.filter((d) => d.prefix !== "" || d.suffix !== "").length,
-        dynamicUnbounded: dynamic.filter((d) => d.prefix === "" && d.suffix === "").length,
+        dynamicBounded: dynamic.filter((d) => !isUnboundedPattern(d)).length,
+        dynamicUnbounded: dynamic.filter((d) => isUnboundedPattern(d)).length,
         heuristicCalls: heuristicCalls.length,
         runtimeMessageLoaders: runtimeLoaders.length,
       },

@@ -559,3 +559,34 @@ A first full run on the same code exited **1** (12 of 650 failed in 10 files, 15
 - Manual path: invalid JSON refused; synthetic TR-only response → REMOTE_PARTIAL; synthetic complete response → MANUAL_RESPONSE_CONFIRMED 6/6; replace declined → unchanged; accepted → COMPLETED, 2 files WRITTEN_VERIFIED; second replace refused; JSON identical; Git index unchanged; no temporary files.
 - Metadata: ProductDetail.vue carried an extended attribute and an ACL entry; after the in-place replacement inode, mode 644, uid, gid, the xattr value and the ACL entry were identical.
 - `ATOMIC_SAME_DIRECTORY` policy → health `source replacement REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)`. Group-writable config → `Owner activation policy IGNORED`, execution DISABLED.
+
+## 19. Real Atlas validation — dynamic key overlap correction (2026-12-10)
+
+### 19.1 Owner evidence (actual Cursor + Atlas)
+Workspace resolution, repository discovery and Vue/Nuxt mechanism recognition successful; extraction 1 eligible file, 7 occurrences, coverage COMPLETE; real MCP Apps review opened (native state delivery); draft VALIDATION_FAILED — all 7 proposed keys UNRESOLVED (`DYNAMIC_KEY_OVERLAP`, 9 patterns, e.g. a composable line with prefix "" and suffix ""). Atlas was not inspected or modified during this correction.
+
+### 19.2 Root cause and correction (ADR-096)
+`checkKey` treated a pattern without prefix and suffix as matching every key (`startsWith("") && endsWith("")`); the draft maps any overlap to UNRESOLVED. Implemented (precision only, deterministic, nothing executed): BOUNDED/UNBOUNDED classification; ordered middle text (`infix`) kept for templates/concatenations; block-scoped `const` aliases analysed through their initializer (finite values indexed as usages, templates bounded); split overlap counts and examples (bounded first) in `checkKey`, the key-check tool and the `DYNAMIC_KEY_OVERLAP` detail. **Active policy unchanged: `UNBOUNDED_DYNAMIC_KEY_POLICY = "BLOCK"`.** The `WARN_ONLY` policy is implemented behind that compiled-in constant and exercised only by tests; it awaits the owner's decision (OD-059).
+
+### 19.3 Quality gate
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test) | 0 | **653 passed** in 57 files (650 + 3 AC-139), 464.3 s; build **`6bec79413b04`** |
+
+No existing test expectation changed. 41 tools; no dependency, activation policy, API request, source replacement or Cursor configuration change.
+
+### 19.4 Pending (owner)
+Superseded by §20 (OD-059 decided). Re-run the Atlas draft after a full Cursor restart (build `6bec79413b04`): the `DYNAMIC_KEY_OVERLAP` detail now shows how many of the overlapping patterns are bounded vs unbounded, and the profile's `dynamicPatterns` list marks each pattern `bounded` with its prefix, suffix and middle text.
+
+## 20. OD-059 final approval — WARN_ONLY activated (2026-12-10)
+
+Owner: ADR-096 accepted; OD-059 approved. Change: `UNBOUNDED_DYNAMIC_KEY_POLICY` in `src/intel/key-check.ts` is now `"WARN_ONLY"` (production default; verified in the compiled `dist/intel/key-check.js`; no production caller passes an override). The host review-confirmation message adds the residual-risk line for keys carrying `UNBOUNDED_DYNAMIC_KEY_USAGE` (no new field, tool or layout). Protections unchanged: existing keys, keys present at HEAD, finite alias values, bounded overlaps, case/Unicode variants, duplicates, naming violations, incomplete/unsupported analysis, pattern overflow. JSON generation, export and source-diff preparation are not blocked by the warning (end-to-end AC-139 test).
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` (typecheck → lint → build → test) | 0 | **654 passed** in 57 files (653 + 1 end-to-end AC-139), 463.4 s; build **`56025df4999b`** |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Changed expectation (required by the approved policy): the AC-139 policy test now asserts the `WARN_ONLY` default (`BLOCK` only when passed explicitly). 41 tools; no dependency, activation policy, API request, source replacement, Cursor configuration or Atlas change.
+
+Pending (owner): fully restart Cursor (⌘Q), confirm health shows build `56025df4999b`, and re-run the Atlas draft.

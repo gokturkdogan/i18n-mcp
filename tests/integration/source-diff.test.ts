@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
+import { UNBOUNDED_DYNAMIC_KEY_POLICY } from "../../src/intel/key-check.js";
+import { confirmationMessage } from "../../src/review/confirmation.js";
 import { connectHarness } from "../helpers/harness.js";
 import * as C from "../helpers/replace-cases.js";
 import { call, pipeline, prepareDiff, replaceRepo, REPLACE_BASELINE, type DiffFile, type DiffResult } from "../helpers/replace-fixture.js";
@@ -299,5 +301,38 @@ describe("PHASE 08 source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => 
     for (const extra of [{ path: "app/x.vue" }, { patch: "--- a" }, { edits: [] }, { authorized: true }, { remoteVerified: true }]) {
       expect((await call(h, "localization_prepare_source_diff", { planId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", expectedFingerprint: "x", ...extra })).isError).toBe(true);
     }
+  });
+});
+
+describe("AC-139 approved OD-059 WARN_ONLY end to end (production default)", { timeout: 120_000 }, () => {
+  it("AC-139 an unbounded dynamic key expression alone no longer blocks: keys are LOCALLY_VALIDATED with a visible warning; JSON, export and the source diff are prepared; the review confirmation names the residual collision risk", async () => {
+    expect(UNBOUNDED_DYNAMIC_KEY_POLICY).toBe("WARN_ONLY");
+    const h = await harness();
+    // A committed composable whose keys are computed entirely at runtime (parameter and function result).
+    const repo = track(replaceRepo({ "app/composables/page/usePageHeader.ts": "export function usePageHeader(titleKey: string) {\n  const { t } = useI18n()\n  return { title: t(titleKey), subtitle: t(resolveSubtitleKey()) }\n}\n" }));
+    briefChange(repo);
+    const before = snapshotRepo(repo.root);
+    const p = await pipeline(h, repo, (tr) => BRIEF_KEYS[tr] as [string, string]); // asserts LOCALLY_VALIDATED
+    const found = h.context.planStore.lookup(p.plan.planId);
+    if (!found.ok) throw new Error("plan missing");
+    const warned = found.plan.reviewRequirements.filter((r) => r.includes("UNBOUNDED_DYNAMIC_KEY_USAGE"));
+    expect(warned.map((r) => r.split(":")[0]).sort()).toEqual(["productDetail.actions.discover", "productDetail.delivery.freeShipping", "productDetail.search.placeholder"]);
+    expect(warned[0]).toMatch(/2 expression\(s\) without static key text could produce any key at runtime; a collision with this key is not excluded/);
+    const exported = await call<{ json: string | null }>(h, "localization_get_payload_plan", { planId: p.plan.planId, section: "export" });
+    expect(exported.sc.json).toBe(p.json);
+    const d = await prepareDiff(h, p.plan);
+    expect(d.isError, d.text).toBe(false);
+    expect(d.sc.replacementPlan.eligibility).toBe("ELIGIBLE");
+    const message = confirmationMessage(found.plan, "CODE", "lumen-nuxt-shop", "main");
+    expect(message).toMatch(/Dynamic keys: 3 key\(s\) \(productDetail\.actions\.discover, .*\) carry UNBOUNDED_DYNAMIC_KEY_USAGE .* a runtime collision with these new keys cannot be excluded locally\. Local validation is not global uniqueness/);
+    // Existing keys stay protected under the same production policy.
+    const s = await call<{ scope: { scopeId: string } }>(h, "localization_scan_git_scope", { workspacePath: repo.root, useRoots: false });
+    const prof = await call<{ profile: { profileId: string } }>(h, "localization_discover_repository", { scopeId: s.sc.scope.scopeId });
+    const checked = await call<{ results: Array<{ key: string; status: string; dynamicUncertainty: { status: string; unboundedStatus: string; unboundedOverlapping: number; unboundedPolicy: string } }> }>(h, "localization_check_existing_keys", { profileId: prof.sc.profile.profileId, keys: [{ key: "productDetail.info.title" }, { key: "productDetail.gallery.zoom" }] });
+    expect(checked.isError, checked.text).toBe(false);
+    expect(checked.sc.results[0]).toMatchObject({ status: "CONFLICT" });
+    expect(checked.sc.results[1]).toMatchObject({ status: "NOT_FOUND_IN_REPOSITORY_INDEX", dynamicUncertainty: { status: "NONE", unboundedStatus: "WARNING", unboundedOverlapping: 2, unboundedPolicy: "WARN_ONLY" } });
+    expect(checked.text).toMatch(/UNBOUNDED_DYNAMIC_KEY_WARNING ×2/);
+    expect(snapshotRepo(repo.root)).toEqual(before);
   });
 });

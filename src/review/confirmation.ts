@@ -52,6 +52,16 @@ export function reviewCodeOf(digest: string): string {
   return `${digest.slice(0, 4)}-${digest.slice(4, 8)}`.toUpperCase();
 }
 
+/** Residual collision risk of the owner-approved WARN_ONLY policy (OD-059), taken from the plan's review requirements. */
+export function unboundedDynamicKeyRisk(p: Pick<PayloadPlan, "reviewRequirements">): string[] {
+  const marker = ": UNBOUNDED_DYNAMIC_KEY_USAGE";
+  const keys = [...new Set(p.reviewRequirements.filter((r) => r.includes(marker)).map((r) => r.slice(0, r.indexOf(marker))))];
+  if (keys.length === 0) return [];
+  return [
+    `Dynamic keys: ${keys.length} key(s) (${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ", …" : ""}) carry UNBOUNDED_DYNAMIC_KEY_USAGE — the repository computes some localization keys entirely at runtime (no static key text), so a runtime collision with these new keys cannot be excluded locally. Local validation is not global uniqueness; the API would upsert an existing remote key.`,
+  ];
+}
+
 export function confirmationMessage(p: PayloadPlan, code: string, repoName: string, branch: string | null, source: { replacements: number; files: number; additions: number; blocked: number; fingerprint: string } | null = null): string {
   const entries = p.entries.slice(0, 12).map((e) => `  • ${e.key}: "${e.tr}" → "${e.en}"`);
   return [
@@ -68,6 +78,7 @@ export function confirmationMessage(p: PayloadPlan, code: string, repoName: stri
       ? `Source diff (preview; replacing needs its own confirmation): ${source.replacements} replacement(s) in ${source.files} file(s), ${source.additions} binding/import addition(s), ${source.blocked} blocked · diff fingerprint ${source.fingerprint.slice(0, 16)}`
       : "Source diff: not available for this review.",
     ...(p.extraction.coverage === "PARTIAL" ? ["Coverage: PARTIAL — some changed text could not be processed automatically and is NOT in this plan."] : []),
+    ...unboundedDynamicKeyRisk(p),
     "The API upserts (existing remote records with these keys would be updated). Confirming records your review of exactly this plan — it sends nothing and changes no file; any later change invalidates it.",
   ].join("\n");
 }
