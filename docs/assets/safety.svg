@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="230" viewBox="0 0 960 230" role="img" aria-label="Execution gates: exact JSON, host dialog, one send, record-by-record response check, host dialog, one exact replacement; all off by default under the owner policy; never retried">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="ah"/></marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .canvas { fill: #ffffff; stroke: #d0d7de; }
+    .box { fill: #f6f8fa; stroke: #d0d7de; }
+    .exec { fill: #fff8c5; stroke: #d4a72c; }
+    .h { font-size: 13.5px; font-weight: 800; fill: #1f2328; }
+    .p { font-size: 11px; fill: #59636e; }
+    .lane { font-size: 11px; font-weight: 800; letter-spacing: 0.8px; fill: #9a6700; }
+    .lock { fill: #bf8700; }
+    .lockS { fill: none; stroke: #bf8700; stroke-width: 2.4; }
+    .ln { stroke: #8c959f; stroke-width: 2; fill: none; }
+    .ah { fill: #8c959f; }
+    .policy { fill: none; stroke: #d4a72c; stroke-width: 1.6; stroke-dasharray: 5 5; }
+    .switch { fill: #d0d7de; } .knob { fill: #ffffff; stroke: #afb8c1; }
+    .no { fill: #cf222e; font-size: 11px; font-weight: 700; }
+    .pulse { transform-box: fill-box; transform-origin: center; animation: pulse 3s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #0d1117; stroke: #30363d; }
+      .box { fill: #161b22; stroke: #30363d; }
+      .exec { fill: #2e2410; stroke: #9e6a03; }
+      .h { fill: #e6edf3; } .p { fill: #9198a1; }
+      .lane { fill: #e3b341; }
+      .lock { fill: #e3b341; } .lockS { stroke: #e3b341; }
+      .ln { stroke: #6e7681; } .ah { fill: #6e7681; }
+      .policy { stroke: #9e6a03; }
+      .switch { fill: #30363d; } .knob { fill: #9198a1; stroke: #6e7681; }
+      .no { fill: #ff7b72; }
+    }
+    @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } .token { display: none; } }
+  </style>
+  <rect x="1" y="1" width="958" height="228" rx="14" class="canvas"/>
+
+  <!-- owner policy frame -->
+  <rect x="226" y="26" width="712" height="150" rx="12" class="policy"/>
+  <g class="t">
+    <text x="246" y="48" class="lane">OWNER POLICY · OFF BY DEFAULT</text>
+    <rect x="884" y="36" width="36" height="18" rx="9" class="switch"/>
+    <circle cx="893" cy="45" r="7" class="knob"/>
+  </g>
+
+  <path id="rail" d="M 40 166 H 900" fill="none"/>
+  <path d="M 40 166 H 900" class="ln" stroke-opacity="0.35" stroke-dasharray="2 6"/>
+  <!-- boxes -->
+  <g class="t">
+    <rect x="22" y="80" width="174" height="76" rx="10" class="box"/>
+    <text x="38" y="108" class="h">Exact JSON</text>
+    <text x="38" y="127" class="p">reviewed in Cursor</text>
+    <text x="38" y="143" class="p">Copy is always possible</text>
+
+    <g transform="translate(250 118)">
+      <g class="pulse"><rect x="-13" y="-6" width="26" height="20" rx="4" class="lock"/><path d="M-7 -6 V-12 A7 7 0 0 1 7 -12 V-6" class="lockS"/></g>
+      <text y="34" text-anchor="middle" class="p">host dialog</text>
+    </g>
+
+    <rect x="290" y="80" width="150" height="76" rx="10" class="exec"/>
+    <text x="306" y="108" class="h">Send</text>
+    <text x="306" y="127" class="p">one POST</text>
+    <text x="306" y="143" class="p">never retried</text>
+
+    <rect x="476" y="80" width="170" height="76" rx="10" class="box"/>
+    <text x="492" y="108" class="h">Response check</text>
+    <text x="492" y="127" class="p">every key × store</text>
+    <text x="492" y="143" class="p">direct or pasted</text>
+
+    <g transform="translate(686 118)">
+      <g class="pulse" style="animation-delay:1.5s"><rect x="-13" y="-6" width="26" height="20" rx="4" class="lock"/><path d="M-7 -6 V-12 A7 7 0 0 1 7 -12 V-6" class="lockS"/></g>
+      <text y="34" text-anchor="middle" class="p">host dialog</text>
+    </g>
+
+    <rect x="726" y="80" width="190" height="76" rx="10" class="exec"/>
+    <text x="742" y="108" class="h">Replace</text>
+    <text x="742" y="127" class="p">exact source spans</text>
+    <text x="742" y="143" class="p">in place · Git untouched</text>
+  </g>
+
+  <path d="M 196 118 H 234" class="ln" marker-end="url(#a)"/>
+  <path d="M 266 118 H 288" class="ln" marker-end="url(#a)"/>
+  <path d="M 440 118 H 474" class="ln" marker-end="url(#a)"/>
+  <path d="M 646 118 H 670" class="ln" marker-end="url(#a)"/>
+  <path d="M 702 118 H 724" class="ln" marker-end="url(#a)"/>
+
+  <circle class="token" r="5" fill="#0969da">
+    <animateMotion dur="6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.8;1" calcMode="linear"><mpath href="#rail"/></animateMotion>
+  </circle>
+
+  <g class="t">
+    <text x="480" y="204" text-anchor="middle" class="p"><tspan class="no">✕</tspan> Agent statements · <tspan class="no">✕</tspan> tool arguments · <tspan class="no">✕</tspan> review confirmations — none of them can approve an execution</text>
+  </g>
+</svg>

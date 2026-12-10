@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="134" viewBox="0 0 960 134" role="img" aria-label="Only your Git changes; follows your repository's rules and keys; every proposal validated by the server; you confirm every execution">
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .card { fill: #f6f8fa; stroke: #d0d7de; }
+    .h { font-size: 15px; font-weight: 800; fill: #1f2328; }
+    .p { font-size: 12px; fill: #59636e; }
+    .ic { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .b { stroke: #0969da; } .g { stroke: #1a7f37; } .v { stroke: #8250df; } .o { stroke: #bf8700; }
+    .bf { fill: #0969da; } .gf { fill: #1a7f37; } .vf { fill: #8250df; } .of { fill: #bf8700; }
+    .disc { opacity: 0.12; }
+    .pop { transform-box: fill-box; transform-origin: center; animation: pop 6s ease-in-out infinite; }
+    @keyframes pop { 0%, 100% { transform: scale(1); } 6% { transform: scale(1.12); } 12% { transform: scale(1); } }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #161b22; stroke: #30363d; }
+      .h { fill: #e6edf3; } .p { fill: #9198a1; }
+      .b { stroke: #58a6ff; } .g { stroke: #3fb950; } .v { stroke: #bc8cff; } .o { stroke: #e3b341; }
+      .bf { fill: #58a6ff; } .gf { fill: #3fb950; } .vf { fill: #bc8cff; } .of { fill: #e3b341; }
+      .disc { opacity: 0.18; }
+    }
+    @media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
+  </style>
+  <g class="t">
+    <!-- 1 git -->
+    <rect x="1" y="1" width="228" height="132" rx="14" class="card"/>
+    <g class="pop" style="animation-delay:0s">
+      <circle cx="44" cy="44" r="24" class="bf disc"/>
+      <g class="ic b"><circle cx="36" cy="34" r="4"/><circle cx="36" cy="56" r="4"/><circle cx="54" cy="40" r="4"/><path d="M36 38 V52 M54 44 C54 50 44 50 38 54"/></g>
+    </g>
+    <text x="22" y="98" class="h">Only your changes</text>
+    <text x="22" y="118" class="p">net Git diff · HTML · Vue SFC</text>
+
+    <!-- 2 rules -->
+    <rect x="244" y="1" width="228" height="132" rx="14" class="card"/>
+    <g class="pop" style="animation-delay:1.5s">
+      <circle cx="287" cy="44" r="24" class="gf disc"/>
+      <g class="ic g"><rect x="276" y="31" width="22" height="27" rx="3"/><path d="M281 39 H293 M281 45 H293 M281 51 H288"/></g>
+    </g>
+    <text x="265" y="98" class="h">Follows your repo</text>
+    <text x="265" y="118" class="p">i18n rules · existing keys</text>
+
+    <!-- 3 validated -->
+    <rect x="487" y="1" width="228" height="132" rx="14" class="card"/>
+    <g class="pop" style="animation-delay:3s">
+      <circle cx="530" cy="44" r="24" class="vf disc"/>
+      <g class="ic v"><path d="M530 29 L542 34 V44 C542 52 537 57 530 60 C523 57 518 52 518 44 V34 Z"/><path d="M524 44 L528.5 48.5 L537 40"/></g>
+    </g>
+    <text x="508" y="98" class="h">Server-validated</text>
+    <text x="508" y="118" class="p">new keys · Turkish preserved</text>
+
+    <!-- 4 you decide -->
+    <rect x="730" y="1" width="229" height="132" rx="14" class="card"/>
+    <g class="pop" style="animation-delay:4.5s">
+      <circle cx="773" cy="44" r="24" class="of disc"/>
+      <g class="ic o"><rect x="759" y="31" width="28" height="22" rx="4"/><path d="M766 53 L764 60 L772 53"/><path d="M766 42 L770.5 46.5 L779 38"/></g>
+    </g>
+    <text x="751" y="98" class="h">You decide</text>
+    <text x="751" y="118" class="p">host dialog · runs once</text>
+  </g>
+</svg>
