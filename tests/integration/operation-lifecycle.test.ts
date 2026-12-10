@@ -41,6 +41,7 @@ interface Sent {
   operation: { state: string; remote: { outcome: string; confirmed: number; expected: number; missingOrMismatched: number } } | null;
   api: { classification: string; mutationOutcome: string; httpStatus: number | null; counts: { confirmed: number } | null } | null;
   records: Array<{ key: string; tenantId: number; storeId: number; state: string }>;
+  rawResponse?: { status: string; bytes: number | null; text: string | null } | null;
 }
 
 async function setup(o: { withCard?: boolean; mode?: "DIRECT_API_SUBMISSION" | "MANUAL_EXPORT"; answers?: DialogAnswer[]; activation?: Record<string, string>; endpoint?: (url: string) => string } = {}) {
@@ -96,6 +97,10 @@ describe("Activation: direct API submission through the real transport (AC-121â€
     for (const part of [`POST ${f.api.url}`, "beymen", "network", "atlas, cop_locales", `payload SHA-256 ${f.op().payload.sha256}`, "UPSERTS"]) expect(d).toContain(part);
     expect(f.op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" } });
     expect(f.op().remote.records.every((r) => r.state === "CONFIRMED")).toBe(true);
+    // The raw response is returned as received (text, structured content only), apart from the normalized check.
+    expect(s.sc.rawResponse).toMatchObject({ status: "AVAILABLE", text: upsertResponse(f.op().payload.json) });
+    expect(s.sc.rawResponse?.bytes).toBe(Buffer.byteLength(upsertResponse(f.op().payload.json)));
+    expect(s.content.map((c) => c.text).join("\n")).not.toContain('"upsertedDataList"');
     expect(snapshotRepo(f.repo.root)).toEqual(before); // sending never touches the repository
     const r = await f.replace();
     expect(r.sc.outcome, r.text).toBe("EXECUTED");

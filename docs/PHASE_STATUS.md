@@ -600,3 +600,23 @@ Implemented (view only; no dependency, extension, tool or backend change): inter
 | `pnpm check` | 0 | **656 passed** in 57 files (654 + 2 AC-140), 457.2 s; build **`349c600327dd`** |
 
 Browser verification (headless Google Chrome via DevTools protocol, real review HTML with the host bridge stubbed to proxy to the compiled server, build `349c600327dd`; synthetic repositories with long keys and translations; a SYNTHETIC pasted response built from the exact JSON): 20/20 combinations of 1/7/50/100 entries × 280/320/360/400/480px pass — no horizontal overflow (page and areas), entries ≤220px (203px for one entry at 480px), JSON and API response 160px, every entry present and the last one reachable and editable, JSON with all 5×N records and API response with all 5×N record states, controls outside scroll areas, no nested scroll areas, no clipped wrapping field; page height independent of the entry count (e.g. 4894px at 280px for 1, 7, 50 and 100 entries); after editing and Apply with the list scrolled to 600px the offset stayed 600 and focus stayed on the edited field. Not verified: actual Cursor rendering (owner).
+
+## 22. PHASE 12.1 — Final compact UI simplification (2026-12-10)
+
+Implemented (ADR-097, REQ-UI-016, AC-141, UI_SPECIFICATION §11): whitelist-only default view (heading + key count, entries with key/TR/EN/selection, stores with Select all/Clear all and no default, tags, JSON output with record count and Copy, collapsed API settings, Send Request); automatic edit validation (800 ms / blur; a value typed during validation stays pending; nothing exportable while unvalidated); plain messages for entry errors, Send availability and API outcomes; Send Request = review dialog → settled unchanged plan → operation → API dialog; API Response only after an attempt or a recorded pasted response (raw response as received with Copy Response, separate server check); Replace Static Texts only after a complete confirmed response (diff on request, own dialog); Manual submission and Status & recovery as collapsed secondary sections; build/plan codes in hidden diagnostics. Server: `extraction.notInReview`, `rawResponse` (≤256 KiB shown, never cut, structured content only), dynamic-key risk line in the API dialog, agent guidance for ≤3 automatic key-correction rounds and explicit narrowing. Defects fixed on the way: "Record export" lost the freshly prepared operation; Send prepared nothing while the confirmed review was refreshing.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` | 0 | **661 passed** in 57 files, 485.1 s; build **`771cf3a77fe7`** |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Browser harness (headless Google Chrome, real review HTML, host bridge stubbed to proxy to the compiled server `771cf3a77fe7`, synthetic repositories, synthetic pasted responses; activation enabled ONLY in a temporary HOME for the Send/replacement scenarios, loopback destination refused by the production transport) — total page height in px (URL settings collapsed):
+
+| Entries | Stores | 280 | 320 | 360 | 400 | 480 |
+|---|---|---|---|---|---|---|
+| 1 | 0 | 549 | 491 | 491 | 491 | 458 |
+| 7 / 50 / 100 | 0 | 608 | 587 | 587 | 587 | 571 |
+| 1 | 5 + 2 tags (light = dark) | 728 | 655 | 631 | 631 | 614 |
+| 7 / 50 / 100 | 5 + 2 tags (light = dark) | 787 | 752 | 727 | 727 | 727 |
+
+60/60 layout measurements without horizontal overflow, clipped fields, nested scroll areas or visible technical detail; entries ≤220px, JSON ≤160px, all records present, last entry reachable and editable. 24/24 behaviour checks: no default store; Select all/Clear all; disabled-activation message; Copy = exact JSON; JSON withdrawn while an edit is unvalidated; automatic validation with inline error and focus kept; corrected key returns the JSON; long URL wraps; keyboard Tab order / Space / Enter; failed (not recorded, no dialog), partial (warn) and complete (success) pasted responses; API response ≤160px and uncut; recovery reachable; replacement offered only after confirmation; Send = 2 separate dialogs, 0 requests reached the refused loopback URL ("Nothing was sent"); replacement diff on request with its own dialog, only previewed text changed. Not verified: actual Cursor rendering and dialogs (owner, `MANUAL_SMOKE_TEST.md` top).

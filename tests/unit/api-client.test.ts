@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { classifyResponse, prepareRequest, REQUEST_HEADERS, sendBulkUpsert, type PreparedRequest } from "../../src/api/client.js";
 import { buildBulkUpsertPayload, type BuiltPayload } from "../../src/payload/builder.js";
 import { DEFAULT_LOCALIZATION_ENDPOINT } from "../../src/payload/endpoint.js";
+import { RAW_RESPONSE_DISPLAY_BYTES, rawResponseOf } from "../../src/tools/execution.js";
 import { upsertResponse } from "../helpers/bulkupsert-server.js";
 import { json, scriptedTransport } from "../helpers/synthetic-api.js";
 
@@ -93,5 +94,14 @@ describe("REQ-API-013 classification against the owner-supplied bulkupsert respo
     expect(ns.notes.join(" ")).toMatch(/check the VPN/);
     const throws = { transport: () => Promise.reject(new Error("boom")) };
     expect(await sendBulkUpsert(req, throws.transport, opts)).toMatchObject({ classification: "UNKNOWN_OUTCOME", mutationOutcome: "UNKNOWN" });
+  });
+});
+
+describe("AC-141 raw response for display (text only, never cut)", () => {
+  it("AC-141 returns the bytes as text when small enough and UTF-8; otherwise reports size or encoding instead of cutting; absent when nothing was received", () => {
+    expect(rawResponseOf(undefined)).toEqual({ status: "NOT_RECEIVED", bytes: null, text: null });
+    expect(rawResponseOf(new Uint8Array(Buffer.from('{"isSuccess":true}')))).toEqual({ status: "AVAILABLE", bytes: 18, text: '{"isSuccess":true}' });
+    expect(rawResponseOf(new Uint8Array(RAW_RESPONSE_DISPLAY_BYTES + 1))).toEqual({ status: "TOO_LARGE_TO_DISPLAY", bytes: RAW_RESPONSE_DISPLAY_BYTES + 1, text: null });
+    expect(rawResponseOf(new Uint8Array([0xff, 0xfe]))).toEqual({ status: "NOT_UTF8", bytes: 2, text: null });
   });
 });

@@ -7,7 +7,7 @@ import { addTagsFromInput, removeTag } from "../../src/payload/tags.js";
 import { PAYLOAD_DEMO_HELPERS } from "../../src/ui/payload-demo-logic.js";
 import { selectAllState, toggleAll, toggleBrand } from "../../src/ui/probe-logic.js";
 import { buildReviewHtml } from "../../src/ui/review-html.js";
-import { displayedSelection, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, operationLines, reduceReview, REVIEW_FUNCTIONS, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
+import { apiResultHeadline, displayedSelection, entryProblem, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, operationLines, reduceReview, REVIEW_FUNCTIONS, sendBlockedReason, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "../../src/ui/review-view.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
@@ -165,34 +165,113 @@ describe("REQ-UI-015 compact review layout (AC-140)", () => {
 
   it("AC-140 bounded areas scroll internally with max-height (never a fixed height): entries 220px, JSON output 160px, API response 160px (hidden until a real request); text wraps instead of overflowing horizontally", () => {
     expect(html).toMatch(/\.scroll-box \{ overflow-y: auto; overflow-x: hidden;/);
-    expect(html).toContain("#entries-scroll { max-height: 220px; }");
+    expect(html).toContain("#entries-scroll { max-height: 220px; margin-top: 6px; }");
     expect(html).toMatch(/textarea\.json-out \{ min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere;/);
-    expect(html).toMatch(/#api-response \{ max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere;/);
-    expect(html).toContain("body { overflow-wrap: anywhere; }");
-    expect(html).toMatch(/<div id="api-response-section" hidden>/);
+    expect(html).toMatch(/#api-response, #api-check \{ max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere;/);
+    expect(html).toContain("body { padding: 8px; overflow-wrap: anywhere; }");
+    expect(html).toMatch(/<section id="api-response-section" hidden/);
     expect(html).toMatch(/<textarea id="json" class="json-out"/);
     expect(html).toMatch(/<textarea id="endpoint" class="wrap-field mono" rows="1"/);
     expect(html).not.toMatch(/#(entries-scroll|json|api-response) \{[^}]*[^-]height: \d+px/);
   });
 
   it("AC-140 headings, counts, Copy and the store/tag/URL/Send controls stay outside the scroll containers; scroll containers are never nested; the view keeps scroll position and focus and never cuts the payload or response", () => {
-    expect(scrollBoxes().sort()).toEqual(["api-response", "entries-scroll", "op-detail", "replacement-files"]);
-    const between = (from: string, to: string): string => html.slice(html.indexOf(`id="${from}"`), html.indexOf(`id="${to}"`));
-    // The entries box contains only the table; the count line precedes it and Apply follows it.
+    expect(scrollBoxes().sort()).toEqual(["api-check", "api-response", "entries-scroll", "op-detail", "replacement-files"]);
+    // The entries box contains only the list; the heading with the key count precedes it.
     expect(html.indexOf('id="entries-count"')).toBeLessThan(html.indexOf('id="entries-scroll"'));
-    expect(between("entries-scroll", "apply")).not.toMatch(/<h[23]|id="(apply|discard|entries-count)"/);
+    expect(html).toContain('<div class="scroll-box" id="entries-scroll"><ul class="entries" id="entries" aria-label="Localization entries"></ul></div>');
     // Every other scroll container is empty in the page: only rendered data goes inside, never a control or heading.
     expect(html).toMatch(/<div class="scroll-box" id="replacement-files"><\/div>/);
     expect(html).toMatch(/<ul class="plain small mono scroll-box" id="op-detail"><\/ul>/);
     expect(html).toMatch(/<pre class="mono small scroll-box" id="api-response"[^>]*><\/pre>/);
-    expect(html.slice(html.indexOf('id="entries-scroll"'), html.indexOf("</table></div>"))).not.toMatch(/<(button|h2|h3|p)\b|id="(counts|copy|select-all|brands|tag-input|endpoint|direct)"/);
+    expect(html).toMatch(/<pre class="mono small scroll-box" id="api-check"[^>]*><\/pre>/);
     expect(html.indexOf('id="api-response-summary"')).toBeLessThan(html.indexOf('id="api-response"'));
+    expect(html.indexOf('id="copy-response"')).toBeLessThan(html.indexOf('id="api-response"'));
     // View behaviour (browser-only code, asserted on the script text).
     expect(REVIEW_VIEW_SCRIPT).toContain("const top = scroller.scrollTop;");
     expect(REVIEW_VIEW_SCRIPT).toContain("input.focus({ preventScroll: true });");
     expect(REVIEW_VIEW_SCRIPT).toMatch(/function setAreaText\(area, text\) \{[\s\S]*?const top = area\.scrollTop;[\s\S]*?area\.scrollTop = top;/);
-    expect(REVIEW_VIEW_SCRIPT).toContain("text: JSON.stringify(body, null, 2)");
+    expect(REVIEW_VIEW_SCRIPT).toContain("check: JSON.stringify(check, null, 2)");
     expect(REVIEW_VIEW_SCRIPT).not.toMatch(/\.slice\(0, (JSON_MAX|160|220)/);
+  });
+});
+
+describe("REQ-UI-016 compact everyday review (AC-141)", () => {
+  const html = buildReviewHtml();
+  const body = html.slice(html.indexOf("<body>"), html.indexOf('<script type="module">'));
+  const diagnostics = body.slice(body.indexOf('<div hidden id="diagnostics">'));
+
+  it("AC-141 before a request only the whitelist is visible: heading + key count, entries, stores with Select all/Clear all, tags, JSON with record count and Copy, collapsed API settings, Send Request; secondary sections start hidden; technical detail is gone or hidden", () => {
+    // Visible by default (no hidden attribute): exactly these blocks.
+    expect(body).toMatch(/<h1>Localization <span class="count" id="entries-count">/);
+    expect(body).toMatch(/<section aria-labelledby="h-stores">[\s\S]*id="select-all"[\s\S]*id="brands"/);
+    expect(body).toMatch(/<section aria-labelledby="h-tags">[\s\S]*id="tags"[\s\S]*id="tag-input"/);
+    expect(body).toMatch(/<section aria-labelledby="h-json">[\s\S]*id="counts"[\s\S]*id="copy"[\s\S]*id="json"/);
+    expect(body).toMatch(/<details id="api-settings">\s*<summary>API settings<\/summary>/);
+    expect(body).not.toMatch(/<details id="api-settings" open/);
+    // Hidden until relevant.
+    for (const id of ["stale", "left-out", "api-response-section", "replace-section", "manual-section", "recovery-section", "replace-review"]) expect(body, id).toMatch(new RegExp(`id="${id}"[^>]*hidden|hidden[^>]*id="${id}"`));
+    // Removed from the default interface.
+    for (const gone of ["A. Repository", "B. Localization", "Target brands", "Workflow", "Manual Export", "Direct API Submission", "Apply edits", "Discard edits", "Confirm review", "Status dimensions", "Source replacement preview", "Candidate", "tenantId", "storeId", "Validation"]) expect(body.slice(0, body.indexOf('<div hidden id="diagnostics">')), gone).not.toContain(gone);
+    expect(body).not.toMatch(/name="mode"|id="apply"|id="discard"|id="confirm"/);
+    // Build and version information only in the hidden diagnostics block.
+    expect(diagnostics).toContain('id="page-build"');
+    expect(body.indexOf('id="page-build"')).toBeGreaterThan(body.indexOf('<div hidden id="diagnostics">'));
+  });
+
+  it("AC-141 short, actionable messages: inline entry errors, Send availability and API outcomes (success only when complete; partial, unknown and not-sent never look like success)", () => {
+    expect(entryProblem({ status: "LOCALLY_VALIDATED", reasons: [] })).toBeNull();
+    expect(entryProblem({ status: "REJECTED", reasons: [{ code: "EXISTING_KEY_CONFLICT", detail: "x" }] })).toBe("This key already exists in the repository. Choose a different key.");
+    expect(entryProblem({ status: "REJECTED", reasons: [{ code: "DUPLICATE_NEW_KEY", detail: "x" }] })).toBe("This key is already used by another entry.");
+    expect(entryProblem({ status: "REJECTED", reasons: [{ code: "NAMING_RULE_VIOLATION", detail: "x" }] })).toMatch(/naming rules/);
+    expect(entryProblem({ status: "REJECTED", reasons: [{ code: "EN_EMPTY", detail: "x" }] })).toMatch(/English text/);
+    expect(entryProblem({ status: "UNRESOLVED", reasons: [{ code: "DYNAMIC_KEY_OVERLAP", detail: "x" }] })).toMatch(/may collide/);
+    const st = (over: Record<string, unknown>) => ({ stale: null, plan: plan(["beymen"]), directSubmissionEnabled: false, directSubmissionReasons: [], selection: { brandIds: ["beymen"], tags: ["atlas"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: "" }, ...over }) as Parameters<typeof sendBlockedReason>[0];
+    expect(sendBlockedReason(st({ directSubmissionEnabled: true }))).toBeNull();
+    expect(sendBlockedReason(st({ directSubmissionReasons: ["P7 Durable operation records and cross-process lock (owner storage policy, OD-016 / BLK-009): activation.stateDirectory is not ENABLED"] }))).toBe("Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.");
+    expect(sendBlockedReason(st({ directSubmissionReasons: ["P6 Direct mode with an allowlisted destination and authorized transport: not allowlisted"] }))).toMatch(/not authorized/);
+    expect(sendBlockedReason(st({ plan: null, selection: { brandIds: [], tags: ["atlas"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: "" } }))).toBe("Select at least one store.");
+    expect(sendBlockedReason(st({ stale: ["x"] }))).toMatch(/out of date/);
+    expect(sendBlockedReason(st({ directSubmissionReasons: ["the operation for this payload is EXPORTED: a payload is sent at most once"] }))).toMatch(/never sent twice/);
+    const head = (mutationOutcome: string, confirmed: number | null = 3, expected: number | null = 3) => apiResultHeadline({ origin: "DIRECT", mutationOutcome, httpStatus: 200, confirmed, expected, notes: ["nothing was sent (ENOTFOUND) — check the VPN connection"] });
+    expect(head("CONFIRMED")).toEqual({ tone: "ok", text: "HTTP 200 · Success: all records confirmed (3 of 3 record(s) confirmed)." });
+    expect(head("PARTIAL", 2)).toMatchObject({ tone: "warn", text: expect.stringMatching(/Partial — NOT complete: 2 of 3/) as unknown });
+    expect(head("UNKNOWN")).toMatchObject({ tone: "bad", text: expect.stringMatching(/Outcome unknown — NOT a success/) as unknown });
+    expect(head("NOT_SENT")).toMatchObject({ tone: "bad", text: expect.stringMatching(/^Nothing was sent\. .*VPN/) as unknown });
+  });
+
+  it("AC-141 edits validate automatically without Apply; a value typed while the previous one is being validated stays pending (never dropped), and no JSON is exportable while any edit is unvalidated", () => {
+    let s = reduceReview(ready(), { type: "edit", candidateId: "c-a", field: "key", value: "x.y.first" });
+    expect(exportableJson(s)).toBeNull();
+    s = reduceReview(s, { type: "apply-edits" });
+    const args = nextReviewArguments(s) as Record<string, unknown>;
+    expect(args.edits).toEqual([{ candidateId: "c-a", key: "x.y.first", en: "E" }]);
+    s = reduceReview(s, { type: "request-sent", revision: args.requestRevision as number });
+    s = reduceReview(s, { type: "edit", candidateId: "c-a", field: "key", value: "x.y.second" });
+    s = reduceReview(s, { type: "server-result", revision: args.requestRevision as number, isError: false, structured: serverState({ appliedRequestRevision: args.requestRevision, serverRevision: 2 }) });
+    expect(s.edits["c-a"]).toEqual({ key: "x.y.second", en: "E" });
+    expect(exportableJson(s)).toBeNull();
+    // The settled edit is cleared when the validated value is still the current one.
+    let t = reduceReview(ready(), { type: "edit", candidateId: "c-b", field: "en", value: "B" });
+    t = reduceReview(t, { type: "apply-edits" });
+    const a2 = nextReviewArguments(t) as Record<string, unknown>;
+    t = reduceReview(t, { type: "request-sent", revision: a2.requestRevision as number });
+    t = reduceReview(t, { type: "server-result", revision: a2.requestRevision as number, isError: false, structured: serverState({ appliedRequestRevision: a2.requestRevision, serverRevision: 2 }) });
+    expect(t.edits).toEqual({});
+    expect(REVIEW_VIEW_SCRIPT).toContain("EDIT_VALIDATE_DELAY_MS = 800");
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/addEventListener\("focusout", \(ev\) => \{ if \(ev\.target && ev\.target\.dataset && ev\.target\.dataset\.field\) validateEdits\(\); \}\)/);
+  });
+
+  it("AC-141 left-out texts are reported, Send Request runs the separate host-confirmed steps in order, replacement and the API response appear only when relevant, and the raw response is kept apart from the server's check", () => {
+    const s = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ extraction: { boundaryOccurrences: 3, selectedOccurrences: 3, coverage: "COMPLETE", partial: false, notInReview: 2 } }) } });
+    expect(s.server?.extraction.notInReview).toBe(2);
+    expect(ready().server?.extraction.notInReview).toBeNull();
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/detected texts could not be localized and are not included/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/async function sendRequest\(\) \{[\s\S]*?await confirmReview\(\);[\s\S]*?conf\.outcome !== "accepted" && conf\.outcome !== "already_confirmed"[\s\S]*?await prepareOperation\(\);[\s\S]*?localization_execute_api_submission/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/const confirmed = !!currentOp && \(currentOp\.state === "DIRECT_RESPONSE_CONFIRMED" \|\| currentOp\.state === "MANUAL_RESPONSE_CONFIRMED"\);/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/byId\("replace"\)\.disabled = !confirmed \|\| !rep \|\| !st\.sourceReplacementEnabled/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/const showApi = !!apiResponse && !!op && op\.operationId === apiResponse\.operationId;/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/raw\.status === "AVAILABLE" \? raw\.text : null/);
   });
 });
 
@@ -200,9 +279,9 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
   const html = buildReviewHtml();
 
   it("contains every section and control, embeds no repository data, loads nothing external, renders data as text only", () => {
-    expect(html).toContain("Nothing is sent or written without your confirmation in the host dialog. Sending upserts (updates existing remote keys).");
-    for (const id of ["repo", "scope-counts", "entries", "apply", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "confirm", "review-code", "replace", "separation"]) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(/<button type="button" id="direct" disabled>/);
+    expect(html).toContain("Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).");
+    for (const id of ["entries-count", "entries", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "review-code", "replace", "separation"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<button type="button" class="primary" id="direct" disabled>Send Request<\/button>/);
     expect(html).toMatch(/<button type="button" id="replace" disabled>/);
     for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<textarea id="manual-response" maxlength="1000000"/);
@@ -210,7 +289,7 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
     expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
     expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
     // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: op\.operationId, expectedPayloadSha256: op\.payloadSha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: opId, expectedPayloadSha256: prep\.operation\.payloadPlan\.sha256 \}/);
     expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     expect(html).not.toMatch(/beymen\.com|Keşfet/);
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<iframe/i);
@@ -278,8 +357,10 @@ describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 0
 
   it("the page has the source replacement preview section with a replacement button that starts disabled (enabled only by the server state) and a stale banner", () => {
     const html = buildReviewHtml();
-    for (const id of ["replacement-summary", "replacement-files", "replacement-blocked", "replacement-blockers", "stale"]) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(/<button type="button" id="replace" disabled>Replace source text \(host-confirmed\)<\/button>/);
+    for (const id of ["replace-section", "replace-open", "replace-review", "replacement-summary", "replacement-files", "replacement-blocked", "stale"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/<section id="replace-section" hidden>/);
+    expect(html).toMatch(/<div id="replace-review" hidden>/);
+    expect(html).toMatch(/<button type="button" id="replace" disabled>Confirm replacement \(host dialog\)<\/button>/);
     expect(REVIEW_VIEW_SCRIPT).toMatch(/el\("pre", f\.diff/);
   });
 });
@@ -306,18 +387,20 @@ describe("REQ-UI-014 operation status and recovery section (PHASE 09)", () => {
     expect(bad.server?.operation).toBeNull();
     const html = buildReviewHtml();
     for (const id of ["operation-summary", "op-copy-historical", "op-status", "op-recovery", "op-json", "op-detail", "op-message"]) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(/<button type="button" id="direct" disabled>/);
+    expect(html).toMatch(/<button type="button" class="primary" id="direct" disabled>/);
     expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    expect(html).toMatch(/<details id="manual-section" hidden>/);
+    expect(html).toMatch(/<details id="recovery-section" hidden>/);
     for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<textarea id="manual-response" maxlength="1000000"/);
     const flags = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: true, reasons: [] }, sourceReplacement: { enabled: false, reason: "R3" }, manualResponse: { enabled: true, reason: "paste" } }) } });
     expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
     expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
     // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: op\.operationId, expectedPayloadSha256: op\.payloadSha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: opId, expectedPayloadSha256: prep\.operation\.payloadPlan\.sha256 \}/);
     expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     // Late operation responses are dropped (sequence check) and copying reports honestly.
     expect(REVIEW_VIEW_SCRIPT).toMatch(/if \(seq !== opSeq/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/copying authorizes nothing/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/records nothing, authorizes nothing and never sends/);
   });
 });

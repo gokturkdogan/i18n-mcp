@@ -8,7 +8,7 @@ Purpose: the owner's final verification. Parts 1–6 use only the **synthetic** 
 cd ~/Desktop/Projects/i18n-mcp
 git status --short                                # your committed tree; nothing unexpected
 pnpm install --frozen-lockfile
-pnpm check                                        # expect exit 0 and the test count recorded in PHASE_STATUS §18
+pnpm check                                        # expect exit 0 and 661 tests passed (PHASE_STATUS §22)
 pnpm audit                                        # expect "No known vulnerabilities found"
 node scripts/cursor-config.mjs                    # prints the Cursor entry and "build <id>"; writes nothing
 ```
@@ -17,24 +17,29 @@ Note the printed build id. Do not edit `~/.cursor/mcp.json` unless the entry is 
 ## 2. Restart Cursor completely and verify health and build identity
 
 Quit Cursor with **⌘Q** (closing the window is not enough), reopen it, open the synthetic fixture folder, and ask the Agent: *"Call localization_health."* Expected:
-- `Localization MCP 0.12.0 (ACTIVATION CANDIDATE) — ready`, `Build: <the id from step 1> (compiled)`, `41 tools registered`, **no** `STALE PROCESS` line;
+- `Localization MCP 0.12.0 (ACTIVATION CANDIDATE) — ready`, `Build: <the id from step 1> (compiled)`, `41 tools registered`, **no** `STALE PROCESS` line (the review page itself no longer shows build information);
 - `Execution: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED`;
 - `Owner activation policy: stateDirectory DISABLED … · sourceWriter DISABLED`.
 If the build differs or a stale warning appears: quit Cursor again (⌘Q) — `INSTALLATION.md` §5.
 
-## 3. Manual export with the policies disabled
+## 3. Compact review with the policies disabled (synthetic fixture)
 
-Create the fixture (PHASE 11 Step 1 script below — it creates `~/lmcp-final-smoke/atelier-nuxt` and `~/lmcp-final-smoke/before.sha256`) and run PHASE 11 Steps 2–3 with these differences: JSON records carry `"lastModifiedId": 0`; in Direct API mode **Send** stays disabled and names the owner policy (`P7`); section H shows replacement BLOCKED (`R3`, `R4`, `R5`). Then:
-1. **Copy JSON** → prepare the operation → state `EXPORTED`; the clipboard text equals the preview.
-2. Paste `{ "data": { "upsertedDataList": [] }, "isSuccess": true }` into *Manual response* → **Validate** → REFUSED before any dialog ("contains none of this operation's records"). Paste `{x` → REFUSED (not valid JSON). This text is synthetic; it only exercises the validator.
-3. Run PHASE 11 Step 5 → `UNCHANGED`.
+Create the fixture (PHASE 11 Step 1 script below) and send the PHASE 11 Step 2 prompt. The Agent must validate every key itself (bounded corrections) before opening the review. In the review (PHASE 11 Step 3 and Step 4 are superseded by this list):
+1. **Default view only:** "Localization 11 keys" (or the number shown), the entries list (key / TR / EN / checkbox), Stores (none ticked), Tags (`atlas`), JSON Output (empty: "Select at least one store."), a collapsed "API settings", a disabled **Send Request**. No section letters, build IDs, paths, candidate IDs, mode selector, Apply/Confirm buttons, diff or operation panels. If the Agent left texts out, a one-line note says how many.
+2. **Stores and tags:** "Select all" ticks all five (button turns into "Clear all"), JSON appears with "55 records"; untick two stores; add tag `cop_locales` (Enter) and remove it with ×.
+3. **Edit:** change one key to `productCard.info.title` (an existing key) and wait ~1 s: a short red message "This key already exists…", JSON/Copy/Send withdrawn. Change it to a new valid key and click elsewhere: the message disappears and the JSON returns with the new key — no Apply button.
+4. **Copy:** press Copy, paste into a scratch editor: identical to the JSON shown.
+5. **Send Request** stays disabled with "Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead."
+6. **Manual submission** (collapsed): Record export & copy JSON → paste `{ "data": { "upsertedDataList": [] }, "isSuccess": true }` → Check response → "Response not recorded: … contains none of this operation's records"; no dialog.
+7. Measure: the panel needs no outer scrolling beyond roughly one screen; record the Cursor panel width and whether the page scrolls.
+8. PHASE 11 Step 5 → `UNCHANGED`.
 
 ## 4. Actual Cursor host dialogs (BLK-007)
 
-Still with the policies disabled: PHASE 11 Step 3.8 (review confirmation **Decline**, **Cancel/close**, **Accept**). Record for each whether a dialog appeared, what it showed and the result. Then apply step 5 and, **with the VPN disconnected**, repeat for the execution dialogs:
-1. Review: one key, **Beymen** only, Direct API mode, owner default endpoint → **Send** → the host dialog shows the endpoint, headers, brand, tags, record count, payload SHA-256 and the upsert notice. **Decline** → "nothing was sent". Press Send again → **Cancel/close** → nothing sent.
-2. Send again → **Accept** → expected without VPN: tool text `API submission attempted once — NOTHING WAS SENT … check the VPN connection`, classification `NOT_SENT`, operation `BLOCKED`, no retry. (This operation is finished; prepare a new one for later steps.)
-3. If no dialog appears at all, record it: the tools refuse without a host dialog; nothing is sent or written.
+Apply step 5 first, then **with the VPN disconnected**, in a fresh review: tick one store, open API settings (default URL), press **Send Request**:
+1. Dialog 1 (review confirmation: plan, review code, coverage, dynamic-key risk if any) → **Decline** → "Not sent: the review was not confirmed (declined)". Press again → **Cancel/close** → not sent.
+2. Press again → dialog 1 **Accept** → dialog 2 (API: endpoint, headers, stores, tags, record count, payload SHA-256, upsert notice) → **Decline** → "Not sent". Press again → both **Accept** → without VPN: API Response "Nothing was sent. … check the VPN connection", "No response was received", operation not retried.
+3. If no dialog appears at all, record it; nothing is sent or written.
 
 ## 5. Apply the owner-approved activation configuration (only after you approve the policies)
 
@@ -52,25 +57,25 @@ Optional check of the metadata rule: set `"sourceWriter": "ATOMIC_SAME_DIRECTORY
 
 ## 6. Source replacement on the synthetic repository
 
-Recreate the fixture (PHASE 11 Step 1), run Step 2, and in the review select **Beymen** only, Manual export mode:
-1. **Copy JSON**, prepare the operation (`EXPORTED`). Write a response for **exactly this JSON** (synthetic — never report it as API evidence): `{ "data": { "upsertedDataList": [ … one object per record: key, storeId, tenantId, "createTime": "0001-01-01T00:00:00", "lastModifiedId": 0, "tags": [your tags], "values": [{ "value": <tr>, "languageCode": "tr" }, { "value": <en>, "languageCode": "en" }], "id": "synthetic" … ] }, "isSuccess": true }`. Paste → **Validate** → dialog → **Accept** → `MANUAL_RESPONSE_CONFIRMED`. (The same response with only `tr` values → `REMOTE_PARTIAL`, replacement stays blocked.)
-2. **Replace source** → dialog lists files, counts and the in-place writer policy → **Decline** → nothing written. Again → **Accept** → `COMPLETED`, every file `WRITTEN_VERIFIED`. Replace again → refused.
+Recreate the fixture, run the prompt; tick **Beymen** only.
+1. Manual submission → **Record export & copy JSON**; write a response for exactly this JSON (synthetic — never API evidence): `{ "data": { "upsertedDataList": [ one object per record: key, storeId, tenantId, "createTime": "0001-01-01T00:00:00", "lastModifiedId": 0, "tags": [...], "values": [{tr}, {en}], "id": "synthetic" ] }, "isSuccess": true }` → paste → **Check response** → dialog → Accept → API Response "Pasted response confirms all records"; raw text shown with Copy Response; "Server check of each record" collapsed. (A TR-only response → "Partial — NOT complete"; `"isSuccess": false` → not recorded.)
+2. **Replace Static Texts…** appears → shows the exact diff → **Confirm replacement (host dialog)** → Decline → nothing written; again → Accept → "Static texts replaced". Replace again → refused.
 3. Verify (step 8).
 
 ## 7. One explicitly approved real API test (owner only; dedicated test key; TR and EN)
 
-Preconditions: steps 1–6 passed; VPN connected; you have decided which brand is your test store. Recreate the fixture (PHASE 11 Step 1) and run Step 2. In the review:
-1. Untick every occurrence except ProductBadge **"Çok Satan"**; set its key to the dedicated test key **`zzActivationTest.smoke.bestSeller`** and English **`Best Seller`** → **Apply** (accepted; Turkish stays `Çok Satan`).
-2. Select **only** your test brand, tags as you want; Direct API mode with the owner default endpoint. Check the JSON preview: **1 record**, `"lastModifiedId": 0`, `values` with **both** `tr` "Çok Satan" and `en` "Best Seller".
-3. **Send** → read endpoint, brand, record count and SHA-256 in the host dialog → **Accept once**. Do not press Send again.
+Preconditions: steps 1–6 passed; VPN connected; your chosen test store. Recreate the fixture and run the prompt. In the review:
+1. Untick every entry except **"Çok Satan"**; set its key to `zzActivationTest.smoke.bestSeller` and EN to `Best Seller`; wait until the JSON shows **1 record** with both `tr` "Çok Satan" and `en` "Best Seller" and `"lastModifiedId": 0`.
+2. Tick only your test store; API settings shows "Default URL."
+3. **Send Request** → dialog 1 Accept → dialog 2: read endpoint, store, record count, SHA-256 → Accept once. Do not press again.
 
 ## 8. Validate the actual response and confirm no unrelated change
 
-Ask the Agent: *"Call localization_get_operation_status for operation <id> with refresh false."* Record:
+Read the **API Response** section (headline, HTTP status, raw response — Copy Response — and "Server check of each record"); optionally open "Status & recovery". Record:
 - the tool text of the send (classification, HTTP status, operation state);
 - per-record state: `CONFIRMED` = the response returned the record with both TR and EN equal to the request; `LANGUAGE_NOT_RETURNED` = the response did **not** return a language (e.g. TR-only — record this, do not change the parser without a decision); `VALUE_MISMATCH`, `TAG_MISMATCH`, `MISSING_IN_RESPONSE`, `DUPLICATE_IN_RESPONSE` as shown; operation `DIRECT_RESPONSE_CONFIRMED`, `REMOTE_PARTIAL` or `REMOTE_OUTCOME_UNKNOWN`. The server keeps no response values on disk; it shows per-record states and notes. If the outcome is unknown (timeout), check the remote record by your own means — the server never retries.
 - Retained JSON: *"Call localization_get_operation_payload"* → identical to the sent JSON.
-- Optional: **Replace source** (only if `DIRECT_RESPONSE_CONFIRMED`) → as step 6.2.
+- Optional: **Replace Static Texts…** (only after a complete confirmed response) → as step 6.2.
 
 Then, in the fixture (after step 6 or 7):
 ```bash
@@ -81,7 +86,7 @@ git rev-parse HEAD && git log --oneline | head -3   # no new commit
 find . -name '*.lmcp-*' -o -name '*.orig' -o -name '*.bak'   # expect no output
 find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 | diff - "$HOME/lmcp-final-smoke/before.sha256"   # only the replaced files differ
 ```
-The **Replace source** result reports `gitMetadataUnchanged: true` (the writer compared HEAD, index, refs, config and packed-refs before and after). Finally set both policy values back to `"DISABLED"` if you want the safe default, quit Cursor (⌘Q), and delete `~/lmcp-final-smoke`.
+The replacement result reports `gitMetadataUnchanged: true` (Status & recovery → Inspect status) (the writer compared HEAD, index, refs, config and packed-refs before and after). Finally set both policy values back to `"DISABLED"` if you want the safe default, quit Cursor (⌘Q), and delete `~/lmcp-final-smoke`.
 
 ---
 

@@ -67,6 +67,8 @@ export interface ApiOutcome {
   /** Never: a request that may have been applied is never resent automatically (even though the API upserts). */
   retryPermitted: false;
   notes: string[];
+  /** Raw response bytes exactly as received from the authorized destination (bounded by maxResponseBytes; memory only, never persisted). */
+  responseBody?: Uint8Array;
 }
 
 /** Exact request from the plan's exact JSON (no re-serialization); the body hash must equal the plan's. */
@@ -129,5 +131,5 @@ export async function sendBulkUpsert(req: PreparedRequest, transport: Transport,
   if (result.finalUrl !== req.url) return outcome("DESTINATION_MISMATCH", "UNKNOWN", result.status, ["the response came from a different URL than the authorized destination"]);
   if (result.status >= 300 && result.status < 400) return outcome("REDIRECT_REJECTED", "UNKNOWN", result.status, ["redirects are never followed; the original request may have been processed"]);
   if (result.body.byteLength > options.maxResponseBytes) return outcome("RESPONSE_TOO_LARGE", "UNKNOWN", result.status, [`response larger than ${options.maxResponseBytes} bytes`]);
-  return classifyResponse(req, result.status, result.body);
+  return { ...classifyResponse(req, result.status, result.body), responseBody: result.body };
 }

@@ -15,7 +15,7 @@ export interface ReviewServerState {
   build: string;
   repository: { name: string; branch: string | null };
   eligibleFiles: number;
-  extraction: { boundaryOccurrences: number; selectedOccurrences: number; coverage: string; partial: boolean };
+  extraction: { boundaryOccurrences: number; selectedOccurrences: number; coverage: string; partial: boolean; notInReview: number | null };
   warnings: string[];
   draft: { draftId: string; revision: number; status: string };
   entries: Array<{ candidateId: string; path: string; line: number; column: number; component: string; purpose: string; tr: string; key: string | null; en: string | null; status: string; reasons: Array<{ code: string; detail: string }>; review: string[]; trReview: string[] }>;
@@ -99,7 +99,8 @@ export interface ReviewViewState {
   dirty: boolean;
   refresh: boolean;
   sentRevision: number;
-  inFlight: { revision: number; edits: string[] } | null;
+  /** The request in flight and the exact edit values it carries (an edit typed meanwhile is kept, not dropped). */
+  inFlight: { revision: number; edits: string[]; values?: Record<string, { key: string; en: string }> } | null;
   rejectedResults: number;
   copy: string;
   confirm: { status: string; detail: string };
@@ -154,7 +155,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       build: [build.version, build.phase, build.buildId].map(String).join(" · "),
       repository: { name: typeof repo.name === "string" ? repo.name : "", branch: typeof repo.branch === "string" ? repo.branch : null },
       eligibleFiles: Number((v.scope as Record<string, unknown> | undefined)?.eligibleFiles ?? 0),
-      extraction: { boundaryOccurrences: Number(ex.boundaryOccurrences ?? 0), selectedOccurrences: Number(ex.selectedOccurrences ?? 0), coverage: typeof ex.coverage === "string" ? ex.coverage : "", partial: ex.partial === true },
+      extraction: { boundaryOccurrences: Number(ex.boundaryOccurrences ?? 0), selectedOccurrences: Number(ex.selectedOccurrences ?? 0), coverage: typeof ex.coverage === "string" ? ex.coverage : "", partial: ex.partial === true, notInReview: typeof ex.notInReview === "number" ? ex.notInReview : null },
       warnings: Array.isArray(v.warnings) ? v.warnings.map(String) : [],
       draft: { draftId: String(draft.draftId), revision: Number(draft.revision), status: String(draft.status) },
       entries: entries as ReviewServerState["entries"],
@@ -395,7 +396,7 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
     case "mode":
       return ready && (e.mode === "MANUAL_EXPORT" || e.mode === "DIRECT_API_SUBMISSION") ? changed({ mode: e.mode }) : s;
     case "request-sent":
-      return { ...s, sentRevision: e.revision, inFlight: { revision: e.revision, edits: s.queuedEdits.map((x) => x.candidateId) }, dirty: false, refresh: false, message: "Validating on the server…" };
+      return { ...s, sentRevision: e.revision, inFlight: { revision: e.revision, edits: s.queuedEdits.map((x) => x.candidateId), values: Object.fromEntries(s.queuedEdits.map((x) => [x.candidateId, { key: x.key, en: x.en }])) }, dirty: false, refresh: false, message: "Validating on the server…" };
     case "server-result": {
       if (!s.inFlight || e.revision !== s.inFlight.revision) return { ...s, rejectedResults: s.rejectedResults + 1 };
       const sent = s.inFlight.edits;
@@ -408,7 +409,13 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
       const v = validateReviewState(e.structured, s.sessionId);
       if (!v.ok || v.state.appliedRequestRevision !== e.revision || (s.server && v.state.serverRevision < s.server.serverRevision)) return { ...base, rejectedResults: s.rejectedResults + 1 };
       const edits = { ...s.edits };
-      for (const id of sent) delete edits[id];
+      const sentValues = s.inFlight.values ?? {};
+      // Only edits whose value is exactly what was validated are settled; anything typed since stays pending.
+      for (const id of sent) {
+        const now = edits[id];
+        const was = sentValues[id];
+        if (!now || !was || (now.key === was.key && now.en === was.en)) delete edits[id];
+      }
       return adoptServer({ ...base, edits, keep: base.dirty ? base.keep : null }, v.state, null);
     }
     case "request-failed":
@@ -436,4 +443,40 @@ export function reviewCountsLine(st: ReviewServerState | null): string {
   return `${c.logicalKeys} logical key(s) × ${c.brands} brand(s) = ${c.records} records · ${c.languageValues} language values`;
 }
 
-export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, visibleReplacement, operationLines, displayedSelection, reduceReview, reviewCountsLine];
+/** One short, actionable message for an entry the developer edited into an invalid state (codes stay in the tooltip). */
+export function entryProblem(e: { status: string; reasons: Array<{ code: string; detail: string }> }): string | null {
+  if (e.status !== "REJECTED" && e.status !== "UNRESOLVED") return null;
+  const codes = e.reasons.map((r) => r.code);
+  const has = (...c: string[]) => codes.some((x) => c.includes(x));
+  if (has("EXISTING_KEY_CONFLICT", "BASELINE_KEY_EVIDENCE", "NAMESPACE_QUALIFIED_CONFLICT", "KEY_PATH_COLLISION")) return "This key already exists in the repository. Choose a different key.";
+  if (has("DUPLICATE_NEW_KEY", "KEY_RESERVED_BY_ACTIVE_DRAFT")) return "This key is already used by another entry.";
+  if (has("PLACEHOLDER_MISMATCH")) return "The English text must keep the same placeholders as the Turkish text.";
+  if (codes.some((c) => c.startsWith("EN_"))) return "Check the English text (empty, too long or invalid characters).";
+  if (has("NAMING_RULE_VIOLATION") || codes.some((c) => c.startsWith("KEY_") || c === "EMPTY_KEY")) return "The key does not follow this repository's naming rules.";
+  if (has("DYNAMIC_KEY_OVERLAP", "BASELINE_DYNAMIC_KEY_OVERLAP", "CASE_OR_NORMALIZATION_VARIANT", "BASELINE_CASE_OR_NORMALIZATION_VARIANT", "KEY_PATH_PREFIX_LEAF", "NAMESPACE_AMBIGUITY", "POSSIBLE_KEY_USAGE_HEURISTIC")) return "This key may collide with an existing key. Choose a different key.";
+  return "This entry could not be validated. Ask the agent to reopen the review.";
+}
+
+/** A short explanation of why Send Request is unavailable (internal gate codes stay in the tooltip). */
+export function sendBlockedReason(st: Pick<ReviewServerState, "stale" | "plan" | "directSubmissionEnabled" | "directSubmissionReasons" | "selection">): string | null {
+  if (st.stale) return "This review is out of date. Ask the agent to open a new review.";
+  if (!st.plan) return st.selection.brandIds.length === 0 ? "Select at least one store." : "Fix the highlighted entries first.";
+  if (st.directSubmissionEnabled) return null;
+  const all = st.directSubmissionReasons.join(" ");
+  if (/^P7 |stateDirectory/m.test(all) || st.directSubmissionReasons.some((r) => r.startsWith("P7"))) return "Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.";
+  if (st.directSubmissionReasons.some((r) => r.startsWith("P6"))) return "This API URL is not authorized for sending. Reset it in API settings.";
+  if (/sent at most once|already (exported|submitted)/.test(all)) return "This exact payload was already sent or exported; it is never sent twice.";
+  return "Sending is not available for this review right now.";
+}
+
+/** Headline of an API result: success only for a complete confirmation; partial, unknown and not-sent are spelled out. */
+export function apiResultHeadline(r: { origin: "DIRECT" | "MANUAL"; mutationOutcome: string; httpStatus: number | null; confirmed: number | null; expected: number | null; notes: string[] }): { tone: "ok" | "warn" | "bad"; text: string } {
+  const http = r.httpStatus === null ? "" : "HTTP " + r.httpStatus + " · ";
+  const of = r.confirmed !== null && r.expected !== null ? r.confirmed + " of " + r.expected + " record(s) confirmed" : "";
+  if (r.mutationOutcome === "NOT_SENT") return { tone: "bad", text: "Nothing was sent. " + (r.notes[0] ?? "") };
+  if (r.mutationOutcome === "CONFIRMED") return { tone: "ok", text: http + (r.origin === "MANUAL" ? "Pasted response confirms all records" : "Success: all records confirmed") + (of ? " (" + of + ")" : "") + "." };
+  if (r.mutationOutcome === "PARTIAL") return { tone: "warn", text: http + "Partial — NOT complete: " + (of || "some records unconfirmed") + "." };
+  return { tone: "bad", text: http + "Outcome unknown — NOT a success. Check the remote records before doing anything; the request is never repeated automatically." };
+}
+
+export const REVIEW_FUNCTIONS = [reviewSessionMarkerPattern, extractReviewSessionId, isReviewUuid, validateReviewState, initialReviewState, adoptServer, nextReviewArguments, exportableJson, visibleReplacement, operationLines, displayedSelection, reduceReview, reviewCountsLine, entryProblem, sendBlockedReason, apiResultHeadline];

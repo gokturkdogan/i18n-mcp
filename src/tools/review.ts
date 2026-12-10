@@ -118,7 +118,7 @@ const StateOut = z.object({
   build: z.object({ version: z.string(), phase: z.string(), buildId: z.string() }),
   repository: z.object({ name: z.string(), branch: z.string().nullable() }),
   scope: z.object({ eligibleFiles: z.int() }),
-  extraction: z.object({ boundaryOccurrences: z.int(), selectedOccurrences: z.int(), coverage: z.string(), partial: z.boolean() }),
+  extraction: z.object({ boundaryOccurrences: z.int(), selectedOccurrences: z.int(), coverage: z.string(), partial: z.boolean(), notInReview: z.int().nullable().describe("Extracted occurrences of the root extraction left out of this review before it opened (e.g. not localizable automatically); null when unknown.") }),
   warnings: z.array(z.string()),
   draft: z.object({ draftId: z.string(), revision: z.int(), status: z.string(), counts: z.record(z.string(), z.int()) }),
   entries: z.array(EntryOut),
@@ -174,6 +174,8 @@ interface Meta {
   branch: string | null;
   eligibleFiles: number;
   boundaryInfo: Map<string, { path: string; line: number; tr: string }>;
+  /** Occurrences of the root extraction that are not in this review's boundary (null when the root is no longer available). */
+  notInReview: number | null;
   planKey: string | null;
   replacementPlanId: string | null;
   replacementIssues: string[];
@@ -279,7 +281,7 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
     build: { version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId },
     repository: { name: m.repoName, branch: m.branch },
     scope: { eligibleFiles: m.eligibleFiles },
-    extraction: { boundaryOccurrences: s.boundary.length, selectedOccurrences: draft.candidates.length, coverage: draft.extraction.coverage, partial: draft.restrictions.partialExtraction },
+    extraction: { boundaryOccurrences: s.boundary.length, selectedOccurrences: draft.candidates.length, coverage: draft.extraction.coverage, partial: draft.restrictions.partialExtraction, notInReview: m.notInReview },
     warnings,
     draft: { draftId: draft.draftId, revision: draft.revision, status: draft.status, counts: { ...draft.counts } },
     entries: draft.candidates.slice(0, max).map((c, i) => {
@@ -421,7 +423,7 @@ export function registerReviewTools(ctx: ToolContext): void {
     {
       title: "Open localization review",
       description:
-        "Opens the interactive MCP Apps review for a server-owned translation draft (current revision, fully revalidated): entries with read-only Turkish values and editable keys/English, candidate narrowing, five brands with Select All, tags, the exact server-built JSON with copy, the API endpoint (never contacted) and a review confirmation through the host's own dialog. Review only: no API request, no source change, no execution authorization.",
+        "Opens the compact MCP Apps review for a server-owned translation draft (current revision, fully revalidated; propose and correct keys until it is LOCALLY_VALIDATED first, narrowing out occurrences that stay unresolved): entries with editable keys/English and read-only Turkish (edits are validated automatically), stores with Select All / Clear All, tags, the exact server-built JSON with Copy, collapsed API URL settings and one Send Request action that runs the host-confirmed review and API dialogs. Opening it sends nothing, changes no source and authorizes nothing.",
       inputSchema: z.strictObject({ draftId: Id, draftRevision: z.int().min(1).max(1_000_000) }),
       outputSchema: StateOut,
       annotations: { ...ro, idempotentHint: false },
@@ -457,6 +459,7 @@ export function registerReviewTools(ctx: ToolContext): void {
             branch: scope.ok ? scope.scope.baseline.branch : null,
             eligibleFiles: scope.ok ? scope.scope.files.length : 0,
             boundaryInfo: new Map(draft.candidates.map((c) => [c.candidateId, { path: c.path, line: c.source.range.startLine, tr: c.tr }])),
+            notInReview: ((root) => (root.ok ? Math.max(0, root.extraction.candidates.length - draft.candidates.length) : null))(ctx.extractionStore.lookup(draft.extraction.rootExtractionId)),
             planKey: null,
             replacementPlanId: null,
             replacementIssues: [],

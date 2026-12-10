@@ -155,7 +155,7 @@ The 38-tool surface is unchanged. Every tool's input schema is now strict (`addi
 
 | Tool | Input | Effect | Output |
 |---|---|---|---|
-| `localization_execute_api_submission` | `{ operationId, expectedPayloadSha256 }` | Host dialog → one POST of the exact retained JSON to the operation's bound allowlisted endpoint | `outcome` SENT / NOT_SENT (accepted, but the transport provably sent nothing, e.g. VPN down) / REFUSED, `reason`, operation summary, `api` {classification, mutationOutcome, httpStatus, notes, counts}, per-record states, `retryPermitted: false` |
+| `localization_execute_api_submission` | `{ operationId, expectedPayloadSha256 }` | Host dialog → one POST of the exact retained JSON to the operation's bound allowlisted endpoint | `outcome` SENT / NOT_SENT (accepted, but the transport provably sent nothing, e.g. VPN down) / REFUSED, `reason`, operation summary, `api` {classification, mutationOutcome, httpStatus, notes, counts}, per-record states, `rawResponse` {status AVAILABLE/NOT_RECEIVED/TOO_LARGE_TO_DISPLAY/NOT_UTF8, bytes, text} (the body exactly as received, ≤ 256 KiB shown, never cut; structured content only — the text content names only its size), `retryPermitted: false` |
 | `localization_record_manual_response` | `{ operationId, expectedPayloadSha256, responseJson ≤ 1 MB }` | Parses the pasted response against the exact payload; host dialog confirms its origin; records MANUAL_RESPONSE_CONFIRMED / REMOTE_PARTIAL (e.g. a TR-only response = coverage limitation); refused before the dialog if invalid, not a success, or no returned record matches any key/tenantId/storeId; sends nothing | `outcome` RECORDED/REFUSED, `analysis`, records, `requestSent: false` |
 | `localization_execute_source_replacement` | `{ operationId, replacementPlanId, expectedReplacementFingerprint }` | Host dialog → the exact bound diff written once with the owner writer policy | `outcome` EXECUTED/REFUSED, per-file outcomes, `gitMetadataUnchanged` |
 
@@ -310,3 +310,8 @@ The server treats app-only tools as **untrusted callers** too (the server cannot
 
 - Resource `ui://localization-mcp/review` (`text/html;profile=mcp-app`) — single-file review app, CSP: no external domains, `connect-src 'none'`.
 - No MCP prompts are planned initially. A prompt such as "Localize my current changes" may be added in PHASE 11 for discoverability [FUTURE, optional].
+
+### Compact review additions (PHASE 12.1)
+- Review state `extraction.notInReview`: occurrences of the root extraction left out of the review before it opened (null when unknown); the view shows "N detected texts could not be localized and are not included".
+- `localization_execute_api_submission.rawResponse` (above). The API dialog also names the dynamic-key residual risk when it applies (OD-059).
+- No tool was added or removed (41).

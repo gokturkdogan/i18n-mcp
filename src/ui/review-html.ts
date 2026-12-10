@@ -13,58 +13,65 @@ import { REVIEW_VIEW_SCRIPT } from "./review-view.js";
  */
 
 export const REVIEW_URI = "ui://localization-mcp/review";
-export const REVIEW_NOTICE = "Nothing is sent or written without your confirmation in the host dialog. Sending upserts (updates existing remote keys).";
+export const REVIEW_NOTICE = "Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).";
 
 const EXTRA_STYLES = `
-body { overflow-wrap: anywhere; }
-/* Compact layout: a few bounded areas scroll internally (max-height, never a fixed height); headings, counts and
-   buttons stay outside them; text wraps instead of overflowing horizontally; nothing is truncated. */
+/* Compact everyday review (PHASE 12.1): one column, tight spacing; technical detail lives in the server, the tools and
+   collapsed secondary sections. Bounded areas scroll internally with max-height; nothing is truncated. */
+body { padding: 8px; overflow-wrap: anywhere; }
+h1 { font-size: 14px; margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+h2 { font-size: 11px; margin: 0; letter-spacing: .04em; }
+section { margin-top: 10px; }
+.sec-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.sec-head .grow { flex: 1 1 auto; }
+.count { font-size: 12px; font-weight: 400; color: var(--muted); }
+.status { font-size: 12px; color: var(--muted); }
+.status.err, .err { color: var(--bad); }
+.note { font-size: 12px; margin: 4px 0 0; color: var(--warn-fg); }
+.small { font-size: 12px; }
+.hint { font-size: 11px; color: var(--muted); margin: 4px 0 0; }
+p { margin: 4px 0; }
+button { padding: 4px 10px; }
+button.secondary, button.link { background: transparent; color: var(--accent); }
+button.link { border: none; padding: 0 2px; font-size: 12px; text-decoration: underline; }
+button.primary { width: 100%; padding: 7px 10px; font-weight: 600; }
 .scroll-box { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .scroll-box::-webkit-scrollbar { width: 8px; height: 8px; }
 .scroll-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 .scroll-box::-webkit-scrollbar-track { background: transparent; }
-#entries-scroll { max-height: 220px; }
-#replacement-files { max-height: 220px; padding: 0 6px; }
-#replacement-files:empty, #op-detail:empty { display: none; }
-#op-detail { max-height: 160px; margin: 4px 0; padding: 4px 6px 4px 22px; }
-textarea.json-out { min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-#api-response { max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 8px; background: var(--code-bg); }
-#manual-response { min-height: 72px; max-height: 160px; resize: vertical; }
-pre.diff { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; border: none; border-radius: 0; padding: 4px 0; background: transparent; }
-/* Single-line values that wrap instead of scrolling sideways (keys, English, endpoint URL); Enter adds no line. */
-textarea.wrap-field { display: block; width: 100%; min-height: 0; height: auto; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 4px; background: var(--bg); }
+#entries-scroll { max-height: 220px; margin-top: 6px; }
+ul.entries { list-style: none; margin: 0; padding: 0; }
+li.entry { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 6px; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+li.entry:last-child { border-bottom: none; }
+li.entry input[type=checkbox] { margin: 4px 0 0; }
+li.entry .fields { display: grid; gap: 3px; min-width: 0; }
+li.entry .tr-value { font-weight: 600; }
+li.entry .lang { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px; }
+li.entry .lang > span { font-size: 10px; color: var(--muted); }
+li.entry.off .fields { color: var(--muted); }
+textarea.wrap-field { display: block; width: 100%; min-height: 0; height: auto; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg); box-sizing: border-box; }
 textarea.wrap-field.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-#entries-table { table-layout: fixed; }
-#entries-table col.c-use { width: 34px; } #entries-table col.c-loc { width: 18%; } #entries-table col.c-tr { width: 18%; } #entries-table col.c-key { width: 23%; } #entries-table col.c-en { width: 20%; }
-#entries-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); border-top: none; }
-@media (max-width: 560px) {
-  /* Narrow chat panels: each entry becomes a compact two-column card (no horizontal scrolling). */
-  #entries-table, #entries-table tbody { display: block; width: 100%; }
-  #entries-table colgroup, #entries-table thead { display: none; }
-  #entries-table tr { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 6px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
-  #entries-table td { display: block; border: none; padding: 0; min-width: 0; }
-  #entries-table td.use-cell { grid-row: 1 / span 2; padding-top: 2px; }
-  #entries-table td.key-cell, #entries-table td.en-cell, #entries-table td.status-cell { grid-column: 1 / -1; }
-  #entries-table td.key-cell, #entries-table td.en-cell { display: flex; align-items: center; gap: 6px; }
-  #entries-table td.key-cell::before, #entries-table td.en-cell::before { content: attr(data-label); flex: 0 0 48px; font-size: 11px; color: var(--muted); }
-  #entries-table td:empty { display: none; }
-  #entries-table .cid { display: none; }
-}
-
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 8px; background: var(--code-bg); }
+textarea.wrap-field.invalid { border-color: var(--bad); }
+.stores { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.stores label { gap: 4px; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 12px; padding: 0 2px 0 8px; background: var(--code-bg); font-size: 12px; }
 .chip button { padding: 0 6px; background: transparent; color: var(--fg); border: none; }
+#tag-input { font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--fg); width: 9em; min-width: 0; }
+#tag-add { padding: 0 8px; border-radius: 12px; }
+textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 6px; box-sizing: border-box; }
+textarea.json-out { min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+#api-response, #api-check { max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 6px; background: var(--code-bg); }
+#manual-response { min-height: 56px; max-height: 160px; resize: vertical; }
+#replacement-files { max-height: 220px; padding: 0 6px; }
+#op-detail { max-height: 160px; margin: 4px 0; padding: 4px 6px 4px 22px; }
+#replacement-files:empty, #op-detail:empty { display: none; }
+pre.diff { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; border: none; border-radius: 0; padding: 4px 0; background: transparent; }
+details { margin-top: 8px; }
+details > summary { cursor: pointer; font-size: 12px; color: var(--accent); }
+details[open] > summary { margin-bottom: 4px; }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-input[type=text], input[type=url] { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; box-sizing: border-box; }
-textarea { width: 100%; min-height: 200px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: var(--code-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 8px; box-sizing: border-box; }
-button.secondary { background: transparent; color: var(--accent); }
-.small { font-size: 12px; }
-.tr-value { font-weight: 600; }
-.reason { color: #c0392b; }
-.status-LOCALLY_VALIDATED { color: #1e8449; }
-.status-REJECTED, .status-UNRESOLVED { color: #c0392b; }
-table { width: 100%; border-collapse: collapse; }
-td { vertical-align: top; padding: 4px; border-bottom: 1px solid var(--border); }
+.tone-ok { color: var(--ok); font-weight: 600; } .tone-warn { color: var(--warn-fg); font-weight: 600; } .tone-bad { color: var(--bad); font-weight: 600; }
 ul.plain { margin: 4px 0; padding-left: 18px; }
 `;
 
@@ -79,77 +86,82 @@ export function buildReviewHtml(): string {
 <style>${STYLES}${EXTRA_STYLES}</style>
 </head>
 <body>
-<h1>Localization MCP — Localization Review</h1>
-<p class="notice" role="note">${escapeHtml(REVIEW_NOTICE)}</p>
-<p class="mono small" id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
-<p class="mono small" id="state-build">Server state build: not loaded</p>
-<p id="status" class="mono small" aria-live="polite"></p>
-<p class="notice" id="stale" role="alert" hidden></p>
+<h1>Localization <span class="count" id="entries-count">—</span> <span class="status" id="status" aria-live="polite"></span></h1>
+<p class="notice small" id="stale" role="alert" hidden></p>
+<p class="note" id="left-out" hidden></p>
+<div class="scroll-box" id="entries-scroll"><ul class="entries" id="entries" aria-label="Localization entries"></ul></div>
 
-<h2>A. Repository and scope</h2>
-<p class="mono" id="repo">—</p>
-<p class="small" id="scope-counts"></p>
-<ul class="plain small" id="warnings"></ul>
+<section aria-labelledby="h-stores">
+<div class="sec-head"><h2 id="h-stores">Stores</h2><button type="button" class="link" id="select-all" disabled>Select all</button></div>
+<div class="stores" id="brands"></div>
+</section>
 
-<h2>B. Localization entries</h2>
-<p class="mono small" id="entries-count">—</p>
-<p class="muted small">Turkish values are read-only (server-owned). Edit keys and English, then Apply: the server validates them. Unticking an occurrence narrows the review; nothing outside the original eligible occurrences can be added.</p>
-<div class="scroll-box" id="entries-scroll"><table id="entries-table"><colgroup><col class="c-use"><col class="c-loc"><col class="c-tr"><col class="c-key"><col class="c-en"><col></colgroup><thead><tr><th>Use</th><th>Location</th><th>Turkish (read-only)</th><th>Key</th><th>English</th><th>Validation</th></tr></thead><tbody id="entries"></tbody></table></div>
-<div class="row"><button type="button" id="apply" disabled>Apply edits</button><button type="button" class="secondary" id="discard" disabled>Discard edits</button><span class="muted small" id="edit-status"></span></div>
+<section aria-labelledby="h-tags">
+<div class="sec-head"><h2 id="h-tags">Tags</h2></div>
+<div class="chips"><span class="chips" id="tags" aria-live="polite"></span><input type="text" id="tag-input" placeholder="Add tag" aria-label="Add tags (Enter, comma or space separated)" disabled><button type="button" id="tag-add" class="secondary" aria-label="Add tag" disabled>+</button></div>
+<p class="err small" id="tag-message"></p>
+</section>
 
-<h2>C. Target brands</h2>
-<label><input type="checkbox" id="select-all" disabled> <strong>Select All</strong></label>
-<div class="brands" id="brands"></div>
-
-<h2>D. Localization tags</h2>
-<div class="row"><input type="text" id="tag-input" placeholder="atlas, cop_locales — Enter, comma or space separated" aria-label="Add tags" disabled><button type="button" id="tag-add" disabled>Add</button></div>
-<div class="chips" id="tags" aria-live="polite"></div>
-<p class="muted small" id="tag-message"></p>
-
-<h2>E. JSON payload (exact bulkupsert body)</h2>
-<p class="mono" id="counts">—</p>
+<section aria-labelledby="h-json">
+<div class="sec-head"><h2 id="h-json">JSON Output</h2><span class="count grow" id="counts"></span><span class="hint" id="copy-status" aria-live="polite"></span><button type="button" id="copy" disabled>Copy</button></div>
 <textarea id="json" class="json-out" rows="2" readonly aria-label="Exact JSON payload (select to copy manually)"></textarea>
-<div class="row"><button type="button" id="copy" disabled>Copy JSON Payload</button><span id="copy-status" class="muted small" aria-live="polite"></span></div>
-<ul class="plain small" id="export-notes"></ul>
+</section>
 
-<h2>F. API endpoint</h2>
-<p class="small">Method: <span class="mono">POST</span> · headers <span class="mono">accept: */*</span>, <span class="mono">Content-Type: application/json</span></p>
-<div class="row"><textarea id="endpoint" class="wrap-field mono" rows="1" spellcheck="false" aria-label="API endpoint URL" disabled></textarea><button type="button" class="secondary" id="endpoint-reset" disabled>Reset to Default</button></div>
-<ul class="plain small mono" id="endpoint-status"></ul>
+<details id="api-settings">
+<summary>API settings</summary>
+<div class="row"><textarea id="endpoint" class="wrap-field mono" rows="1" spellcheck="false" aria-label="API endpoint URL" disabled></textarea><button type="button" class="secondary" id="endpoint-reset" disabled>Reset</button></div>
+<p class="hint" id="endpoint-status"></p>
+</details>
 
-<h2>G. Workflow</h2>
-<div class="row small"><label><input type="radio" name="mode" value="MANUAL_EXPORT" checked disabled> Manual Export</label><label><input type="radio" name="mode" value="DIRECT_API_SUBMISSION" disabled> Direct API Submission</label></div>
-<p><button type="button" id="direct" disabled>Send to API (POST, host-confirmed)</button> <span class="muted small" id="direct-reasons"></span></p>
-<p class="mono small" id="review-code"></p>
-<p><button type="button" id="confirm" disabled>Confirm review (host dialog)</button></p>
-<p class="small" id="confirm-status" aria-live="polite"></p>
-<p class="muted small" id="fallback-hint"></p>
+<section>
+<button type="button" class="primary" id="direct" disabled>Send Request</button>
+<p class="hint" id="direct-reasons">${escapeHtml(REVIEW_NOTICE)}</p>
+<p class="small" id="op-message" aria-live="polite"></p>
+</section>
 
-<h2>H. Source replacement preview (exact localization-only diff)</h2>
-<p class="muted small">Server-built preview of the exact source change. Existing localized expressions and unchanged text are never edited. Replacing requires a complete confirmed API response, the owner writer policy and your confirmation in the host dialog.</p>
-<p class="mono small" id="replacement-summary">—</p>
+<section id="api-response-section" hidden aria-labelledby="h-api">
+<div class="sec-head"><h2 id="h-api">API Response</h2></div>
+<p class="small" id="api-response-summary"></p>
+<div class="sec-head"><span class="hint grow" id="raw-label">Raw response (as received)</span><button type="button" class="secondary" id="copy-response" disabled>Copy Response</button></div>
+<pre class="mono small scroll-box" id="api-response" aria-label="Raw API response exactly as received (untrusted text)"></pre>
+<details id="api-check-details"><summary id="api-check-summary">Server check of each record</summary><pre class="mono small scroll-box" id="api-check" aria-label="Server's normalized validation of the response"></pre></details>
+</section>
+
+<section id="replace-section" hidden>
+<button type="button" class="secondary" id="replace-open">Replace Static Texts…</button> <span class="hint" id="replace-reason"></span>
+<div id="replace-review" hidden>
+<p class="small" id="replacement-summary"></p>
 <div class="scroll-box" id="replacement-files"></div>
 <ul class="plain small" id="replacement-blocked"></ul>
-<ul class="plain small mono" id="replacement-blockers"></ul>
-<p><button type="button" id="replace" disabled>Replace source text (host-confirmed)</button> <span class="muted small" id="replace-reason"></span></p>
+<button type="button" id="replace" disabled>Confirm replacement (host dialog)</button>
+</div>
+</section>
 
-<h2>I. Operation, API response and recovery</h2>
-<ul class="plain small mono" id="operation-summary"></ul>
-<div class="row"><button type="button" class="secondary" id="op-prepare" disabled>Prepare operation for the current payload</button></div>
-<h3>Manual export: paste the API response</h3>
-<p class="muted small" id="manual-reason"></p>
-<textarea id="manual-response" maxlength="1000000" aria-label="Paste the bulkupsert response JSON (validated against the exact exported payload; nothing is sent)" placeholder="{ &quot;data&quot;: { &quot;upsertedDataList&quot;: [ … ] }, &quot;isSuccess&quot;: true }" disabled></textarea>
-<div class="row"><button type="button" id="manual-validate" disabled>Validate pasted response (host-confirmed)</button></div>
-<div class="row"><button type="button" class="secondary" id="op-copy-historical" disabled>Copy retained JSON</button><button type="button" class="secondary" id="op-status" disabled>Inspect status</button><button type="button" class="secondary" id="op-recovery" disabled>Inspect recovery</button><span class="muted small" id="op-message" aria-live="polite"></span></div>
+<details id="manual-section" hidden>
+<summary>Manual submission</summary>
+<p class="hint">Copy above is for manual use only. To check a response you received, record the export first (this JSON is then never sent directly).</p>
+<div class="row"><button type="button" class="secondary" id="op-prepare" disabled>Record export &amp; copy JSON</button></div>
+<textarea id="manual-response" maxlength="1000000" aria-label="Paste the bulkupsert response JSON (validated against the exact exported payload; nothing is sent)" placeholder="Paste the API response here" disabled></textarea>
+<div class="row"><button type="button" class="secondary" id="manual-validate" disabled>Check response</button><span class="hint" id="manual-reason"></span></div>
+</details>
+
+<details id="recovery-section" hidden>
+<summary>Status &amp; recovery</summary>
+<ul class="plain small" id="operation-summary"></ul>
+<div class="row"><button type="button" class="secondary" id="op-status" disabled>Inspect status</button><button type="button" class="secondary" id="op-recovery" disabled>Inspect recovery</button><button type="button" class="secondary" id="op-copy-historical" disabled>Copy retained JSON</button></div>
 <textarea id="op-json" class="json-out" rows="2" readonly hidden aria-label="Retained historical JSON (select to copy manually)"></textarea>
 <ul class="plain small mono scroll-box" id="op-detail"></ul>
-<div id="api-response-section" hidden>
-<h3>API response</h3>
-<p class="mono small" id="api-response-summary"></p>
-<pre class="mono small scroll-box" id="api-response" aria-label="Result of the API request as validated by the server"></pre>
+</details>
+
+<div hidden id="diagnostics">
+<p id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
+<p id="state-build">Server state build: not loaded</p>
+<p id="review-code"></p>
+<p id="confirm-status"></p>
+<p id="fallback-hint"></p>
+<ul id="separation"></ul>
+<ul id="warnings"></ul>
 </div>
-<h3>Status dimensions</h3>
-<ul class="plain small mono" id="separation"></ul>
 
 <script type="module">
 ${loadInlinedAppBundle()}

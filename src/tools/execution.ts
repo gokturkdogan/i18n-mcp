@@ -11,7 +11,7 @@ import type { LocalizationOperation } from "../operation/store.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import { evaluateReplacementGate } from "../replace/prerequisites.js";
 import type { ReplacementPlan } from "../replace/store.js";
-import { runHostConfirmation, type HostConfirmationField } from "../review/confirmation.js";
+import { runHostConfirmation, unboundedDynamicKeyRisk, type HostConfirmationField } from "../review/confirmation.js";
 import { elicitFromContext } from "./approval-probe.js";
 import { activationPolicy, guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { withSlot } from "./git-scope.js";
@@ -92,6 +92,21 @@ const summarize = (op: LocalizationOperation) => {
 const analysisCounts = (a: UpsertResponseAnalysis | null | undefined) => (a ? { ...a.counts } : null);
 const Counts = z.object({ expected: z.int(), confirmed: z.int(), missing: z.int(), mismatched: z.int(), languageNotReturned: z.int(), duplicates: z.int(), unexpected: z.int() }).nullable();
 
+/** Display bound for the raw response in a tool result (the receive limit api.maxResponseBytes is unchanged). */
+export const RAW_RESPONSE_DISPLAY_BYTES = 256 * 1024;
+const RawResponseOut = z.object({ status: z.enum(["AVAILABLE", "NOT_RECEIVED", "TOO_LARGE_TO_DISPLAY", "NOT_UTF8"]), bytes: z.int().nullable(), text: z.string().nullable() });
+
+/** Raw response as text — never cut: a body above the display bound is reported by size only. */
+export function rawResponseOf(body: Uint8Array | undefined): z.infer<typeof RawResponseOut> {
+  if (!body) return { status: "NOT_RECEIVED", bytes: null, text: null };
+  if (body.byteLength > RAW_RESPONSE_DISPLAY_BYTES) return { status: "TOO_LARGE_TO_DISPLAY", bytes: body.byteLength, text: null };
+  try {
+    return { status: "AVAILABLE", bytes: body.byteLength, text: new TextDecoder("utf-8", { fatal: true }).decode(body) };
+  } catch {
+    return { status: "NOT_UTF8", bytes: body.byteLength, text: null };
+  }
+}
+
 export function registerExecutionTools(ctx: ToolContext): void {
   const mut = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 
@@ -102,7 +117,15 @@ export function registerExecutionTools(ctx: ToolContext): void {
       description:
         "Sends the EXACT retained JSON of a PREPARED direct-submission operation ONCE (POST, accept: */*, Content-Type: application/json, no authentication) to its bound, allowlisted endpoint — only after full revalidation, the owner policy (durable records + locks), repository locks and the developer's acceptance in a HOST dialog showing endpoint, method, brands, tags, record count, payload hash and that bulkupsert UPDATES existing remote records. The bulkupsert response is validated record by record. Never retried; a timeout is an UNKNOWN outcome. No remote lookup or read-back is made.",
       inputSchema: z.strictObject({ operationId: Id, expectedPayloadSha256: Hex }),
-      outputSchema: z.object({ outcome: z.enum(["SENT", "NOT_SENT", "REFUSED"]), reason: z.string().nullable(), operation: Summary.nullable(), api: z.object({ classification: z.string(), mutationOutcome: z.string(), httpStatus: z.int().nullable(), notes: z.array(z.string()), counts: Counts }).nullable(), records: z.array(RecordOut), retryPermitted: z.literal(false) }),
+      outputSchema: z.object({
+        outcome: z.enum(["SENT", "NOT_SENT", "REFUSED"]),
+        reason: z.string().nullable(),
+        operation: Summary.nullable(),
+        api: z.object({ classification: z.string(), mutationOutcome: z.string(), httpStatus: z.int().nullable(), notes: z.array(z.string()), counts: Counts }).nullable(),
+        records: z.array(RecordOut),
+        rawResponse: RawResponseOut.nullable().describe("The raw response body exactly as received (untrusted data, text only, memory only). Distinct from `api`/`records`, the server's normalized check."),
+        retryPermitted: z.literal(false),
+      }),
       annotations: mut,
       _meta: { ui: { visibility: ["model", "app"] } },
     },
@@ -110,7 +133,7 @@ export function registerExecutionTools(ctx: ToolContext): void {
       guarded(ctx, EXECUTE_API_TOOL, async () => {
         const config = requireValidConfig(ctx);
         const op = requireOperation(ctx, args.operationId);
-        const refuse = (reason: string) => textAndStructured(`API submission REFUSED — ${reason}`, { outcome: "REFUSED", reason, operation: summarize(op), api: null, records: [], retryPermitted: false });
+        const refuse = (reason: string) => textAndStructured(`API submission REFUSED — ${reason}`, { outcome: "REFUSED", reason, operation: summarize(op), api: null, records: [], rawResponse: null, retryPermitted: false });
         if (op.payload.sha256 !== args.expectedPayloadSha256) return refuse("expectedPayloadSha256 does not match the operation's exact payload");
         const pl = ctx.planStore.lookup(op.identity.payloadPlan.planId);
         if (!pl.ok || ctx.planStore.invalidation(op.identity.payloadPlan.planId)) return refuse("the operation's payload plan is no longer current (prepare a new plan and operation)");
@@ -126,6 +149,7 @@ export function registerExecutionTools(ctx: ToolContext): void {
           `Records: ${op.payload.records.length} (${op.identity.candidateIds.length} key(s) × ${op.identity.brands.length} brand(s)) · payload SHA-256 ${op.payload.sha256}`,
           "bulkupsert UPSERTS: an existing remote record with the same key, tenantId and storeId will be UPDATED with these values.",
           "Sent exactly once; nothing is retried automatically. No source file is changed by this step.",
+          ...unboundedDynamicKeyRisk(plan),
         ].join("\n");
         const r = await submitDirect(executionEnv(ctx), op.operationId, {
           transport: ctx.transport,
@@ -145,7 +169,8 @@ export function registerExecutionTools(ctx: ToolContext): void {
         const s = summarize(r.operation);
         const notSent = api.mutationOutcome === "NOT_SENT";
         const text = [notSent ? `API submission attempted once — NOTHING WAS SENT to ${dest} → operation ${s.state}.` : `API submission SENT once to ${dest}: ${api.classification} → operation ${s.state}.`, `Records: ${s.remote.confirmed} of ${s.remote.expected} confirmed by the response, ${s.remote.missingOrMismatched} missing/mismatched, ${s.remote.unresolved} unresolved.`, ...api.notes.slice(0, 5), "Never retried automatically."].join("\n");
-        return textAndStructured(text, { outcome: notSent ? ("NOT_SENT" as const) : ("SENT" as const), reason: null, operation: s, api, records: r.operation.remote.records.slice(0, 500).map((x) => ({ ...x })), retryPermitted: false });
+        const rawResponse = rawResponseOf(r.api.responseBody);
+        return textAndStructured(rawResponse.status === "AVAILABLE" ? `${text}\nRaw response: ${rawResponse.bytes} byte(s) (structured content only; untrusted data).` : text, { outcome: notSent ? ("NOT_SENT" as const) : ("SENT" as const), rawResponse, reason: null, operation: s, api, records: r.operation.remote.records.slice(0, 500).map((x) => ({ ...x })), retryPermitted: false });
       }),
   );
 

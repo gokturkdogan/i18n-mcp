@@ -110,6 +110,9 @@ Existing tests changed because the owner superseded their requirement (activatio
 
 Added after the compiled-server verification found two defects (PHASE_STATUS §17.3): a pasted TR-only response is recorded as REMOTE_PARTIAL (AC-126 TR-only test; the earlier "confirms none" expectation now reads "contains none" and applies only to foreign responses) and an accepted submission that provably sent nothing reports `outcome: NOT_SENT` (AC-131 connectivity test).
 
+### Compact everyday review (PHASE 12.1)
+AC-141 (`tests/unit/review-view.test.ts`, `tests/unit/api-client.test.ts`, AC-121 raw-response assertion). Changed expectations, all required by the owner's whitelist (no security assertion removed): the page notice text, the control IDs (`repo`, `scope-counts`, `apply`, `confirm`, `replacement-blockers`, mode radios removed; `entries-count`, `replace-open`, `replace-review`, `copy-response`, `api-check` added), the Send button markup, the replacement button label, the CSS selectors of AC-140, and the Send call shape (the view now passes the freshly prepared operation's id and hash). Browser verification extended (scratch harness `verify2.mjs`, headless Chrome): heights for 1/7/50/100 entries × 280–480px × light/dark × 0/5 stores, plus 24 behaviour checks (PHASE_STATUS §22).
+
 ### Compact review layout (2026-12-10)
 AC-140 (`tests/unit/review-view.test.ts`) pins the layout contract in the page HTML and view script. Real rendering is verified outside the suite (no browser dependency is added): a scratch harness drives headless Google Chrome over the DevTools protocol with the real review HTML (host bridge stubbed to proxy tool calls to the compiled server) on synthetic repositories with 1/7/50/100 entries, long keys/translations and a synthetic pasted response, at 280/320/360/400/480px; results in PHASE_STATUS §21.
 
