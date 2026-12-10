@@ -1,8 +1,6 @@
-import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { describe, expect, it } from "vitest";
 import { createBrowserLauncher, isLaunchableReviewUrl, launcherFor } from "../../src/browser/launch.js";
 import { admitRequest, pageCsp, securityHeaders, type RequestFacts } from "../../src/browser/request-guard.js";
-import { evaluateExecutionHost } from "../../src/operation/execution-host.js";
 
 const PORT = 51234;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -66,27 +64,5 @@ describe("REQ-SEC-015 default-browser launcher (AC-148)", () => {
   it("AC-148 an invalid URL is refused before any process is started", async () => {
     const launch = createBrowserLauncher({ platform: "darwin", systemRoot: undefined });
     await expect(launch("https://attacker.example/", PORT)).resolves.toMatchObject({ status: "REFUSED" });
-  });
-});
-
-describe("REQ-ACT-007 execution host gate (AC-147)", () => {
-  const apps = { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } };
-  it("AC-147 nothing may execute while the owner approved no host (the default)", () => {
-    expect(evaluateExecutionHost({ clientName: "cursor", capabilities: apps, approvedHosts: [] })).toMatchObject({ allowed: false });
-  });
-  it("AC-147 Claude Code (form elicitation, no MCP Apps) is refused even when the owner lists it", () => {
-    const claudeCode = { roots: { listChanged: true }, elicitation: { form: {}, url: {} } };
-    const d = evaluateExecutionHost({ clientName: "claude-code", capabilities: claudeCode, approvedHosts: ["claude-code"] });
-    expect(d.allowed).toBe(false);
-    expect(d.reason).toMatch(/MCP Apps/);
-  });
-  it("AC-147 a spoofed name alone or spoofed capabilities alone are insufficient", () => {
-    expect(evaluateExecutionHost({ clientName: "approved-host", capabilities: { elicitation: { form: {} } }, approvedHosts: ["approved-host"] }).allowed).toBe(false);
-    expect(evaluateExecutionHost({ clientName: "unknown", capabilities: apps, approvedHosts: ["approved-host"] }).allowed).toBe(false);
-    expect(evaluateExecutionHost({ clientName: undefined, capabilities: apps, approvedHosts: ["approved-host"] }).allowed).toBe(false);
-    expect(evaluateExecutionHost({ clientName: "approved-host", capabilities: { extensions: apps.extensions }, approvedHosts: ["approved-host"] }).allowed).toBe(false);
-  });
-  it("AC-147 an owner-approved MCP Apps host with form elicitation passes the gate (all other gates still apply)", () => {
-    expect(evaluateExecutionHost({ clientName: "approved-host", capabilities: apps, approvedHosts: ["approved-host"] })).toMatchObject({ allowed: true, client: "approved-host" });
   });
 });

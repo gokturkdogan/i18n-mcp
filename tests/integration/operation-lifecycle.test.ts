@@ -3,25 +3,26 @@ import { chmodSync, cpSync, readdirSync, readFileSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
-import { replaceSource } from "../../src/operation/executor.js";
+import { replaceSource, submitDirect } from "../../src/operation/executor.js";
 import { executeReplacementPlan } from "../../src/replace/writer.js";
 import { classifyStoredManifests, type ManifestStore } from "../../src/operation/manifest.js";
 import { acquireStateLock, createDurableManifestStore, releaseStateLock } from "../../src/operation/state-dir.js";
 import type { LocalizationOperation } from "../../src/operation/store.js";
-import { executionEnv } from "../../src/tools/execution.js";
+import { directSubmissionGate, executionEnv } from "../../src/tools/execution.js";
+import { validatePlanFully } from "../../src/tools/payload-plan.js";
 import { validateReplacementFully } from "../../src/tools/source-diff.js";
 import { activatedHarness, startTestApiServer, upsertResponse, type DialogAnswer } from "../helpers/bulkupsert-server.js";
 import * as C from "../helpers/replace-cases.js";
-import { call, pipeline, prepareDiff, replaceRepo, REPLACE_BASELINE } from "../helpers/replace-fixture.js";
-import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
-import { blockedAttempts } from "../setup/network-guard.js";
+import { call, pipeline, prepareDiff, replaceRepo } from "../helpers/replace-fixture.js";
+import { isolatedGitHome, makeTempDir, snapshotRepo } from "../helpers/temp-repo.js";
+import { CARD, KEYS, PD, PD_CHANGED, read } from "../helpers/one-click.js";
 
 /**
- * Activation milestone — the REAL execution path through the MCP tools: real Node.js transport (TEST-ONLY loopback
- * permission) against an isolated loopback server speaking the owner-supplied bulkupsert contract, host dialogs answered
- * by the test host, owner policy and destinations file in a temporary config directory, durable records and locks in a
- * temporary state directory, synthetic Nuxt repositories. Nothing here contacts a real host (network guard).
- * Supersedes the operations/security hardening synthetic-harness lifecycle tests (their scenarios are kept below on the real path).
+ * The execution ENGINE behind one-click Send Request (src/operation/executor.ts) at the executor boundary: real Node.js
+ * transport (TEST-ONLY loopback permission) against an isolated loopback server speaking the owner-supplied bulkupsert
+ * contract, durable records and locks in a temporary state directory, synthetic Nuxt repositories. The one-click service
+ * calls exactly these functions after a Send Request click; the click path itself is covered in one-click.test.ts.
+ * Nothing here contacts a real host (network guard).
  */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
@@ -29,20 +30,7 @@ const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
-const PD = "app/components/product/ProductDetail.vue";
-const CARD = "app/components/promo/PromoCard.vue";
-const KEYS: Record<string, [string, string]> = { "Ücretsiz Kargo": ["productDetail.delivery.freeShipping", "Free Shipping"], Keşfet: ["productDetail.actions.discover", "Discover"], "Ürün Ara": ["productDetail.search.placeholder", "Search products"] };
-const PD_CHANGED = (REPLACE_BASELINE[PD] as string).replace("    <p>Ürün Açıklaması</p>\n", '    <p>Ürün Açıklaması</p>\n    <p>Ücretsiz Kargo</p>\n    <button>Keşfet</button>\n    <input placeholder="Ürün Ara">\n');
-const read = (repo: FixtureRepo, rel: string): string => readFileSync(join(repo.root, rel), "utf8");
 
-interface Sent {
-  outcome: string;
-  reason: string | null;
-  operation: { state: string; remote: { outcome: string; confirmed: number; expected: number; missingOrMismatched: number } } | null;
-  api: { classification: string; mutationOutcome: string; httpStatus: number | null; counts: { confirmed: number } | null } | null;
-  records: Array<{ key: string; tenantId: number; storeId: number; state: string }>;
-  rawResponse?: { status: string; bytes: number | null; text: string | null } | null;
-}
 
 async function setup(o: { withCard?: boolean; mode?: "DIRECT_API_SUBMISSION" | "MANUAL_EXPORT"; answers?: DialogAnswer[]; activation?: Record<string, string>; endpoint?: (url: string) => string } = {}) {
   const api = await startTestApiServer();
@@ -67,151 +55,84 @@ async function setup(o: { withCard?: boolean; mode?: "DIRECT_API_SUBMISSION" | "
     if (!f.ok) throw new Error("operation gone");
     return f.operation;
   };
-  const send = () => call<Sent>(h, "localization_execute_api_submission", { operationId: opId, expectedPayloadSha256: op().payload.sha256 });
-  const replace = () => call<{ outcome: string; reason: string | null; files: Array<{ path: string; outcome: string }>; gitMetadataUnchanged: boolean | null }>(h, "localization_execute_source_replacement", { operationId: opId, replacementPlanId: diff.replacementPlanId, expectedReplacementFingerprint: diff.fingerprint });
+  const cfg = h.context.loadedConfig.ok ? h.context.loadedConfig.config : (undefined as never);
+  // Exactly what the one-click service runs after a Send Request click (no dialog: the click authorized it).
+  const send = () => {
+    const pl = h.context.planStore.lookup(plan.planId);
+    if (!pl.ok) throw new Error("plan gone");
+    const gate = directSubmissionGate(h.context, pl.plan, { planCurrent: true, evidenceValid: true });
+    return submitDirect(executionEnv(h.context), opId, { transport: h.context.transport, destinationCanonical: gate.destination?.canonical ?? "", gateBlockers: gate.blockers, timeoutMs: cfg.api.timeoutMs, maxResponseBytes: cfg.api.maxResponseBytes, revalidate: async () => (await validatePlanFully(h.context, cfg, pl.plan)).map((x) => x.code), confirm: () => Promise.resolve({ ok: true as const }) });
+  };
+  const replace = () => replaceSource(executionEnv(h.context), opId, { replacementPlan: rpFound0(), root: repo.root, commonDir: join(repo.root, ".git"), maxFileBytes: cfg.scope.maxFileBytes, writerMode: cfg.activation.sourceWriter, revalidate: async () => (await validateReplacementFully(h.context, cfg, rpFound0())).map((x) => `${x.code}: ${x.detail}`), confirm: () => Promise.resolve({ ok: true as const }) });
+  const rpFound0 = () => {
+    const r = h.context.replacementStore.lookup(diff.replacementPlanId);
+    if (!r.ok) throw new Error("replacement plan gone");
+    return r.plan;
+  };
   const paste = (text: string) => call<{ outcome: string; reason: string | null; analysis: { outcome: string; counts: { confirmed: number; expected: number } | null } | null }>(h, "localization_record_manual_response", { operationId: opId, expectedPayloadSha256: op().payload.sha256, responseJson: text });
   const rpFound = h.context.replacementStore.lookup(diff.replacementPlanId);
   if (!rpFound.ok) throw new Error("replacement plan gone");
   return { api, h, dialogs, stateRoot, repo, p, plan, diff, rp: rpFound.plan, opId, op, send, replace, paste };
 }
 
-describe("Activation: direct API submission through the real transport (AC-121…AC-125)", { timeout: 300_000 }, () => {
-  it("AC-121 approved POST → exact request once (method, owner headers, exact body; no lookup, no read-back) → response confirms every record → separately approved replacement → exact source, Git untouched, JSON retained, nothing repeatable", async () => {
-    const f = await setup({ withCard: true });
-    const before = snapshotRepo(f.repo.root);
-    expect(f.api.requests).toHaveLength(0);
-    const s = await f.send();
-    expect(s.sc.outcome, s.text).toBe("SENT");
-    // Exactly one request ever reaches the API: the POST itself (no existence check before, no read-back after).
-    expect(f.api.requests).toHaveLength(1);
-    const req = f.api.requests[0];
-    expect(req?.method).toBe("POST");
-    expect(req?.path).toBe("/localization-api/api/Localization/bulkupsert");
-    expect(req?.headers.accept).toBe("*/*");
-    expect(req?.headers["content-type"]).toBe("application/json");
-    expect(req?.headers.authorization).toBeUndefined();
-    expect(req?.body).toBe(f.op().payload.json);
-    expect((JSON.parse(req?.body ?? "[]") as Array<{ lastModifiedId: number; tag: string[] }>).every((r) => r.lastModifiedId === 0 && r.tag.join(",") === "atlas,cop_locales")).toBe(true);
-    // The host dialog identified endpoint, method, brands, tags, record count, payload hash and the upsert effect.
-    const d = f.dialogs[0]?.message ?? "";
-    for (const part of [`POST ${f.api.url}`, "beymen", "network", "atlas, cop_locales", `payload SHA-256 ${f.op().payload.sha256}`, "UPSERTS"]) expect(d).toContain(part);
-    expect(f.op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" } });
-    expect(f.op().remote.records.every((r) => r.state === "CONFIRMED")).toBe(true);
-    // The raw response is returned as received (text, structured content only), apart from the normalized check.
-    expect(s.sc.rawResponse).toMatchObject({ status: "AVAILABLE", text: upsertResponse(f.op().payload.json) });
-    expect(s.sc.rawResponse?.bytes).toBe(Buffer.byteLength(upsertResponse(f.op().payload.json)));
-    expect(s.content.map((c) => c.text).join("\n")).not.toContain('"upsertedDataList"');
-    expect(snapshotRepo(f.repo.root)).toEqual(before); // sending never touches the repository
-    const r = await f.replace();
-    expect(r.sc.outcome, r.text).toBe("EXECUTED");
-    expect(f.dialogs[1]?.message).toContain(`fingerprint ${f.diff.fingerprint}`);
-    expect(f.dialogs[1]?.message).toContain("in-place write per file");
-    expect(f.op()).toMatchObject({ state: "COMPLETED", replacement: { status: "COMPLETE", gitMetadataUnchanged: true } });
-    expect(read(f.repo, PD)).toContain("<p>{{ t('productDetail.delivery.freeShipping') }}</p>");
-    expect(read(f.repo, PD)).toContain("<h2>{{ t('productDetail.info.title') }}</h2>\n    <p>Ürün Açıklaması</p>");
-    expect(read(f.repo, CARD)).toContain("<span>{{ t('promoCard.badge.label') }}</span>");
-    const after = snapshotRepo(f.repo.root);
-    expect(Object.keys(after).filter((k) => after[k] !== before[k] && k !== "#status").sort()).toEqual([PD, CARD]);
-    expect(f.api.requests).toHaveLength(1);
-    const payload = await call<{ json: string; historical: boolean; authorization: string }>(f.h, "localization_get_operation_payload", { operationId: f.opId });
-    expect(payload.content[0]?.text).toBe(f.op().payload.json);
-    expect(payload.sc).toMatchObject({ historical: true, authorization: "none" });
-    expect((await f.send()).sc.outcome).toBe("REFUSED");
-    expect((await f.replace()).sc.outcome).toBe("REFUSED");
-    expect(f.api.requests).toHaveLength(1);
-    // Durable value-free operation record in the owner-enabled state directory.
-    const files = readdirSync(join(f.stateRoot, "operations")).filter((n) => n.endsWith(".json"));
-    expect(files).toEqual([`${f.opId}.json`]);
-    const rec = readFileSync(join(f.stateRoot, "operations", files[0] as string), "utf8");
-    expect(rec).not.toContain("Ücretsiz Kargo");
-    expect(rec).not.toContain("Free Shipping");
-    expect(blockedAttempts).toEqual([]);
-  });
-
+describe("Executor: API response handling on the wire (AC-122, AC-123, AC-131)", { timeout: 300_000 }, () => {
   it("AC-122 response validation on the wire: reordered records and reordered tags confirm; missing records are PARTIAL and block replacement; no retry", async () => {
     const f = await setup();
     f.api.reply((req) => ({ status: 200, body: upsertResponse(req.body, { reverse: true }) }));
-    expect((await f.send()).sc.operation?.state).toBe("DIRECT_RESPONSE_CONFIRMED");
+    const ok = await f.send();
+    expect(ok.ok).toBe(true);
+    expect(f.op().state).toBe("DIRECT_RESPONSE_CONFIRMED");
     const g = await setup();
     g.api.reply((req) => ({ status: 200, body: upsertResponse(req.body, { drop: (r) => r.tenantId === 2 }) }));
     const s = await g.send();
-    expect(s.sc).toMatchObject({ outcome: "SENT", api: { classification: "INCOMPLETE_RESPONSE", mutationOutcome: "PARTIAL" }, operation: { state: "REMOTE_PARTIAL", remote: { confirmed: 3, expected: 6 } } });
-    expect(s.sc.records.filter((x) => x.state === "MISSING_IN_RESPONSE").map((x) => `${x.tenantId}/${x.storeId}`)).toEqual(["2/3", "2/3", "2/3"]);
-    expect((await g.replace()).sc.reason).toMatch(/R3 Complete confirmed bulkupsert response/);
-    expect((await g.send()).sc.outcome).toBe("REFUSED");
+    expect(s.ok && s.api.classification).toBe("INCOMPLETE_RESPONSE");
+    expect(g.op()).toMatchObject({ state: "REMOTE_PARTIAL", remote: { outcome: "INCOMPLETE" } });
+    expect(g.op().remote.records.filter((x) => x.state === "MISSING_IN_RESPONSE").map((x) => `${x.tenantId}/${x.storeId}`)).toEqual(["2/3", "2/3", "2/3"]);
+    const r = await g.replace();
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toMatch(/complete confirmed bulkupsert response/);
+    expect(read(g.repo, PD)).toBe(PD_CHANGED);
+    expect((await g.send()).ok).toBe(false);
     expect(g.api.requests).toHaveLength(1);
   });
 
-  it("AC-123 timeout and redirect are UNKNOWN outcomes, never retried; a developer-pasted complete response after an independent resubmission resolves the timeout", async () => {
+  it("AC-123 timeout and redirect are UNKNOWN outcomes, never retried; a developer-pasted complete response (host dialog, manual path) is recorded without any request", async () => {
     const f = await setup();
     f.api.reply(() => "HANG");
     const s = await f.send();
-    expect(s.sc).toMatchObject({ outcome: "SENT", api: { classification: "TIMEOUT", mutationOutcome: "UNKNOWN" }, operation: { state: "REMOTE_OUTCOME_UNKNOWN" } });
-    expect((await f.send()).sc.outcome).toBe("REFUSED");
+    expect(s.ok && s.api).toMatchObject({ classification: "TIMEOUT", mutationOutcome: "UNKNOWN" });
+    expect(f.op().state).toBe("REMOTE_OUTCOME_UNKNOWN");
+    expect((await f.send()).ok).toBe(false);
     expect(f.api.requests).toHaveLength(1);
     const pasted = await f.paste(upsertResponse(f.op().payload.json));
     expect(pasted.sc.outcome, pasted.text).toBe("RECORDED");
     expect(f.op()).toMatchObject({ state: "MANUAL_RESPONSE_CONFIRMED", remote: { origin: "MANUAL_RESPONSE", outcome: "CONFIRMED" } });
     expect(f.api.requests).toHaveLength(1); // the paste sent nothing
+    const before = read(f.repo, PD);
+    const afterPaste = await f.replace(); // a pasted (manual) response never leads to source localization
+    expect(afterPaste.ok).toBe(false);
+    expect(!afterPaste.ok && afterPaste.reason).toMatch(/pasted \(manual\) response never changes source files/);
+    expect(read(f.repo, PD)).toBe(before);
     const g = await setup();
     g.api.reply(() => ({ status: 302, body: "", headers: { location: "http://127.0.0.1:1/elsewhere" } }));
-    expect((await g.send()).sc).toMatchObject({ api: { classification: "REDIRECT_REJECTED", mutationOutcome: "UNKNOWN" }, operation: { state: "REMOTE_OUTCOME_UNKNOWN" } });
+    const red = await g.send();
+    expect(red.ok && red.api).toMatchObject({ classification: "REDIRECT_REJECTED", mutationOutcome: "UNKNOWN" });
+    expect(g.op().state).toBe("REMOTE_OUTCOME_UNKNOWN");
     expect(g.api.requests).toHaveLength(1);
   });
 
-  it("AC-124 trusted approval: decline, cancel and an unticked box send nothing; the operation stays PREPARED; a later acceptance sends exactly once", async () => {
-    const f = await setup({ answers: ["decline", "cancel", "untick", "accept"] });
-    for (const outcome of ["declined", "cancelled", "accepted_unconfirmed"]) {
-      const s = await f.send();
-      expect(s.sc.outcome).toBe("REFUSED");
-      expect(s.sc.reason).toContain(`(${outcome})`);
-      expect(f.op().state).toBe("PREPARED");
-    }
-    expect(f.api.requests).toHaveLength(0);
-    expect((await f.send()).sc.outcome).toBe("SENT");
-    expect(f.api.requests).toHaveLength(1);
-    expect(f.dialogs).toHaveLength(4);
-  });
-
-  it("AC-125 destination and owner policy: a non-allowlisted endpoint, an edited endpoint (superseded plan), disabled durable records and a disabled writer all refuse without any request", async () => {
-    const f = await setup({ endpoint: () => "http://127.0.0.1:9/not-authorized" });
-    const s = await f.send();
-    expect(s.sc.reason).toMatch(/P6 .*allowlisted false/);
-    expect(f.dialogs).toHaveLength(0);
-    expect(f.api.requests).toHaveLength(0);
-    const g = await setup();
-    // Endpoint edit → a NEW plan supersedes the operation's plan: the old operation can never send.
-    const edited = await call(g.h, "localization_prepare_payload_plan", { draftId: g.p.draftId, draftRevision: g.p.revision, brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: `${g.api.url}?v=2` });
-    expect(edited.isError, edited.text).toBe(false);
-    expect((await g.send()).sc.reason).toMatch(/no longer current/);
-    expect(g.api.requests).toHaveLength(0);
-    const h = await setup({ activation: { stateDirectory: "DISABLED" } });
-    expect((await h.send()).sc.reason).toMatch(/P7 Durable operation records/);
-    expect(h.api.requests).toHaveLength(0);
-    const w = await setup({ activation: { sourceWriter: "DISABLED" } });
-    expect((await w.send()).sc.outcome).toBe("SENT");
-    expect((await w.replace()).sc.reason).toMatch(/R4 Owner source-writer policy/);
-    expect(read(w.repo, PD)).toBe(PD_CHANGED);
-  });
-});
-
-describe("Activation: connectivity failure before sending (AC-131)", { timeout: 300_000 }, () => {
-  it("AC-131 an unreachable destination (VPN down / connection refused) after host acceptance is reported as NOT_SENT — never as sent — with the VPN hint, the operation BLOCKED and no retry", async () => {
+  it("AC-131 an unreachable destination (VPN down / connection refused) is reported as NOT_SENT — never as sent — with the operation BLOCKED and no retry", async () => {
     const f = await setup();
     await f.api.close();
     const s = await f.send();
-    expect(s.sc).toMatchObject({ outcome: "NOT_SENT", api: { classification: "NOT_SENT", mutationOutcome: "NOT_SENT", httpStatus: null }, operation: { state: "BLOCKED" } });
-    expect(s.text).toMatch(/NOTHING WAS SENT/);
-    expect(s.text).not.toMatch(/SENT once/);
-    expect(s.text).toMatch(/VPN/);
-    expect(f.dialogs).toHaveLength(1);
-    expect((await f.send()).sc.outcome).toBe("REFUSED");
-    expect(f.dialogs).toHaveLength(1);
+    expect(s.ok && s.api).toMatchObject({ classification: "NOT_SENT", mutationOutcome: "NOT_SENT", httpStatus: null });
+    expect(f.op().state).toBe("BLOCKED");
+    expect((await f.send()).ok).toBe(false);
   });
 });
 
-describe("Activation: manual export, stale sources, locks, write-ahead records (AC-126…AC-128)", { timeout: 300_000 }, () => {
-  it("AC-126 manual export: exact JSON, wrong or failed responses rejected, a matching pasted response is host-confirmed (MANUAL_RESPONSE_CONFIRMED) without any request; replacement follows; nothing is sent", async () => {
+describe("Executor: manual export, stale sources, locks, write-ahead records (AC-126…AC-128)", { timeout: 300_000 }, () => {
+  it("AC-126 manual export: exact JSON, wrong or failed responses rejected, a matching pasted response is host-confirmed (MANUAL_RESPONSE_CONFIRMED) without any request; exported bytes are never sent directly", async () => {
     const f = await setup({ mode: "MANUAL_EXPORT" });
     expect((await f.paste(upsertResponse(f.op().payload.json))).sc.reason).toMatch(/export the operation's exact JSON first/);
     const exported = await call<{ json: string }>(f.h, "localization_get_operation_payload", { operationId: f.opId });
@@ -227,21 +148,19 @@ describe("Activation: manual export, stale sources, locks, write-ahead records (
     expect(f.dialogs[0]?.message).toContain("nothing is sent");
     expect(f.op()).toMatchObject({ state: "MANUAL_RESPONSE_CONFIRMED", remote: { origin: "MANUAL_RESPONSE" } });
     expect(f.api.requests).toHaveLength(0);
-    expect((await f.replace()).sc.outcome).toBe("EXECUTED");
-    expect(f.op().state).toBe("COMPLETED");
-    expect((await call(f.h, "localization_get_operation_payload", { operationId: f.opId })).content[0]?.text).toBe(f.op().payload.json);
+    // The payload ledger refuses direct submission of these exported bytes (a new operation for the same bytes).
+    const used = f.h.context.operationStore.payloadUse(f.op().payload.sha256);
+    expect(used.exportedBy).toContain(f.opId);
     expect(f.api.requests).toHaveLength(0);
   });
 
-  it("AC-126 a pasted TR-only response (the owner example's shape) is recorded as a coverage limitation — REMOTE_PARTIAL, LANGUAGE_NOT_RETURNED, replacement blocked — and a later complete pasted response confirms it; nothing is sent", async () => {
+  it("AC-126 a pasted TR-only response (the owner example's shape) is recorded as a coverage limitation — REMOTE_PARTIAL, LANGUAGE_NOT_RETURNED — and a later complete pasted response confirms it; nothing is sent", async () => {
     const f = await setup({ mode: "MANUAL_EXPORT" });
     await call(f.h, "localization_get_operation_payload", { operationId: f.opId });
     const trOnly = await f.paste(upsertResponse(f.op().payload.json, { languages: ["tr"] }));
     expect(trOnly.sc).toMatchObject({ outcome: "RECORDED", analysis: { outcome: "INCOMPLETE" } });
     expect(f.op()).toMatchObject({ state: "REMOTE_PARTIAL", remote: { outcome: "INCOMPLETE", origin: "MANUAL_RESPONSE" } });
     expect(new Set(f.op().remote.records.map((r) => r.state))).toEqual(new Set(["LANGUAGE_NOT_RETURNED"]));
-    expect((await f.replace()).sc.outcome).toBe("REFUSED");
-    expect(f.op().state).toBe("REMOTE_PARTIAL");
     const full = await f.paste(upsertResponse(f.op().payload.json, { reverse: true }));
     expect(full.sc).toMatchObject({ outcome: "RECORDED", analysis: { outcome: "CONFIRMED" } });
     expect(f.op().state).toBe("MANUAL_RESPONSE_CONFIRMED");
@@ -254,7 +173,8 @@ describe("Activation: manual export, stale sources, locks, write-ahead records (
     await f.send();
     writeFileSync(join(f.repo.root, PD), `${PD_CHANGED}<!-- later edit -->\n`);
     const r = await f.replace();
-    expect(r.sc.reason).toMatch(/stale source evidence/);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toMatch(/stale source evidence/);
     expect(f.op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", sourceEvidence: "STALE", remote: { outcome: "CONFIRMED" } });
     expect(read(f.repo, PD)).toBe(`${PD_CHANGED}<!-- later edit -->\n`);
     expect((await call(f.h, "localization_get_operation_payload", { operationId: f.opId })).content[0]?.text).toBe(f.op().payload.json);
@@ -267,10 +187,12 @@ describe("Activation: manual export, stale sources, locks, write-ahead records (
     if (!dir) throw new Error("state dir not open");
     const other = acquireStateLock(dir, f.op().identity.repository.commonDir, "another-process-operation", "SOURCE_REPLACEMENT");
     if (!other.ok) throw new Error("lock");
-    expect((await f.send()).sc.reason).toMatch(/repository lock not acquired \(HELD/);
+    const held = await f.send();
+    expect(held.ok).toBe(false);
+    expect(JSON.stringify(held)).toMatch(/repository lock not acquired \(HELD/);
     expect(f.api.requests).toHaveLength(0);
     releaseStateLock(dir, f.op().identity.repository.commonDir, other.token);
-    expect((await f.send()).sc.outcome).toBe("SENT");
+    expect((await f.send()).ok).toBe(true);
     const g = await setup();
     const failing: ManifestStore = {
       durability: "DURABLE_STATE_DIRECTORY_TEST",
@@ -280,7 +202,8 @@ describe("Activation: manual export, stale sources, locks, write-ahead records (
       loadAll: () => [],
     };
     g.h.context.manifestStore = failing;
-    expect((await g.send()).sc.reason).toMatch(/write-ahead operation record failed/);
+    const wa = await g.send();
+    expect(JSON.stringify(wa)).toMatch(/write-ahead operation record failed/);
     expect(g.op().state).toBe("BLOCKED");
     expect(g.api.requests).toHaveLength(0);
   });
@@ -289,7 +212,8 @@ describe("Activation: manual export, stale sources, locks, write-ahead records (
 describe("Activation: production writer (AC-129…AC-130)", { timeout: 400_000 }, () => {
   const confirmed = async (o: Parameters<typeof setup>[0] = {}) => {
     const f = await setup(o);
-    expect((await f.send()).sc.operation?.state).toBe("DIRECT_RESPONSE_CONFIRMED");
+    expect((await f.send()).ok).toBe(true);
+    expect(f.op().state).toBe("DIRECT_RESPONSE_CONFIRMED");
     const cfg = f.h.context.loadedConfig.ok ? f.h.context.loadedConfig.config : (undefined as never);
     const run = (extra: Partial<Parameters<typeof replaceSource>[2]> = {}) =>
       replaceSource(executionEnv(f.h.context), f.opId, { replacementPlan: f.rp, root: f.repo.root, commonDir: join(f.repo.root, ".git"), maxFileBytes: cfg.scope.maxFileBytes, writerMode: "IN_PLACE", revalidate: async () => (await validateReplacementFully(f.h.context, cfg, f.rp)).map((x) => x.code), confirm: () => Promise.resolve({ ok: true as const }), ...extra });
@@ -349,13 +273,13 @@ describe("Activation: production writer (AC-129…AC-130)", { timeout: 400_000 }
 
   it("AC-130 ATOMIC_SAME_DIRECTORY is refused before any modification (it would silently discard extended attributes, ACLs and file flags this server cannot inspect): R4 blocked, no dialog, no temporary file, file and inode unchanged, response kept, health reports the refusal", async () => {
     const f = await setup({ withCard: true, activation: { sourceWriter: "ATOMIC_SAME_DIRECTORY" } });
-    expect((await f.send()).sc.outcome).toBe("SENT");
+    expect((await f.send()).ok).toBe(true);
     const before = snapshotRepo(f.repo.root);
     const ino = statSync(join(f.repo.root, PD)).ino;
     const r = await f.replace();
-    expect(r.sc.outcome).toBe("REFUSED");
-    expect(r.sc.reason).toMatch(/R4 .*ATOMIC_SAME_DIRECTORY is refused before any modification.*extended attributes, ACLs and file flags/);
-    expect(f.dialogs).toHaveLength(1); // only the POST dialog; no replacement dialog, no authorization issued
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toMatch(/ATOMIC_SAME_DIRECTORY is refused before any modification.*extended attributes, ACLs and file flags/);
+    expect(f.dialogs).toHaveLength(0);
     expect(f.op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED" } });
     expect(f.op().replacement).toBeNull();
     expect(snapshotRepo(f.repo.root)).toEqual(before);
@@ -363,7 +287,7 @@ describe("Activation: production writer (AC-129…AC-130)", { timeout: 400_000 }
     for (const d of ["app/components/product", "app/components/promo"]) expect(readdirSync(join(f.repo.root, d)).filter((n) => n.includes(".lmcp-"))).toEqual([]);
     const h = await call<{ mutations: { sourceReplacement: string } }>(f.h, "localization_health", {});
     expect(h.sc.mutations.sourceReplacement).toBe("disabled");
-    expect(h.text).toMatch(/source replacement REFUSED \(ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE\)/);
+    expect(h.text).toMatch(/source writer REFUSED \(ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE\)/);
     // Defense in depth: the executor and the writer refuse the atomic mode on their own, before revalidation or authorization.
     let revalidated = false;
     const direct = await replaceSource(executionEnv(f.h.context), f.opId, { replacementPlan: f.rp, root: f.repo.root, commonDir: join(f.repo.root, ".git"), maxFileBytes: 1_000_000, writerMode: "ATOMIC_SAME_DIRECTORY", revalidate: () => { revalidated = true; return Promise.resolve([]); }, confirm: () => Promise.reject(new Error("no dialog expected")) });
@@ -386,9 +310,10 @@ describe("Activation: production writer (AC-129…AC-130)", { timeout: 400_000 }
     const aclBefore = acl();
     expect(aclBefore).toMatch(/everyone allow readattr/);
     const st0 = statSync(abs);
-    expect((await f.send()).sc.outcome).toBe("SENT");
+    expect((await f.send()).ok).toBe(true);
     const r = await f.replace();
-    expect(r.sc.outcome, r.text).toBe("EXECUTED");
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(f.op().state).toBe("COMPLETED");
     expect(read(f.repo, PD)).toContain("{{ t('productDetail.delivery.freeShipping') }}");
     const st1 = statSync(abs);
     expect({ ino: st1.ino, mode: st1.mode & 0o7777, uid: st1.uid, gid: st1.gid }).toEqual({ ino: st0.ino, mode: 0o640, uid: st0.uid, gid: st0.gid });

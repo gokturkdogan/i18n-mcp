@@ -50,7 +50,7 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
     const reachable = new Set([...importGraph(ENTRY)].map(rel));
     const compiled = new Set(allJs().map(rel));
     expect(compiled.has("operation/synthetic-executor.js")).toBe(false);
-    for (const m of ["server/create-server.js", "tools/execution.js", "operation/executor.js", "replace/writer.js", "api/client.js", "api/http-transport.js", "api/bulkupsert-response.js", "operation/state-dir.js", "diagnostics/prerequisites.js"]) expect(reachable.has(m), m).toBe(true);
+    for (const m of ["server/create-server.js", "tools/execution.js", "tools/one-click.js", "operation/executor.js", "replace/writer.js", "api/client.js", "api/http-transport.js", "api/bulkupsert-response.js", "operation/state-dir.js", "diagnostics/prerequisites.js"]) expect(reachable.has(m), m).toBe(true);
     // No forgotten compiled module outside the production graph.
     expect([...compiled].filter((m) => !reachable.has(m))).toEqual([]);
     // Who imports the mutation-capable modules (compiled graph): exactly the executor (writer, client send) and the
@@ -62,7 +62,9 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
       }).sort();
     expect(importersOf("replace/writer.js")).toEqual(["operation/executor.js"]);
     expect(importersOf("api/http-transport.js")).toEqual(["server/create-server.js"]);
-    expect(importersOf("operation/executor.js")).toEqual(["tools/execution.js"]);
+    // The executor: the one-click Send Request service (send + automatic replacement) and the manual-response tool.
+    expect(importersOf("operation/executor.js")).toEqual(["tools/execution.js", "tools/one-click.js"]);
+    expect(importersOf("tools/one-click.js")).toEqual(["tools/browser-review.js"]);
     expect(importersOf("operation/state-dir.js")).toEqual(["operation/executor.js", "server/create-server.js"]);
     // The Local Browser Review listener is started only by its tool adapter; the launcher only by the server wiring.
     expect(importersOf("browser/review-server.js")).toEqual(["tools/browser-review.js"]);
@@ -102,15 +104,15 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
     expect([...envNames].filter((n) => !documented.has(n)).sort()).toEqual([]);
   });
 
-  it("AC-114 (SEC-REACH-003) compiled server: 36 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
+  it("AC-114 (SEC-REACH-003) compiled server: 34 strict tools; no tool sends or writes (one-click Send Request only); only the manual-response tool records; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
     const home = makeTempDir("lmcp-reach-home-");
     const transport = new StdioClientTransport({ command: process.execPath, args: [ENTRY], env: { PATH: process.env.PATH ?? "", HOME: home, XDG_CONFIG_HOME: join(home, ".config"), APPDATA: join(home, "AppData") }, stderr: "pipe" });
     const client = new Client({ name: "reachability-audit", version: "0.0.0" });
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(36);
-      const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
+      expect(tools).toHaveLength(34);
+      const EXECUTION = ["localization_record_manual_response"];
       const forbiddenInput = /approv|confirm(ed)?$|force|authori[sz]|^state$|success|verified|^command|^cmd$|^shell|^patch|^diff$|^script|^headers?$|^method$|^body$|^content$|^bytes$|^filePath$|^ranges?$|^snippet/i;
       for (const t of tools) {
         expect(t.name).toMatch(/^localization_[a-z_]+$/);

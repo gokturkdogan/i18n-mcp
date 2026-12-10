@@ -11,9 +11,9 @@ import type { ReplacementPlan } from "./store.js";
  * Guarded internal replacement writer (REPLACEMENT_POLICY §10–§12).
  *
  * The only module allowed filesystem write primitives for target repositories. Its only importer is the operation
- * executor (`src/operation/executor.ts`), reached only through `localization_execute_source_replacement` after a
+ * executor (`src/operation/executor.ts`), reached only through the one-click Send Request (`src/tools/one-click.ts`) after a
  * confirmed bulkupsert response, full revalidation, the owner's writer policy (`activation.sourceWriter`, default
- * DISABLED) and a host-confirmed single-use SOURCE_REPLACEMENT authorization (static + compiled reachability tests).
+ * DISABLED) and an internal single-use SOURCE_REPLACEMENT authorization (static + compiled reachability tests).
  *
  * Order: eligibility → full revalidation (injected) → single-use authorization consumption (injected) → prepare EVERY
  * file (safe read, exact before hash, exact original slices, exact resulting hash, structural verification) → per file:

@@ -119,7 +119,8 @@ export function loadConfig(ctx: ConfigContext): LoadedConfig {
     return invalid(configPath, "Configuration failed validation.", issues);
   }
   const config = parsed.data;
-  if (!ownerOnly && (config.activation.stateDirectory !== "DISABLED" || config.activation.sourceWriter !== "DISABLED" || config.activation.executionHosts.length > 0)) {
+  if (config.activation.executionHosts.length > 0) warnings.push("activation.executionHosts is no longer used and is ignored: sending runs only through Send Request in the browser review.");
+  if (!ownerOnly && (config.activation.stateDirectory !== "DISABLED" || config.activation.sourceWriter !== "DISABLED")) {
     warnings.push("Owner activation policy IGNORED: the config file must be owned by the current user and not group- or world-writable (chmod 600); execution stays DISABLED.");
     config.activation = { stateDirectory: "DISABLED", sourceWriter: "DISABLED", executionHosts: [] };
   }

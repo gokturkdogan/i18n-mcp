@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Logger } from "../logging/logger.js";
 import { admitRequest, API_CSP, LOOPBACK_ADDRESS, pageCsp, securityHeaders } from "./request-guard.js";
-import type { BrowserSessions } from "./sessions.js";
+import type { BrowserSession, BrowserSessions } from "./sessions.js";
 
 /**
  * Local Browser Review listener: a temporary PRESENTATION transport for hosts that cannot render MCP Apps.
@@ -10,20 +10,31 @@ import type { BrowserSessions } from "./sessions.js";
  * - Built-in node:http only; bound to 127.0.0.1 on an OS-assigned port (never the wildcard address, never a LAN address).
  * - Started lazily for a prepared review, unref'd (it never keeps the MCP process alive) and stopped when no browser
  *   session or pending link needs it. The MCP stdio connection is unaffected.
- * - Serves exactly the review page and four narrow JSON endpoints (session exchange, review state, review update,
- *   close). No static files, no generic tool endpoint, no proxying, no CORS, no redirects.
+ * - Serves exactly the review page and five narrow JSON endpoints (session exchange, review state, review update,
+ *   Send Request, close). No static files, no generic tool endpoint, no proxying, no CORS, no redirects.
  * - Every request passes `admitRequest` (Host / Origin / method / path / content type) and, for the API, the session
  *   header. Bodies, header sizes, concurrency and request time are bounded.
- * - Review/edit/export only: no route can send an API request, record a response or write a source file.
+ * - Only the Send Request route of an EXECUTE session, with the single-use capability for the exact displayed plan, can
+ *   start an execution (the server-owned one-click service); every other route is review/edit/export only.
  */
+
+/** The authenticated browser session a request belongs to (its token never leaves this process except to the page). */
+export interface BrowserCaller {
+  token: string;
+  session: BrowserSession;
+}
 
 export interface BrowserReviewBackend {
   /** The review page with this response's CSP nonce. */
   page(nonce: string): string;
-  /** Current review state for the bound review session (CallToolResult-shaped JSON). */
-  state(reviewSessionId: string): Promise<Record<string, unknown>>;
-  /** Applies a validated update to the bound review session (CallToolResult-shaped JSON). */
-  update(reviewSessionId: string, body: unknown): Promise<Record<string, unknown>>;
+  /** Current review state for the caller's bound review session (CallToolResult-shaped JSON). */
+  state(caller: BrowserCaller): Promise<Record<string, unknown>>;
+  /** Applies a validated update to the caller's bound review session (CallToolResult-shaped JSON). */
+  update(caller: BrowserCaller, body: unknown): Promise<Record<string, unknown>>;
+  /** Send Request: consumes the caller's single-use execution capability and starts the one-click execution. */
+  execute(caller: BrowserCaller, body: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
+  /** True while a server-owned execution is running (the listener is then never stopped). */
+  busy(): boolean;
 }
 
 export interface ReviewServerOptions {
@@ -153,15 +164,21 @@ export async function startReviewServer(options: ReviewServerOptions): Promise<R
       sendJson(res, 401, errorBody("The browser review session ended or is not valid. Ask the agent to open the browser review again."));
       return;
     }
-    const reviewSessionId = auth.session.reviewSessionId;
+    const caller: BrowserCaller = { token: token as string, session: auth.session };
     if (admission.route === "STATE") {
       req.resume();
-      sendJson(res, 200, await backend.state(reviewSessionId));
+      sendJson(res, 200, await backend.state(caller));
       return;
     }
     if (admission.route === "UPDATE") {
       const body = await readJson(req, maxBody);
-      sendJson(res, 200, await backend.update(reviewSessionId, body));
+      sendJson(res, 200, await backend.update(caller, body));
+      return;
+    }
+    if (admission.route === "EXECUTE") {
+      const body = await readJson(req, 4096);
+      const r = await backend.execute(caller, body);
+      sendJson(res, r.status, r.body);
       return;
     }
     // CLOSE
@@ -221,7 +238,7 @@ export async function startReviewServer(options: ReviewServerOptions): Promise<R
     });
   }
   function stopIfIdle(): void {
-    if (!closed && inFlight === 0 && sessions.idle()) {
+    if (!closed && inFlight === 0 && sessions.idle() && !backend.busy()) {
       logger.info("browser review listener stopped (no active review)", { port });
       void close().then(() => options.onIdleStop?.());
     }

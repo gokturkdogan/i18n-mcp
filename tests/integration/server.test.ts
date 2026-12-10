@@ -8,8 +8,6 @@ const EXPECTED_TOOLS = [
   "localization_check_existing_keys",
   "localization_confirm_review",
   "localization_discover_repository",
-  "localization_execute_api_submission",
-  "localization_execute_source_replacement",
   "localization_extract_static_texts",
   "localization_get_capabilities",
   "localization_get_extraction",
@@ -58,12 +56,12 @@ describe("MCP server foundation (in-process test client)", () => {
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the expected tools (36): every tool is read-only except the three host-confirmed execution tools", async () => {
+  it("discovers exactly the expected tools (34): no tool sends or writes; only the manual-response tool records", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(EXPECTED_TOOLS);
-    const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
+    const EXECUTION = ["localization_record_manual_response"];
     for (const tool of tools) {
       if (EXECUTION.includes(tool.name)) {
         expect(tool.annotations?.readOnlyHint, tool.name).toBe(false);
@@ -72,8 +70,7 @@ describe("MCP server foundation (in-process test client)", () => {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
       expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
     }
-    expect(tools.find((t) => t.name === "localization_execute_api_submission")?.annotations?.destructiveHint).toBe(true);
-    expect(tools.find((t) => t.name === "localization_execute_source_replacement")?.annotations?.destructiveHint).toBe(true);
+    expect(tools.some((t) => t.annotations?.destructiveHint === true)).toBe(false);
   });
 
   it("configures MCP Apps metadata: UI resource link and app-only visibility", async () => {

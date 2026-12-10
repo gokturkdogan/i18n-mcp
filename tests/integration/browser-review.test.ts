@@ -1,8 +1,6 @@
 import { request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitRunner } from "../../src/git/git-runner.js";
-import { replaceSource, recordManualResponse, type ExecutionEnv } from "../../src/operation/executor.js";
-import { evaluateExecutionHost } from "../../src/operation/execution-host.js";
 import { activatedHarness, startTestApiServer } from "../helpers/bulkupsert-server.js";
 import { connectHarness, structured, type HarnessOptions } from "../helpers/harness.js";
 import { isolatedGitHome, type FixtureRepo } from "../helpers/temp-repo.js";
@@ -75,7 +73,7 @@ async function browserReview(extra: Partial<HarnessOptions> = {}) {
   cleanups.push(repo.cleanup);
   applyDraftChangeSet(repo);
   const d = await validatedDraft(h, repo);
-  const open = await call<{ url: string; listener: { address: string; port: number }; reviewSessionId: string; browserConnected: boolean; launch: { status: string }; accessScope: string; execution: string; entries: number }>(h, "localization_open_browser_review", { draftId: d.draftId, draftRevision: d.revision, openBrowser: false });
+  const open = await call<{ url: string; listener: { address: string; port: number }; reviewSessionId: string; browserConnected: boolean; launch: { status: string }; sendFromBrowser: boolean; entries: number }>(h, "localization_open_browser_review", { draftId: d.draftId, draftRevision: d.revision, openBrowser: false });
   expect(open.isError, open.text).toBe(false);
   const port = open.sc.listener.port;
   const origin = `http://127.0.0.1:${port}`;
@@ -96,7 +94,7 @@ const ALL = ["beymen", "beymen-club", "beymen-beauty", "network", "divarese"];
 describe("REQ-UI-018 Local Browser Review over the real loopback listener (AC-144)", { timeout: 120_000 }, () => {
   it("AC-144 lazily starts a 127.0.0.1 listener on an OS-assigned port, serves the shared page and the server-owned review (no store preselected, sending unavailable)", async () => {
     const f = await browserReview();
-    expect(f.open.sc).toMatchObject({ listener: { address: "127.0.0.1" }, browserConnected: false, launch: { status: "NOT_REQUESTED" }, accessScope: "REVIEW_EDIT_EXPORT_ONLY", execution: "NOT_AVAILABLE_IN_BROWSER_REVIEW", entries: 3 });
+    expect(f.open.sc).toMatchObject({ listener: { address: "127.0.0.1" }, browserConnected: false, launch: { status: "NOT_REQUESTED" }, sendFromBrowser: false, entries: 3 });
     expect(f.port).toBeGreaterThan(0);
     const page = await raw(f.port, { path: "/review", headers: { "sec-fetch-site": "none" } });
     expect(page.status).toBe(200);
@@ -190,7 +188,7 @@ describe("REQ-SEC-013 / REQ-SEC-014 browser review security over the real listen
     // Oversized body.
     expect((await f.json("/api/review/update", { requestRevision: 7, tags: ["x".repeat(300_000)] }, token)).status).toBe(413);
     // No files, no generic tool endpoint, no mutation endpoints, no CORS preflight.
-    for (const path of ["/", "/../../etc/passwd", "/dist/index.js", "/api/call", "/api/tools/call", "/api/review/execute", "/api/execute_api_submission", "/api/review?x=1"]) {
+    for (const path of ["/", "/../../etc/passwd", "/dist/index.js", "/api/call", "/api/tools/call", "/api/review/replace", "/api/execute_api_submission", "/api/review?x=1"]) {
       expect((await raw(f.port, { path, headers: { "x-lmcp-session": token } })).status, path).toBe(404);
     }
     const preflight = await raw(f.port, { method: "OPTIONS", path: "/api/review/update", headers: { origin: "https://attacker.example", "access-control-request-method": "POST" } });
@@ -259,47 +257,32 @@ describe("REQ-SEC-013 / REQ-SEC-014 browser review security over the real listen
   });
 });
 
-describe("REQ-ACT-007 execution host gate at the authoritative execution boundary (AC-147)", { timeout: 120_000 }, () => {
-  it("AC-147 a Claude Code-like client (form elicitation, no MCP Apps) cannot send even when the owner policy is enabled and lists it; no dialog, no request", async () => {
+describe("REQ-ACT-008 Claude Code-like clients and the agent cannot send (AC-147)", { timeout: 120_000 }, () => {
+  it("AC-147 with the owner policy enabled, a Claude Code-like client (auto-accepting elicitation, no MCP Apps) has no tool that sends or writes; elicitation is never used to send; nothing reaches the API", async () => {
     const api = await startTestApiServer();
     cleanups.push(() => api.close());
-    const { h, dialogs } = await activatedHarness(api, { clientName: "claude-code", clientCapabilities: { elicitation: { form: {}, url: {} }, roots: { listChanged: true } }, activation: { executionHosts: ["claude-code"] }, extra: { git } });
+    const { h, dialogs } = await activatedHarness(api, { clientName: "claude-code", clientCapabilities: { elicitation: { form: {}, url: {} }, roots: { listChanged: true } }, extra: { git } });
     cleanups.push(h.close);
+    const { tools } = await h.client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names.filter((n) => /execute|submit|send|replace|write/.test(n))).toEqual([]);
+    // The only remaining mutation-adjacent tool records a pasted response (manual path) and never sends or writes.
+    expect(names).toContain("localization_record_manual_response");
     const repo = nuxtDraftRepo();
     cleanups.push(repo.cleanup);
     applyDraftChangeSet(repo);
     const d = await validatedDraft(h, repo);
     const plan = await call<{ plan: { planId: string; fingerprint: string } }>(h, "localization_prepare_payload_plan", { draftId: d.draftId, draftRevision: d.revision, brandIds: ["beymen"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: api.url });
     expect(plan.isError, plan.text).toBe(false);
-    const op = await call<{ operation: { operationId: string; payloadPlan: { sha256: string } } }>(h, "localization_prepare_operation", { planId: plan.sc.plan.planId, expectedFingerprint: plan.sc.plan.fingerprint });
+    const op = await call(h, "localization_prepare_operation", { planId: plan.sc.plan.planId, expectedFingerprint: plan.sc.plan.fingerprint });
     expect(op.isError, op.text).toBe(false);
-    const sent = await call<{ outcome: string; reason: string }>(h, "localization_execute_api_submission", { operationId: op.sc.operation.operationId, expectedPayloadSha256: op.sc.operation.payloadPlan.sha256 });
-    expect(sent.sc.outcome).toBe("REFUSED");
-    expect(sent.sc.reason).toMatch(/execution host not approved: .*MCP Apps/);
+    for (const name of ["localization_execute_api_submission", "localization_execute_source_replacement"]) {
+      const r = await h.client.callTool({ name, arguments: {} }).catch(() => ({ isError: true }));
+      expect(r.isError, name).toBe(true);
+    }
     expect(dialogs).toHaveLength(0);
     expect(api.requests).toHaveLength(0);
-    const health = await call<{ mutations: { localizationApi: string }; activation: { executionHost: { approved: boolean } } }>(h, "localization_health", {});
-    expect(health.sc).toMatchObject({ mutations: { localizationApi: "disabled" }, activation: { executionHost: { approved: false } } });
-  });
-
-  it("AC-147 the executor refuses a pasted response and a source replacement for an unapproved host before touching anything", async () => {
-    const host = evaluateExecutionHost({ clientName: "claude-code", capabilities: { elicitation: { form: {} } }, approvedHosts: ["claude-code"] });
-    const op = { operationId: "op-1", state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED" } };
-    let touched = false;
-    const env = {
-      host,
-      store: { lookup: () => ({ ok: true, operation: op }), record: () => { touched = true; } },
-      coordinator: { acquire: () => { touched = true; } },
-      manifests: { save: () => { touched = true; } },
-      stateDir: null,
-      authorizations: { grant: () => { touched = true; }, consume: () => { touched = true; } },
-    } as unknown as ExecutionEnv;
-    const replaced = await replaceSource(env, "op-1", {} as Parameters<typeof replaceSource>[2]);
-    expect(replaced.ok).toBe(false);
-    expect(JSON.stringify(replaced)).toMatch(/execution host not approved/);
-    const manual = await recordManualResponse(env, "op-1", {} as Parameters<typeof recordManualResponse>[2]);
-    expect(manual.ok).toBe(false);
-    expect(JSON.stringify(manual)).toMatch(/execution host not approved/);
-    expect(touched).toBe(false);
+    const health = await call<{ mutations: { localizationApi: string } }>(h, "localization_health", {});
+    expect(health.sc.mutations.localizationApi).toBe("one-click");
   });
 });

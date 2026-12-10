@@ -39,7 +39,7 @@ describe("Native MCP prompt `localization` (AC-142)", { timeout: 60_000 }, () =>
     const named = [...new Set(text.match(/localization_[a-z_]+/g))];
     const modelTools = new Set(TOOL_INFO.filter((t) => t.visibility.includes("model")).map((t) => t.name));
     for (const n of named) expect(modelTools.has(n), n).toBe(true);
-    const order = ["localization_health", "localization_scan_git_scope", "localization_discover_repository", "localization_extract_static_texts", "localization_prepare_translation_draft", "localization_propose_translations", "localization_narrow_extraction", "localization_open_review", "localization_open_browser_review"].map((n) => text.indexOf(n));
+    const order = ["localization_health", "localization_scan_git_scope", "localization_discover_repository", "localization_extract_static_texts", "localization_prepare_translation_draft", "localization_propose_translations", "localization_narrow_extraction", "localization_open_browser_review", "localization_open_review"].map((n) => text.indexOf(n));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(LOCALIZATION_WORKFLOW_STEPS).toHaveLength(14);
@@ -47,7 +47,8 @@ describe("Native MCP prompt `localization` (AC-142)", { timeout: 60_000 }, () =>
     expect(text).toContain("At most 3 correction rounds");
     // Preparation and review only: no execution tool is even named; stores, sending, replacement and Git are excluded.
     for (const forbidden of ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response", "localization_prepare_operation", "localization_confirm_review", "localization_update_review"]) expect(text).not.toContain(forbidden);
-    expect(text).toMatch(/Do NOT select stores, confirm the review, prepare operations, send API requests, record responses or replace source texts/);
+    expect(text).toMatch(/Do NOT select stores, prepare operations, send API requests, record responses or edit source files — the developer clicks Send Request in the review/);
+    expect(text).toMatch(/Never call another tool after the review opens to send or replace/);
     expect(text).toMatch(/no terminal commands, no curl, no Git commands, no file edits, no other AI service/);
     expect(text).toMatch(/never claim it is open/);
     expect(text).toMatch(/Keep the original Turkish text exactly/);

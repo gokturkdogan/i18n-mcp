@@ -8,6 +8,8 @@
  *   and loads the server-owned review state;
  * - `callServerTool` forwards ONLY `localization_update_review` to the narrow update endpoint (the server binds the
  *   review session; any session id from the page is dropped). Every other tool is refused here AND has no endpoint;
+ * - `executeOneClick` (Send Request) posts the single-use capability the server issued for exactly the plan on screen
+ *   (EXECUTE sessions only); `readState` polls progress with GET;
  * - requests are same-origin `fetch` calls with the session token in a custom header, no cookies, no caching, no
  *   redirects and no referrer.
  * Clipboard handling stays in the shared view (explicit user action; success reported only when it happened).
@@ -18,6 +20,8 @@ class BrowserReviewBridge {
     this.ontoolresult = null;
     this.onhostcontextchanged = null;
     this.token = null;
+    this.capability = null;
+    this.details = { scope: "REVIEW", rawResponse: null, checks: [] };
     const close = document.getElementById("close-review");
     if (close) close.addEventListener("click", () => { this.close(); });
     // A new review link opened in this same tab changes only the fragment (no page load): reload to exchange it.
@@ -39,6 +43,12 @@ class BrowserReviewBridge {
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (res.status === 401) { this.token = null; this.writeToken(null); }
+    // Browser-only extras (never in MCP tool output): access scope, the single-use Send capability for the shown plan,
+    // and the raw API response / record checks of a finished execution.
+    if (data && typeof data === "object" && data.browser && typeof data.browser === "object") {
+      this.capability = typeof data.browser.capability === "string" ? data.browser.capability : null;
+      this.details = { scope: data.browser.scope === "EXECUTE" ? "EXECUTE" : "REVIEW", rawResponse: data.browser.rawResponse || null, checks: Array.isArray(data.browser.checks) ? data.browser.checks : [] };
+    }
     return { ok: res.ok, status: res.status, data };
   }
   static message(r, fallback) {
@@ -61,6 +71,19 @@ class BrowserReviewBridge {
     setTimeout(() => { if (this.ontoolresult) this.ontoolresult(state.data); }, 0);
   }
   getHostContext() { return {}; }
+  // One-click Send Request: posts only the single-use capability; the server binds it to the exact plan shown.
+  async executeOneClick() {
+    if (!this.capability) return { ok: false, message: "Sending is not available for this review link." };
+    const capability = this.capability;
+    this.capability = null;
+    const r = await this.request("POST", "/api/review/execute", { capability });
+    return r.ok ? { ok: true, message: "" } : { ok: false, message: BrowserReviewBridge.message(r, "Not sent (HTTP " + r.status + ").") };
+  }
+  // Read-only status polling (GET; never starts or repeats anything).
+  async readState() {
+    const r = await this.request("GET", "/api/review");
+    return r.ok && r.data ? r.data : null;
+  }
   async callServerTool(request) {
     if (!request || request.name !== "localization_update_review") return { isError: true, content: [{ type: "text", text: "Not available in the browser review." }] };
     const args = Object.assign({}, request.arguments || {});

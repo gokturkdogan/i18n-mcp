@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-label="Architecture: Cursor talks to the local Localization MCP server over stdio; the server reads the target repository with read-only Git, and only under the owner policy and a host dialog sends one bulkupsert request and writes exact source spans">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-label="Architecture: Cursor talks to the local Localization MCP server over stdio; the server reads the target repository with read-only Git, and only after activation and one Send Request click sends one bulkupsert request and writes exact source spans">
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" class="arrowHead"/>
@@ -53,7 +53,7 @@
     <rect x="34" y="84" width="162" height="86" rx="9" class="card"/>
     <text x="48" y="108" class="h2">Agent</text>
     <text x="48" y="127" class="p"><tspan class="m">localization</tspan> prompt</text>
-    <text x="48" y="143" class="p">calls 35 tools, proposes</text>
+    <text x="48" y="143" class="p">calls 34 tools, proposes</text>
     <text x="48" y="158" class="p">keys + English</text>
     <rect x="34" y="182" width="162" height="86" rx="9" class="card"/>
     <text x="48" y="206" class="h2">Review app</text>
@@ -61,10 +61,10 @@
     <text x="48" y="241" class="p">keys · stores · tags</text>
     <text x="48" y="256" class="p">exact JSON · Copy</text>
     <rect x="34" y="280" width="162" height="86" rx="9" class="card"/>
-    <text x="48" y="304" class="h2">Host dialogs</text>
-    <text x="48" y="323" class="p">elicitation forms</text>
-    <text x="48" y="339" class="p">your acceptance — the</text>
-    <text x="48" y="354" class="p">only way to execute</text>
+    <text x="48" y="304" class="h2">Browser review</text>
+    <text x="48" y="323" class="p">127.0.0.1 · same review</text>
+    <text x="48" y="339" class="p">Send Request — the one</text>
+    <text x="48" y="354" class="p">click that executes</text>
   </g>
 
   <!-- stdio -->
@@ -99,7 +99,7 @@
       <text x="570" y="226" class="h2">Review state</text><text x="570" y="244" class="p">server-owned</text><text x="570" y="259" class="p">revisioned edits</text>
     </g>
 
-    <text x="280" y="300" class="row rowE">EXECUTE · OWNER POLICY + HOST DIALOG</text>
+    <text x="280" y="300" class="row rowE">EXECUTE · ACTIVATION + ONE SEND REQUEST CLICK</text>
     <g>
       <rect x="278" y="308" width="130" height="70" rx="9" class="card"/><rect x="278" y="308" width="4" height="70" rx="2" class="barE"/>
       <text x="292" y="330" class="h2">Operations</text><text x="292" y="348" class="p">single-use authorization</text><text x="292" y="363" class="p">locks · payload ledger</text>
@@ -129,7 +129,7 @@
     <text x="770" y="328" class="h2">Localization API</text>
     <text x="770" y="347" class="p">bulkupsert (upsert)</text>
     <text x="770" y="363" class="p">authorized destination</text>
-    <text x="770" y="379" class="p">one host-confirmed POST</text>
+    <text x="770" y="379" class="p">one POST per click</text>
   </g>
 
   <!-- server ↔ right -->
@@ -144,6 +144,6 @@
   <!-- legend -->
   <g class="t">
     <path d="M 24 440 H 52" class="flow"/><text x="60" y="444" class="p">read / MCP traffic</text>
-    <path d="M 190 440 H 218" class="gated"/><text x="226" y="444" class="p">only under the owner policy, after your acceptance in a host dialog — never retried</text>
+    <path d="M 190 440 H 218" class="gated"/><text x="226" y="444" class="p">only after activation and your Send Request click — never retried</text>
   </g>
 </svg>

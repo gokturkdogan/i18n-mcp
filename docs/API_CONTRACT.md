@@ -1,6 +1,6 @@
 # Localization API Contract — Localization MCP
 
-This document describes the `bulkupsert` localization API contract as the server implements it. The authoritative machine-readable evidence table is `API_CONTRACT_EVIDENCE` in `src/api/contract.ts`; this document explains it. Behavior that the owner has not supplied is listed as a limitation (§8) and is never filled in by assumption in code, tests or documentation.
+This document describes the `bulkupsert` localization API contract as the server implements it. The authoritative machine-readable evidence table is `API_CONTRACT_EVIDENCE` in `src/api/contract.ts`; this document explains it. Behavior that the owner has not supplied is listed as a limitation (§9) and is never filled in by assumption in code, tests or documentation.
 
 During development no request is ever sent to a real localization host; tests use isolated loopback servers only.
 
@@ -33,7 +33,7 @@ Four levels, never conflated:
 | entered | Text supplied by the developer (unused in manual export). |
 | syntax-valid | Absolute `http`/`https` URL with `//` and a host; rejected: other schemes, embedded credentials (incl. a bare `@`), fragments, whitespace, control/invisible characters, backslashes, more than 2 048 characters. The canonical WHATWG form is reported; plain HTTP and query strings produce warnings. Pure parsing: no DNS lookup, connection or HEAD request. |
 | allowlisted | The exact canonical URL (scheme, host, port, path, query) equals the compiled-in owner default **or** an entry of the owner destinations file. No wildcards; tool input, repository content and the agent cannot extend the allowlist. |
-| approved | Only per execution: the host dialog of `localization_execute_api_submission` displays the exact destination and the developer accepts it; this yields a single-use `API_SUBMISSION` authorization. |
+| approved | Only per execution: the developer's Send Request click on the exact reviewed plan, whose single-use capability is bound to the endpoint (§7.2). |
 
 Owner destinations file: `<user config dir>/localization-mcp/authorized-destinations.json`, shape `{ "version": 1, "destinations": [{ "url": "<canonical URL>", "allowInsecureHttp": false, "note": "…" }] }`. It must be a regular file (not a symlink), owned by the current user, not group/world-writable, at most 16 KiB and 20 entries; unknown fields are rejected and URLs must be written canonically. A plain-HTTP entry requires `"allowInsecureHttp": true`. On platforms where ownership and permissions cannot be verified the file is rejected (fail closed). It is read outside every repository and needs no rebuild to edit. Because the agent can run terminal commands, the file is a narrowing filter, never an approval.
 
@@ -91,7 +91,7 @@ Brands come only from the frozen registry `src/brands/registry.ts` (documented i
 
 ## 4. Semantics
 
-- **Upsert.** `bulkupsert` creates a record or updates an existing remote record with the same `key`, `tenantId` and `storeId`. The owner accepts this; the submission host dialog states it explicitly and requires an acknowledgement.
+- **Upsert.** `bulkupsert` creates a record or updates an existing remote record with the same `key`, `tenantId` and `storeId`. The owner accepts this; the review states it next to Send Request ("Existing remote keys are updated (upsert)").
 - **No remote lookup.** Remote key existence is never checked: every key × tenant/store is reported as `NOT_CHECKED` (`notChecked` in `src/api/remote.ts`). There is no read-back, create-only guarantee or creation attribution. `bulkupsert` is never used as an existence check.
 - **Repository-local key protection stays mandatory.** The server still proposes only keys that are new to the repository; a remote upsert never permits rewriting existing source expressions.
 
@@ -142,7 +142,7 @@ Every submission is exactly one attempt (`attempts: 1`, `retryPermitted: false`)
 | transport failure during/after sending, other status | `UNKNOWN_OUTCOME` | `UNKNOWN` |
 | failure provably before sending, or body hash mismatch | `NOT_SENT` | `NOT_SENT` (connectivity errors add a VPN hint) |
 
-`UNKNOWN` means the request may have been applied. No error-response schema is invented: a non-success response never proves that nothing was applied. Operation states follow the outcome: `CONFIRMED` → `DIRECT_RESPONSE_CONFIRMED`, `PARTIAL` → `REMOTE_PARTIAL`, `UNKNOWN` → `REMOTE_OUTCOME_UNKNOWN`, `NOT_SENT` → `BLOCKED`. The raw response body is returned to the caller as untrusted text and kept in memory only.
+`UNKNOWN` means the request may have been applied. No error-response schema is invented: a non-success response never proves that nothing was applied. Operation states follow the outcome: `CONFIRMED` → `DIRECT_RESPONSE_CONFIRMED`, `PARTIAL` → `REMOTE_PARTIAL`, `UNKNOWN` → `REMOTE_OUTCOME_UNKNOWN`, `NOT_SENT` → `BLOCKED`. Only `CONFIRMED` leads to the automatic source replacement; every other outcome leaves source files unchanged. The raw response body is shown as untrusted text only in the browser review (never in MCP tool output) and kept in memory only.
 
 ## 7. Direct submission
 
@@ -165,7 +165,7 @@ A payload plan may be offered for direct submission (`READY`) only when every pr
 
 ### 7.2 Execution
 
-`localization_execute_api_submission` (input: `operationId`, `expectedPayloadSha256`; nothing else) requires full revalidation, the owner activation policy, repository locks and the developer's acceptance in a host dialog showing endpoint, method, headers, brands, tags, record count, payload hash and the upsert warning. Acceptance yields a single-use `API_SUBMISSION` authorization; the server then sends the exact body once. Only `src/operation/executor.ts` calls `sendBulkUpsert`.
+Direct submission happens only through **Send Request** in the browser review (one-click; `ARCHITECTURE.md` §6.1, `SECURITY_POLICY.md` §4.3). No MCP tool sends a request. The click consumes a single-use capability bound to the exact reviewed plan (plan ID, fingerprint, body SHA-256), source diff and endpoint; the server then re-checks that binding, runs the preflight (including gate P1–P8 and the replacement prerequisites, so predictable replacement blockers disable Send Request before anything is sent), fully revalidates, and the executor applies the owner activation policy, repository locks, an internal single-use `API_SUBMISSION` authorization and a write-ahead record before sending the exact retained body once. No dialog is shown: the owner decided that the click authorizes the request. Only `src/operation/executor.ts` calls `sendBulkUpsert`. After a `CONFIRMED` outcome the same run replaces the bound source texts automatically (`REPLACEMENT_POLICY.md` §13).
 
 **Payload ledger** (`src/operation/store.ts`): the SHA-256 of every payload body that any operation exported or submitted is recorded in a bounded ledger that outlives operation expiry. A direct submission of bytes already exported (they may have been submitted manually) or submitted is refused, also for a new operation or a superseding plan with an identical body. A full ledger refuses every submission. Each operation can enter submission at most once. The ledger is memory-only and does not survive a restart.
 
@@ -173,7 +173,7 @@ A payload plan may be offered for direct submission (`READY`) only when every pr
 
 1. The developer exports the operation's exact JSON (`localization_get_operation_payload`); the operation becomes `EXPORTED`. Export needs no endpoint, connectivity or approval and authorizes nothing. An exported operation is never submitted directly.
 2. The developer submits that JSON with an independently authorized client.
-3. Optionally, the developer pastes the response into `localization_record_manual_response` (input: `operationId`, `expectedPayloadSha256`, `responseJson` up to 1 000 000 characters). The server sends nothing; it analyses the text with the same parser (§5), refuses responses that are not a success response for this payload or match none of its records, then asks the developer in a host dialog to confirm that they submitted exactly this JSON and that the text is that request's unedited response. Only then is it recorded: `CONFIRMED` → `MANUAL_RESPONSE_CONFIRMED`, `INCOMPLETE` → `REMOTE_PARTIAL`.
+3. Optionally, the developer pastes the response into `localization_record_manual_response` (input: `operationId`, `expectedPayloadSha256`, `responseJson` up to 1 000 000 characters). The server sends nothing; it analyses the text with the same parser (§5), refuses responses that are not a success response for this payload or match none of its records, then asks the developer in a host dialog to confirm that they submitted exactly this JSON and that the text is that request's unedited response. Only then is it recorded: `CONFIRMED` → `MANUAL_RESPONSE_CONFIRMED`, `INCOMPLETE` → `REMOTE_PARTIAL`. Recording writes nothing, and no path replaces source after a pasted response.
 
 A pasted response is accepted in states `EXPORTED`, `REMOTE_OUTCOME_UNKNOWN` and `REMOTE_PARTIAL`. It is owner-provided evidence, not an independently authenticated server response.
 

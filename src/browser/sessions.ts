@@ -8,9 +8,14 @@ import { createHash, randomBytes } from "node:crypto";
  * - The SESSION token (32 random bytes) is returned only to the page, which keeps it in sessionStorage (origin-scoped,
  *   port included) and sends it in a custom request header. It never appears in MCP tool output or logs.
  * - Only SHA-256 digests of both values are stored; lookups are by digest.
- * - Every browser session is bound to exactly one review session (which is bound to one repository, scope and draft)
- *   and grants review / edit / export access only. Nothing here can authorize an API request or a source write.
+ * - Every browser session is bound to exactly one review session (which is bound to one repository, scope and draft).
+ * - Access scope: REVIEW sessions (links that may be shown to the agent) can review, edit and export only. EXECUTE sessions
+ *   are created only from a bootstrap that was handed to the operating system's browser launcher and never appears in
+ *   any tool output; only they receive EXECUTION CAPABILITIES — single-use, short-lived values bound to the exact plan
+ *   binding shown on the page, consumed atomically by Send Request. A REVIEW session can never obtain one.
  */
+
+export type AccessScope = "REVIEW" | "EXECUTE";
 
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -27,6 +32,7 @@ export interface BrowserSession {
   /** Non-secret correlation handle for logs and diagnostics. */
   handle: string;
   reviewSessionId: string;
+  scope: AccessScope;
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
@@ -34,6 +40,7 @@ export interface BrowserSession {
 
 interface Bootstrap {
   reviewSessionId: string;
+  scope: AccessScope;
   expiresAt: number;
   reviewExpiresAt: number;
 }
@@ -49,6 +56,8 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
   const token = () => random(32).toString("base64url");
   const bootstraps = new Map<string, Bootstrap>();
   const sessions = new Map<string, BrowserSession>();
+  /** Session digest → the one currently valid execution capability (digest, plan binding, expiry). */
+  const capabilities = new Map<string, { digest: string; binding: string; expiresAt: number }>();
   const exchangeListeners = new Set<(bootstrapDigest: string) => void>();
   const maxBootstraps = options.maxSessions * 2;
 
@@ -56,11 +65,12 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
     const t = now();
     for (const [k, b] of bootstraps) if (b.expiresAt <= t) bootstraps.delete(k);
     for (const [k, s] of sessions) if (s.expiresAt <= t || s.lastSeenAt + options.idleTtlMs <= t) sessions.delete(k);
+    for (const [k, c] of capabilities) if (c.expiresAt <= t || !sessions.has(k)) capabilities.delete(k);
   }
 
   return {
     /** Issues a single-use bootstrap for a review session. The oldest pending bootstrap is dropped beyond the bound. */
-    issueBootstrap(reviewSessionId: string, reviewExpiresAt: number): { bootstrap: string; expiresAt: number; digest: string } {
+    issueBootstrap(reviewSessionId: string, reviewExpiresAt: number, scope: AccessScope = "REVIEW"): { bootstrap: string; expiresAt: number; digest: string } {
       sweep();
       while (bootstraps.size >= maxBootstraps) {
         const oldest = bootstraps.keys().next().value as string;
@@ -69,7 +79,7 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
       const value = token();
       const expiresAt = Math.min(now() + options.bootstrapTtlMs, reviewExpiresAt);
       const d = digest(value);
-      bootstraps.set(d, { reviewSessionId, expiresAt, reviewExpiresAt });
+      bootstraps.set(d, { reviewSessionId, scope, expiresAt, reviewExpiresAt });
       return { bootstrap: value, expiresAt, digest: d };
     },
 
@@ -85,7 +95,7 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
       if (b.expiresAt <= t) return { ok: false, reason: "EXPIRED" };
       if (sessions.size >= options.maxSessions) return { ok: false, reason: "LIMIT" };
       const value = token();
-      const session: BrowserSession = { handle: random(6).toString("hex"), reviewSessionId: b.reviewSessionId, createdAt: t, lastSeenAt: t, expiresAt: Math.min(t + options.maxLifetimeMs, b.reviewExpiresAt) };
+      const session: BrowserSession = { handle: random(6).toString("hex"), reviewSessionId: b.reviewSessionId, scope: b.scope, createdAt: t, lastSeenAt: t, expiresAt: Math.min(t + options.maxLifetimeMs, b.reviewExpiresAt) };
       sessions.set(digest(value), session);
       for (const listener of exchangeListeners) listener(d);
       return { ok: true, token: value, session };
@@ -108,7 +118,37 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
 
     /** Explicit revocation (Close Review). Unknown tokens are ignored. */
     revoke(sessionToken: string): boolean {
-      return TOKEN_PATTERN.test(sessionToken) ? sessions.delete(digest(sessionToken)) : false;
+      if (!TOKEN_PATTERN.test(sessionToken)) return false;
+      capabilities.delete(digest(sessionToken));
+      return sessions.delete(digest(sessionToken));
+    },
+
+    /**
+     * Issues the execution capability for an EXECUTE session and the given plan binding, replacing any earlier one
+     * (only the latest is valid). Returns null for REVIEW sessions: they can never execute.
+     */
+    issueCapability(sessionToken: string, binding: string, ttlMs: number): { capability: string; expiresAt: number } | null {
+      const d = digest(sessionToken);
+      const s = sessions.get(d);
+      if (!s || s.scope !== "EXECUTE") return null;
+      const value = token();
+      const expiresAt = Math.min(now() + ttlMs, s.expiresAt);
+      capabilities.set(d, { digest: digest(value), binding, expiresAt });
+      return { capability: value, expiresAt };
+    },
+
+    /** Atomically consumes the session's execution capability if it matches value, binding and lifetime. */
+    consumeCapability(sessionToken: string, capability: unknown, binding: string): { ok: true } | { ok: false; reason: "NOT_EXECUTE_SESSION" | "MALFORMED" | "UNKNOWN_OR_USED" | "STALE_PLAN" | "EXPIRED" } {
+      const d = digest(sessionToken);
+      const s = sessions.get(d);
+      if (!s || s.scope !== "EXECUTE") return { ok: false, reason: "NOT_EXECUTE_SESSION" };
+      if (typeof capability !== "string" || !TOKEN_PATTERN.test(capability)) return { ok: false, reason: "MALFORMED" };
+      const c = capabilities.get(d);
+      if (!c || c.digest !== digest(capability)) return { ok: false, reason: "UNKNOWN_OR_USED" };
+      capabilities.delete(d);
+      if (c.expiresAt <= now()) return { ok: false, reason: "EXPIRED" };
+      if (c.binding !== binding) return { ok: false, reason: "STALE_PLAN" };
+      return { ok: true };
     },
 
     /** Revokes every browser session and pending bootstrap of one review session. */

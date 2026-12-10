@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="230" viewBox="0 0 960 230" role="img" aria-label="Execution gates: exact JSON, host dialog, one send, record-by-record response check, host dialog, one exact replacement; all off by default under the owner policy; never retried">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="230" viewBox="0 0 960 230" role="img" aria-label="One click: exact JSON, Send Request, one POST, record-by-record response check, automatic exact source localization; off until the one-time activation; never retried">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="ah"/></marker>
   </defs>
@@ -39,7 +39,7 @@
   <!-- owner policy frame -->
   <rect x="226" y="26" width="712" height="150" rx="12" class="policy"/>
   <g class="t">
-    <text x="246" y="48" class="lane">OWNER POLICY · OFF BY DEFAULT</text>
+    <text x="246" y="48" class="lane">ONE-TIME ACTIVATION · OFF BY DEFAULT</text>
     <rect x="884" y="36" width="36" height="18" rx="9" class="switch"/>
     <circle cx="893" cy="45" r="7" class="knob"/>
   </g>
@@ -50,31 +50,31 @@
   <g class="t">
     <rect x="22" y="80" width="174" height="76" rx="10" class="box"/>
     <text x="38" y="108" class="h">Exact JSON</text>
-    <text x="38" y="127" class="p">reviewed in Cursor</text>
+    <text x="38" y="127" class="p">reviewed in the IDE</text>
     <text x="38" y="143" class="p">Copy is always possible</text>
 
     <g transform="translate(250 118)">
       <g class="pulse"><rect x="-13" y="-6" width="26" height="20" rx="4" class="lock"/><path d="M-7 -6 V-12 A7 7 0 0 1 7 -12 V-6" class="lockS"/></g>
-      <text y="34" text-anchor="middle" class="p">host dialog</text>
+      <text y="34" text-anchor="middle" class="p">one click</text>
     </g>
 
     <rect x="290" y="80" width="150" height="76" rx="10" class="exec"/>
-    <text x="306" y="108" class="h">Send</text>
+    <text x="306" y="108" class="h">Send Request</text>
     <text x="306" y="127" class="p">one POST</text>
     <text x="306" y="143" class="p">never retried</text>
 
     <rect x="476" y="80" width="170" height="76" rx="10" class="box"/>
     <text x="492" y="108" class="h">Response check</text>
     <text x="492" y="127" class="p">every key × store</text>
-    <text x="492" y="143" class="p">direct or pasted</text>
+    <text x="492" y="143" class="p">complete or nothing</text>
 
     <g transform="translate(686 118)">
-      <g class="pulse" style="animation-delay:1.5s"><rect x="-13" y="-6" width="26" height="20" rx="4" class="lock"/><path d="M-7 -6 V-12 A7 7 0 0 1 7 -12 V-6" class="lockS"/></g>
-      <text y="34" text-anchor="middle" class="p">host dialog</text>
+      <g class="pulse" style="animation-delay:1.5s"><circle r="12" cy="2" class="lock"/><path d="M-5 2 L-1 6 L6 -3" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text y="34" text-anchor="middle" class="p">verified → auto</text>
     </g>
 
     <rect x="726" y="80" width="190" height="76" rx="10" class="exec"/>
-    <text x="742" y="108" class="h">Replace</text>
+    <text x="742" y="108" class="h">Localize source</text>
     <text x="742" y="127" class="p">exact source spans</text>
     <text x="742" y="143" class="p">in place · Git untouched</text>
   </g>
@@ -90,6 +90,6 @@
   </circle>
 
   <g class="t">
-    <text x="480" y="204" text-anchor="middle" class="p"><tspan class="no">✕</tspan> Agent statements · <tspan class="no">✕</tspan> tool arguments · <tspan class="no">✕</tspan> review confirmations — none of them can approve an execution</text>
+    <text x="480" y="204" text-anchor="middle" class="p"><tspan class="no">✕</tspan> agent tools · <tspan class="no">✕</tspan> chat messages · <tspan class="no">✕</tspan> dialog answers — only your Send Request click starts it</text>
   </g>
 </svg>

@@ -13,8 +13,8 @@ import { DEFAULT_LOCALIZATION_ENDPOINT, validateEndpointSyntax, type EndpointSyn
  *                           local destinations file `<user config dir>/localization-mcp/authorized-destinations.json`
  *                           (outside every repository; regular file, not a symlink, owned by the current user, not
  *                           group/world-writable, ≤ 16 KiB, strict schema). Editing it needs no rebuild.
- *   4. approved for live  — only per execution: the host-confirmed, single-use API_SUBMISSION authorization displays
- *                           and binds the exact destination. The file is a NARROWING filter, not an authorization: the
+ *   4. approved for live  — only per execution: the Send Request click on the reviewed plan (whose binding includes the
+ *                           exact destination) and a single-use API_SUBMISSION authorization. The file is a NARROWING filter, not an authorization: the
  *                           agent can run terminal commands, so a mutable file can never by itself be trusted approval.
  * Plain HTTP: authorized for the compiled-in owner default destination,
  * and for a destinations-file entry only with an explicit `allowInsecureHttp: true`. Never for any other URL. Pure file

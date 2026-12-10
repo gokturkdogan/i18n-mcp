@@ -22,7 +22,7 @@ export interface ReceivedRequest {
   body: string;
 }
 
-export type Reply = { status: number; body: string; headers?: Record<string, string> } | "HANG" | "DESTROY";
+export type Reply = { status: number; body: string; headers?: Record<string, string>; delayMs?: number; before?: () => void } | "HANG" | "DESTROY";
 
 export interface TestApiServer {
   url: string;
@@ -80,8 +80,13 @@ export async function startTestApiServer(): Promise<TestApiServer> {
         req.socket.destroy();
         return;
       }
-      res.writeHead(r.status, r.headers ?? { "content-type": "application/json" });
-      res.end(r.body);
+      const answer = () => {
+        r.before?.();
+        res.writeHead(r.status, r.headers ?? { "content-type": "application/json" });
+        res.end(r.body);
+      };
+      if (r.delayMs) setTimeout(answer, r.delayMs);
+      else answer();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
@@ -120,7 +125,7 @@ export async function activatedHarness(api: TestApiServer, options: { answers?: 
   const dialogs: Array<{ message: string; required: string[] }> = [];
   const answers = options.answers ?? ["accept"];
   const h = await connectHarness({
-    config: { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", executionHosts: ["test-client"], ...options.activation }, api: { timeoutMs: 2_000 }, ...options.config },
+    config: { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", ...options.activation }, api: { timeoutMs: 2_000 }, ...options.config },
     env: { XDG_CONFIG_HOME: configHome },
     homedir: home,
     clientCapabilities: options.clientCapabilities ?? { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } },

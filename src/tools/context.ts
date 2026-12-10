@@ -19,6 +19,7 @@ import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import type { BrowserLauncher } from "../browser/launch.js";
 import type { BrowserReviewRuntime } from "./browser-review.js";
+import type { OneClickRuns } from "./one-click-state.js";
 import type { Logger } from "../logging/logger.js";
 
 export interface ToolContext {
@@ -50,7 +51,7 @@ export interface ToolContext {
   stateDirProblem: string | null;
   /** The real network transport (built-in http/https; tests inject an isolated loopback transport). */
   transport: Transport;
-  /** Single-use execution authorizations (API_SUBMISSION / SOURCE_REPLACEMENT), granted only after a host dialog. */
+  /** Single-use internal execution authorizations (API_SUBMISSION / SOURCE_REPLACEMENT), granted by the executor per step. */
   authorizations: ReturnType<typeof createExecutionAuthorizationStore>;
   /** Names of the tools actually registered on this server (health reports their count). */
   registeredTools: string[];
@@ -65,6 +66,8 @@ export interface ToolContext {
   browserReview: BrowserReviewRuntime;
   /** Fixed default-browser launcher (validated loopback review URLs only). */
   browserLauncher: BrowserLauncher;
+  /** Progress/results of one-click Send Request executions, per review session (memory only). */
+  oneClickRuns: OneClickRuns;
 }
 
 /** Owner activation policy from the owner-controlled config file (never from a tool input); fail closed when invalid. */

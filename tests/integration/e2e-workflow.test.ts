@@ -10,6 +10,7 @@ import { createGitRunner } from "../../src/git/git-runner.js";
 import { createNodeHttpTransport } from "../../src/api/http-transport.js";
 import { validateReviewState } from "../../src/ui/review-logic.js";
 import { BRAND_CONTRACT, E2E_ELIGIBLE, E2E_FINAL, E2E_HEAD, E2E_INVENTORY, E2E_PROPOSALS, E2E_REVIEW_EDIT, E2E_ROWS, E2E_WORKING, e2eRepo, expectedPayload } from "../helpers/e2e-fixture.js";
+import { browserClient, testLauncher } from "../helpers/one-click.js";
 import { connectHarness } from "../helpers/harness.js";
 import { call, type DiffResult } from "../helpers/replace-fixture.js";
 import { startTestApiServer, type TestApiServer } from "../helpers/bulkupsert-server.js";
@@ -82,6 +83,7 @@ function gitMetadata(root: string): Record<string, string> {
 /** Host with form elicitation (answers scripted per dialog) and the MCP Apps extension; the review app runs on AppBridge. */
 async function host(answers: Array<(required: string[]) => Answer>, api: TestApiServer | null = null) {
   const dialogs: Array<{ message: string; required: string[] }> = [];
+  const launcher = testLauncher();
   // With a test API: the owner configuration of an activated installation (policy, owner-only destinations file listing
   // the isolated loopback URL, state directory) and the real transport in its TEST-ONLY loopback mode.
   const home = makeTempDir("lmcp-e2e-home-");
@@ -93,9 +95,10 @@ async function host(answers: Array<(required: string[]) => Answer>, api: TestApi
   }
   const h = await connectHarness({
     git,
-    config: api ? { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", executionHosts: ["test-client"] } } : {},
+    config: api ? { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" } } : {},
     ...(api ? { env: { XDG_CONFIG_HOME: join(home, ".config") }, homedir: home, transport: createNodeHttpTransport({ allowLoopback: true }) } : {}),
     clientCapabilities: { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } },
+    browserLauncher: launcher.launcher,
     setup: (client) =>
       client.setRequestHandler("elicitation/create", (req) => {
         const p = req.params as { message: string; requestedSchema: { required: string[] } };
@@ -118,7 +121,7 @@ async function host(answers: Array<(required: string[]) => Answer>, api: TestApi
     await app.close();
     await bridge.close();
   });
-  return { h, dialogs, bridge, app, received };
+  return { h, dialogs, bridge, app, received, launcher };
 }
 const acceptAll = (required: string[]): Answer => ({ action: "accept", content: Object.fromEntries(required.map((r) => [r, true])) });
 
@@ -147,7 +150,7 @@ describe("Complete synthetic end-to-end workflow (AC-111…AC-114)", { timeout: 
     const api = await startTestApiServer();
     cleanups.push(api.close);
     const DEST = api.url;
-    const { h, dialogs, bridge, app, received } = await host(answers.map((a) => (r: string[]) => (n++, a(r))), api);
+    const { h, dialogs, bridge, app, received, launcher } = await host(answers.map((a) => (r: string[]) => (n++, a(r))), api);
     const repo = e2eRepo();
     cleanups.push(repo.cleanup);
     const before = snapshotRepo(repo.root);
@@ -257,47 +260,39 @@ describe("Complete synthetic end-to-end workflow (AC-111…AC-114)", { timeout: 
     for (const f of diff.sc.files) for (const e of f.edits) expect(e.kind === "OCCURRENCE" ? e.insideChangedRange : true, `${f.path}:${e.line}`).toBe(true);
     expect(diff.sc.repositoryModified).toBe(false);
 
-    // 16 Review-only host confirmation through the app: decline, cancel, then accept — never an execution authorization.
-    const confirm = () => app.callServerTool({ name: "localization_confirm_review", arguments: { reviewSessionId: sid, planId: plan.planId, expectedFingerprint: plan.fingerprint } });
-    const first = await confirm();
-    expect(first.structuredContent, JSON.stringify(first.structuredContent)).toMatchObject({ outcome: "declined", confirmed: false });
-    expect((await confirm()).structuredContent).toMatchObject({ outcome: "cancelled", confirmed: false });
-    expect((await confirm()).structuredContent).toMatchObject({ outcome: "accepted", confirmed: true, executionAuthorization: "NOT_GRANTED", apiRequestSent: false, repositoryModified: false });
-    expect(dialogs).toHaveLength(3);
-    expect(dialogs[2]?.message).toContain(DEST);
-    expect(dialogs[2]?.required).toContain("partialCoverageAcknowledged"); // PARTIAL coverage needs an explicit acknowledgement
+    // 16 One-click (owner decision): no confirmation dialog. The native review's Send Request hands the same review to
+    // the browser that the server launches (send-capable session; its link never appears in tool output).
     expect(snapshotRepo(repo.root)).toEqual(before);
-
-    // 17 Through the review application (as its buttons do): prepare the operation, then send — the HOST dialog names the
-    // exact POST; the real transport sends exactly once to the isolated loopback API (never a real host).
+    expect((await update({})).directSubmission).toMatchObject({ enabled: true });
     expect(api.requests).toHaveLength(0);
-    const prep = await app.callServerTool({ name: "localization_prepare_operation", arguments: { planId: plan.planId, expectedFingerprint: plan.fingerprint, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint } });
-    expect(prep.isError, JSON.stringify(prep.content)).not.toBe(true);
-    const opId = (prep.structuredContent as { operation: { operationId: string } }).operation.operationId;
+    const handoff = await app.callServerTool({ name: "localization_open_browser_review", arguments: { reviewSessionId: sid } });
+    expect(handoff.structuredContent, JSON.stringify(handoff.structuredContent)).toMatchObject({ browserConnected: true, sendFromBrowser: true, url: null });
+    const session = launcher.sessions[0];
+    if (!session) throw new Error("no launched browser session");
+    const browser = browserClient(session.port, session.token);
+    const shown = await browser.state();
+    expect(shown.structuredContent.plan?.json).toBe(plan.json);
+    expect(shown.structuredContent.directSubmission).toEqual({ enabled: true, reasons: [] });
+
+    // 17 ONE click: the exact JSON is sent once to the isolated loopback API (never a real host), the response is
+    // verified record by record, and the source texts are localized automatically. No dialog, no second action.
+    expect((await browser.execute(shown.browser.capability)).status).toBe(202);
+    const done = await browser.waitDone();
+    expect(done.structuredContent.execution, JSON.stringify(done.structuredContent.execution)).toMatchObject({ status: "COMPLETED", api: { outcome: "CONFIRMED", confirmed: 20, expected: 20 }, source: { status: "COMPLETED" }, message: "Localization completed." });
+    expect(dialogs).toHaveLength(0);
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]).toMatchObject({ method: "POST", body: plan.json });
+    expect(api.requests[0]?.headers).toMatchObject({ accept: "*/*", "content-type": "application/json" });
+    const opId = done.structuredContent.execution?.operationId as string;
     const op = () => {
       const f = h.context.operationStore.lookup(opId);
       if (!f.ok) throw new Error("gone");
       return f.operation;
     };
-    expect((await update({})).directSubmission).toMatchObject({ enabled: true });
-    const sent = await app.callServerTool({ name: "localization_execute_api_submission", arguments: { operationId: opId, expectedPayloadSha256: sha(plan.json) } });
-    expect(sent.structuredContent, JSON.stringify(sent.structuredContent)).toMatchObject({ outcome: "SENT", api: { classification: "UPSERT_CONFIRMED" } });
-    expect(dialogs[3]?.message).toContain(`POST ${DEST}`);
-    expect(dialogs[3]?.message).toContain("UPSERTS");
-    // Exact request: approved destination, POST, owner headers, exact immutable body, one attempt; no lookup, no read-back.
-    expect(api.requests).toHaveLength(1);
-    expect(api.requests[0]).toMatchObject({ method: "POST", body: plan.json });
-    expect(api.requests[0]?.headers).toMatchObject({ accept: "*/*", "content-type": "application/json" });
-    // 18 Every record confirmed by the bulkupsert response (20 = 10 keys × 2 brands; created or updated).
-    expect(op()).toMatchObject({ state: "DIRECT_RESPONSE_CONFIRMED", remote: { outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" } });
+    // 18–19 Every record confirmed (20 = 10 keys × 2 brands), then the bound source diff applied in place.
+    expect(op()).toMatchObject({ state: "COMPLETED", remote: { outcome: "CONFIRMED", origin: "DIRECT_RESPONSE" }, replacement: { status: "COMPLETE", gitMetadataUnchanged: true } });
     expect(op().remote.records.filter((r) => r.state === "CONFIRMED")).toHaveLength(20);
-    // 19 Separately confirmed source replacement through the review application.
-    const ready = await update({});
-    expect(ready.sourceReplacement).toMatchObject({ enabled: true });
-    const replaced = await app.callServerTool({ name: "localization_execute_source_replacement", arguments: { operationId: opId, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint } });
-    expect(replaced.structuredContent, JSON.stringify(replaced.structuredContent)).toMatchObject({ outcome: "EXECUTED", gitMetadataUnchanged: true });
-    expect(dialogs[4]?.message).toContain(diff.sc.replacementPlan.fingerprint);
-    expect(op()).toMatchObject({ state: "COMPLETED", replacement: { status: "COMPLETE", gitMetadataUnchanged: true } });
+    expect(op().identity.replacementPlan?.fingerprint).toBe(diff.sc.replacementPlan.fingerprint);
 
     // 20 Exact final sources; every other file byte-identical; HEAD, index, refs and config unchanged.
     for (const [path, content] of Object.entries(E2E_FINAL)) expect(readFileSync(join(repo.root, path), "utf8"), path).toBe(content);
@@ -314,10 +309,9 @@ describe("Complete synthetic end-to-end workflow (AC-111…AC-114)", { timeout: 
     const hist = await call<{ json: string; payloadSha256: string; historical: boolean; authorization: string }>(h, "localization_get_operation_payload", { operationId: opId });
     expect(hist.content[0]?.text).toBe(plan.json);
     expect(hist.sc).toMatchObject({ payloadSha256: sha(plan.json), historical: true, authorization: "none" });
-    expect((await call<{ outcome: string }>(h, "localization_execute_api_submission", { operationId: opId, expectedPayloadSha256: sha(plan.json) })).sc.outcome).toBe("REFUSED");
-    expect((await call<{ outcome: string }>(h, "localization_execute_source_replacement", { operationId: opId, replacementPlanId: diff.sc.replacementPlan.replacementPlanId, expectedReplacementFingerprint: diff.sc.replacementPlan.fingerprint })).sc.outcome).toBe("REFUSED");
+    expect((await browser.execute(shown.browser.capability)).status).toBe(409);
     expect(api.requests).toHaveLength(1);
-    expect(n).toBe(5);
+    expect(n).toBe(0);
     expect(blockedAttempts).toEqual([]);
   });
 

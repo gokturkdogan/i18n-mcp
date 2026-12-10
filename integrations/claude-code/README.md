@@ -26,7 +26,7 @@ Run that command yourself. The script writes nothing. The registration uses no w
 
 - Restart the IDE (or the Claude Code session), then check that `/mcp` shows `localization-mcp` as connected.
 - In your frontend repository, run the server's native prompt. Claude Code lists it as `/localization-mcp:localization` (also `/mcp__localization-mcp__localization`). Natural language works too: *"Localize my current Git changes and open the Localization Review."*
-- Claude Code does not render MCP Apps. The workflow therefore opens the **browser review**: the same compact review in your default browser on `127.0.0.1`. You can edit keys and English text, select stores and tags, and copy the exact JSON. Sending and source replacement are not available from Claude Code or the browser review.
+- Claude Code does not render MCP Apps. The workflow therefore opens the **browser review**: the same compact review in your default browser on `127.0.0.1`. You can edit keys and English text, select stores and tags, and copy the exact JSON. After the one-time activation (`node scripts/activation-config.mjs`), **Send Request** sends the JSON once and localizes the source texts automatically after a verified response. A link that Claude shows in chat is view-only and can never send.
 
 ## Remove
 

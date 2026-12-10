@@ -206,11 +206,11 @@ describe("Security regression", { timeout: 90_000 }, () => {
     expect(msg).toContain("it sends nothing and changes no file");
     // Every required acknowledgement starts unticked (never implied by default).
     for (const k of f.dialogs[0]?.required ?? []) expect(f.dialogs[0]?.properties[k]).toMatchObject({ type: "boolean", default: false });
-    // Review-only: a review confirmation never enables a source write — the diff stays BLOCKED without a confirmed API
-    // response (R3); the host-confirmed authorization is only obtained by the execution tool itself.
+    // Review-only: a review confirmation never enables sending or a source write — one-click Send Request stays BLOCKED
+    // here (the endpoint is not allowlisted), whatever was confirmed.
     const after = (await f.update({})).sc;
     expect(after.replacement?.execution.status).toBe("BLOCKED");
-    expect(after.replacement?.execution.blockers.join(" ")).toMatch(/R3 Complete confirmed bulkupsert response/);
+    expect(after.replacement?.execution.blockers.join(" ")).toMatch(/P6 /);
     expect(after.separation.executionAuthorization).toBe("NOT_GRANTED");
     expect(blockedAttempts).toEqual([]);
   });

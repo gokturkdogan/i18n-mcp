@@ -12,7 +12,7 @@ import { BROWSER_BRIDGE_SCRIPT } from "./browser-bridge.js";
  */
 
 export const REVIEW_URI = "ui://localization-mcp/review";
-export const REVIEW_NOTICE = "Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).";
+export const REVIEW_NOTICE = "Send Request continues in your browser, where one click sends the JSON; on success the source texts are localized automatically. Existing remote keys are updated (upsert).";
 
 const EXTRA_STYLES = `
 /* Compact everyday review: one column, tight spacing; technical detail lives in the server, the tools and
@@ -62,9 +62,8 @@ textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consol
 textarea.json-out { min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 #api-response, #api-check { max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 6px; background: var(--code-bg); }
 #manual-response { min-height: 56px; max-height: 160px; resize: vertical; }
-#replacement-files { max-height: 220px; padding: 0 6px; }
 #op-detail { max-height: 160px; margin: 4px 0; padding: 4px 6px 4px 22px; }
-#replacement-files:empty, #op-detail:empty { display: none; }
+#op-detail:empty { display: none; }
 pre.diff { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; border: none; border-radius: 0; padding: 4px 0; background: transparent; }
 details { margin-top: 8px; }
 details > summary { cursor: pointer; font-size: 12px; color: var(--accent); }
@@ -72,6 +71,9 @@ details[open] > summary { margin-bottom: 4px; }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .tone-ok { color: var(--ok); font-weight: 600; } .tone-warn { color: var(--warn-fg); font-weight: 600; } .tone-bad { color: var(--bad); font-weight: 600; }
 ul.plain { margin: 4px 0; padding-left: 18px; }
+#final-result { list-style: none; padding-left: 0; }
+#final-result li { margin: 2px 0; }
+body.frozen #entries-scroll, body.frozen #brands, body.frozen .chips, body.frozen #api-settings { opacity: .6; }
 `;
 
 /** Native MCP Apps review (the host renders it in an iframe and supplies the App bridge). */
@@ -95,14 +97,14 @@ export function buildBrowserReviewHtml(nonce: string): string {
   });
 }
 
-export const BROWSER_REVIEW_NOTICE = "Browser review: edit, select and copy the exact JSON. Sending and source replacement are not available here.";
+export const BROWSER_REVIEW_NOTICE = "On success, the corresponding source texts will be localized automatically. Existing remote keys are updated (upsert).";
 
 const BROWSER_STYLES = `
 /* Local Browser Review: the same compact language, centred with a sensible maximum width. */
 body.browser { max-width: 760px; margin: 0 auto; padding: 16px 16px 32px; }
 body.browser h1 { font-size: 16px; }
 body.browser #close-review { margin-left: auto; }
-body.browser #manual-section, body.browser #recovery-section, body.browser #replace-section, body.browser #api-response-section { display: none !important; }
+body.browser #manual-section, body.browser #recovery-section { display: none !important; }
 `;
 
 interface PageParts {
@@ -160,21 +162,13 @@ ${p.bodyOpen}
 
 <section id="api-response-section" hidden aria-labelledby="h-api">
 <div class="sec-head"><h2 id="h-api">API Response</h2></div>
+<ul class="plain small" id="final-result" aria-live="polite"></ul>
 <p class="small" id="api-response-summary"></p>
 <div class="sec-head"><span class="hint grow" id="raw-label">Raw response (as received)</span><button type="button" class="secondary" id="copy-response" disabled>Copy Response</button></div>
 <pre class="mono small scroll-box" id="api-response" aria-label="Raw API response exactly as received (untrusted text)"></pre>
 <details id="api-check-details"><summary id="api-check-summary">Server check of each record</summary><pre class="mono small scroll-box" id="api-check" aria-label="Server's normalized validation of the response"></pre></details>
 </section>
 
-<section id="replace-section" hidden>
-<button type="button" class="secondary" id="replace-open">Replace Static Texts…</button> <span class="hint" id="replace-reason"></span>
-<div id="replace-review" hidden>
-<p class="small" id="replacement-summary"></p>
-<div class="scroll-box" id="replacement-files"></div>
-<ul class="plain small" id="replacement-blocked"></ul>
-<button type="button" id="replace" disabled>Confirm replacement (host dialog)</button>
-</div>
-</section>
 
 <details id="manual-section" hidden>
 <summary>Manual submission</summary>

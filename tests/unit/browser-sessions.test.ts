@@ -78,4 +78,37 @@ describe("REQ-SEC-014 Local Browser Review sessions (AC-146)", () => {
     await expect(waitOne).resolves.toBe(true);
     await expect(waitTwo).resolves.toBe(false);
   });
+
+  it("AC-154 only EXECUTE sessions (launcher-delivered links) receive execution capabilities; a REVIEW session can never obtain or use one", () => {
+    const { s } = store({ maxSessions: 4 });
+    const review = s.exchange(s.issueBootstrap("r", Number.MAX_SAFE_INTEGER, "REVIEW").bootstrap);
+    const exec = s.exchange(s.issueBootstrap("r", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap);
+    if (!review.ok || !exec.ok) throw new Error("exchange failed");
+    expect(review.session.scope).toBe("REVIEW");
+    expect(exec.session.scope).toBe("EXECUTE");
+    expect(s.issueCapability(review.token, "binding-1", 60_000)).toBeNull();
+    const cap = s.issueCapability(exec.token, "binding-1", 60_000);
+    expect(cap?.capability).toMatch(TOKEN_PATTERN);
+    // A review session cannot consume the execute session's capability (or any).
+    expect(s.consumeCapability(review.token, cap?.capability, "binding-1")).toEqual({ ok: false, reason: "NOT_EXECUTE_SESSION" });
+  });
+
+  it("AC-154 an execution capability is single-use, bound to the exact plan binding, superseded by a newer one and expires", () => {
+    const { s, advance } = store({ maxSessions: 4 });
+    const exec = s.exchange(s.issueBootstrap("r", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap);
+    if (!exec.ok) throw new Error("exchange failed");
+    const first = s.issueCapability(exec.token, "plan-A", 60_000);
+    const second = s.issueCapability(exec.token, "plan-A", 60_000);
+    expect(s.consumeCapability(exec.token, first?.capability, "plan-A")).toEqual({ ok: false, reason: "UNKNOWN_OR_USED" });
+    expect(s.consumeCapability(exec.token, second?.capability, "plan-B")).toEqual({ ok: false, reason: "STALE_PLAN" });
+    // The stale attempt consumed it: no replay.
+    expect(s.consumeCapability(exec.token, second?.capability, "plan-A")).toEqual({ ok: false, reason: "UNKNOWN_OR_USED" });
+    const third = s.issueCapability(exec.token, "plan-A", 60_000);
+    expect(s.consumeCapability(exec.token, third?.capability, "plan-A")).toEqual({ ok: true });
+    expect(s.consumeCapability(exec.token, third?.capability, "plan-A")).toEqual({ ok: false, reason: "UNKNOWN_OR_USED" });
+    const fourth = s.issueCapability(exec.token, "plan-A", 1_000);
+    advance(1_001);
+    expect(s.consumeCapability(exec.token, fourth?.capability, "plan-A").ok).toBe(false);
+    expect(s.consumeCapability(exec.token, "garbage", "plan-A")).toEqual({ ok: false, reason: "MALFORMED" });
+  });
 });

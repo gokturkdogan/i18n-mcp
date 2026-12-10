@@ -1,14 +1,14 @@
 /**
- * Browser-side script of the compact localization review. Plain JavaScript; every
- * state transition goes through the unit-tested `reduceReview`. Server calls: localization_update_review (validated
- * changes, correlated by review session ID and strictly increasing request revisions; key/English edits are validated
- * automatically after a short pause or when the field loses focus), localization_confirm_review (host dialog), and the
- * execution tools (prepare operation, send, pasted response, replace) with identifiers and expected hashes only — the
- * server decides availability and asks the HOST for the developer's confirmation. "Send Request" runs the existing
- * separate steps in order: review confirmation (host dialog) → operation → API submission (its own host dialog).
- * All repository- and response-derived values are rendered with textContent / input values only — never as HTML. The
- * page itself makes no network requests; the endpoint field is text only. Clipboard success is reported only when it
- * actually happened.
+ * Browser-side script of the compact localization review (shared by the MCP Apps view and the Local Browser Review).
+ * Plain JavaScript; every state transition goes through the unit-tested `reduceReview`. Server calls:
+ * localization_update_review (validated changes, strictly increasing request revisions; key/English edits are validated
+ * automatically) and Send Request:
+ * - browser review: one click posts the single-use capability for the plan on screen (bridge `executeOneClick`); the
+ *   server sends the exact JSON once and, after a complete verified response, localizes the source texts itself; the
+ *   page only polls the read-only state for progress and the final result;
+ * - MCP Apps review: hands the same review to the browser (localization_open_browser_review), where Send Request runs.
+ * All repository- and response-derived values are rendered with textContent / input values only — never as HTML.
+ * Clipboard success is reported only when it actually happened.
  */
 export const REVIEW_VIEW_SCRIPT = String.raw`
 (() => {
@@ -28,8 +28,8 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   let opShownFor = null;
   let execPending = false;
   let apiResponse = null;
-  let replaceOpen = false;
   let modeRequested = false;
+  let polling = false;
   const byId = (id) => document.getElementById(id);
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
 
@@ -235,9 +235,12 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
 
     const settled = !!json;
     const reason = settled ? sendBlockedReason(st) : null;
-    byId("direct").disabled = !settled || !st.directSubmissionEnabled || execPending;
+    const exec = st.execution;
+    const running = !!exec && exec.running;
+    const oneClick = typeof app.executeOneClick === "function";
+    byId("direct").disabled = !settled || !st.directSubmissionEnabled || execPending || running;
     const reasons = byId("direct-reasons");
-    reasons.textContent = execPending ? "Waiting for your confirmation in the Cursor dialog…" : reason || "Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).";
+    reasons.textContent = running ? exec.message : execPending ? (oneClick ? "Sending…" : "Opening your browser…") : reason || (oneClick ? "On success, the corresponding source texts will be localized automatically. Existing remote keys are updated (upsert)." : "Send Request continues in your browser, where one click sends the JSON; on success the source texts are localized automatically.");
     reasons.title = st.directSubmissionReasons.join("\n");
 
     // Secondary sections, only when relevant.
@@ -256,34 +259,37 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     for (const b of ["op-copy-historical", "op-status", "op-recovery"]) byId(b).disabled = !op || opPending;
     if (!op || (opShownFor && opShownFor !== op.operationId)) { byId("op-detail").textContent = ""; opShownFor = null; }
 
-    // Replacement: only after a complete, confirmed response for the current payload; the exact diff on request.
-    const confirmed = !!currentOp && (currentOp.state === "DIRECT_RESPONSE_CONFIRMED" || currentOp.state === "MANUAL_RESPONSE_CONFIRMED");
-    byId("replace-section").hidden = !confirmed;
-    const rep = visibleReplacement(s);
-    byId("replace-open").disabled = !confirmed || !rep;
-    byId("replace-reason").textContent = !confirmed ? "" : st.sourceReplacementEnabled ? "" : /R4|R5|sourceWriter|stateDirectory/.test(st.sourceReplacementReason) ? "Replacing source text is turned off in this computer's settings." : "Not available: the code or the review changed.";
-    byId("replace-reason").title = st.sourceReplacementReason;
-    byId("replace-review").hidden = !confirmed || !replaceOpen || !rep;
-    if (confirmed && replaceOpen && rep) {
-      byId("replacement-summary").textContent = rep.counts.replacements + " replacement(s) in " + rep.counts.files + " file(s)" + (rep.counts.bindingAdditions ? ", " + rep.counts.bindingAdditions + " import/binding addition(s)" : "") + (rep.counts.blocked ? " · " + rep.counts.blocked + " blocked" : "") + ". Existing localized code and unrelated lines are not changed.";
-      const files = byId("replacement-files");
-      if (files.dataset.fingerprint !== rep.fingerprint) {
-        files.textContent = "";
-        for (const f of rep.files) {
-          files.append(el("p", f.path, "mono small"));
-          files.append(el("pre", f.diff + (f.diffTruncated ? "\n… (diff truncated; ask the agent for localization_get_source_diff)" : ""), "mono small diff"));
-        }
-        files.dataset.fingerprint = rep.fingerprint;
-      }
-      const blockedList = byId("replacement-blocked");
-      blockedList.textContent = "";
-      for (const b of rep.blocked) blockedList.append(el("li", "Not replaceable: " + b.path + ":" + b.line + " — " + b.detail));
-    }
-    byId("replace").disabled = !confirmed || !rep || !st.sourceReplacementEnabled || execPending;
-
     // API response: only after an actual submission attempt or a recorded pasted response for the current operation.
-    const showApi = !!apiResponse && !!op && op.operationId === apiResponse.operationId;
-    byId("api-response-section").hidden = !showApi;
+    // One-click result: the actual API outcome and the automatic source localization, from the server-owned run.
+    const finalList = byId("final-result");
+    finalList.textContent = "";
+    const showRun = !!exec && !exec.running && (!!exec.api || !!exec.source || exec.status === "FAILED");
+    if (showRun) {
+      const tone = exec.status === "COMPLETED" ? "ok" : exec.status === "FAILED" || exec.status === "RECOVERY_REQUIRED" ? "bad" : "warn";
+      if (exec.api) finalList.append(el("li", "API: " + exec.api.summary));
+      if (exec.source) finalList.append(el("li", "Source: " + exec.source.summary));
+      finalList.append(el("li", exec.message, "tone-" + tone));
+      const details = app.details || { rawResponse: null, checks: [] };
+      const raw = details.rawResponse;
+      byId("api-response-summary").textContent = "";
+      byId("raw-label").textContent = raw && raw.status === "AVAILABLE" ? "Raw response (as received, " + raw.bytes + " bytes)" : raw && raw.status === "TOO_LARGE_TO_DISPLAY" ? "Raw response not shown: " + raw.bytes + " bytes" : "No response body was received.";
+      const pre = byId("api-response");
+      const text = raw && raw.status === "AVAILABLE" ? raw.text : null;
+      pre.hidden = text === null;
+      if (text !== null && pre.textContent !== text) { const t = pre.scrollTop; pre.textContent = text; pre.scrollTop = t; }
+      apiResponse = text !== null ? { operationId: exec.operationId, headline: { tone, text: "" }, raw: text, rawLabel: "", records: details.checks.length, check: details.checks.join("\n") } : null;
+      byId("copy-response").disabled = text === null;
+      byId("api-check-summary").textContent = "Server check of each record (" + details.checks.length + ")";
+      const check = byId("api-check");
+      const checkText = details.checks.join("\n");
+      if (check.textContent !== checkText) check.textContent = checkText;
+      byId("api-check-details").hidden = details.checks.length === 0;
+    }
+    if (running && !polling) pollExecution();
+    document.body.classList.toggle("frozen", running);
+    if (running) for (const input of document.querySelectorAll("#entries textarea, #entries input, #brands input, #tag-input, #tag-add, #select-all, #endpoint, #endpoint-reset, #copy-response")) input.disabled = true;
+    const showApi = !showRun && !!apiResponse && !!op && op.operationId === apiResponse.operationId;
+    byId("api-response-section").hidden = !showApi && !showRun;
     if (showApi) {
       const head = byId("api-response-summary");
       head.textContent = apiResponse.headline.text;
@@ -301,7 +307,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     // Diagnostics (not displayed; kept for support).
     byId("review-code").textContent = json && st.plan ? "Review code " + st.plan.reviewCode + " · plan " + st.plan.planId + " · fingerprint " + st.plan.fingerprint : "No current plan.";
     byId("confirm-status").textContent = (s.confirm.status !== "idle" ? s.confirm.status + " " + s.confirm.detail + " · " : "") + "server: " + st.separation.reviewConfirmation;
-    byId("fallback-hint").textContent = json && st.plan ? "localization_confirm_review reviewSessionId " + st.reviewSessionId + " planId " + st.plan.planId + " expectedFingerprint " + st.plan.fingerprint : "";
+    byId("fallback-hint").textContent = json && st.plan ? "review " + st.reviewSessionId + " · plan " + st.plan.planId : "";
     const sep = byId("separation");
     sep.textContent = "";
     for (const k of Object.keys(st.separation)) sep.append(el("li", k + ": " + st.separation[k]));
@@ -441,15 +447,6 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     if (st.replacement) { args.replacementPlanId = st.replacement.replacementPlanId; args.expectedReplacementFingerprint = st.replacement.fingerprint; }
     return execCall("localization_prepare_operation", args, () => "");
   }
-  // The trusted review confirmation (host dialog: exact plan, coverage and dynamic-key risk acknowledgements).
-  function confirmReview() {
-    const st = state.server;
-    dispatch({ type: "confirm-sent" });
-    return app
-      .callServerTool({ name: "localization_confirm_review", arguments: { reviewSessionId: st.reviewSessionId, planId: st.plan.planId, expectedFingerprint: st.plan.fingerprint } })
-      .then((res) => { dispatch({ type: "confirm-result", isError: !!(res && res.isError), structured: res && res.structuredContent, error: null }); return res && res.structuredContent; })
-      .catch((error) => { dispatch({ type: "confirm-result", isError: true, structured: null, error: error && error.message ? error.message : String(error) }); return null; });
-  }
   // Resolves once the server state is settled again (no request pending), or false after the timeout.
   function waitSettled(timeoutMs) {
     return new Promise((resolve) => {
@@ -462,43 +459,54 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
       poll();
     });
   }
-  // Send Request: review confirmation (dialog 1) → operation → API submission (dialog 2). Each step stops on refusal.
+  // Send Request — browser review: ONE click; the server sends the exact JSON once and localizes the source texts
+  // automatically after a complete verified response. MCP Apps review: the same review continues in the browser.
   async function sendRequest() {
     const st = state.server;
     if (execPending || !st || !st.plan || !exportableJson(state) || !st.directSubmissionEnabled) return;
-    const planId = st.plan.planId;
     execPending = true;
     byId("op-message").textContent = "";
     render();
-    const conf = await confirmReview();
-    execPending = false;
-    if (!conf || (conf.outcome !== "accepted" && conf.outcome !== "already_confirmed")) {
-      byId("op-message").textContent = "Not sent: the review was not confirmed" + (conf && conf.outcome ? " (" + String(conf.outcome).replace(/_/g, " ") + ")." : ".") + (conf && conf.outcome === "unsupported" ? " Ask the agent to confirm the review and send it for you." : "");
-      render();
+    if (typeof app.executeOneClick === "function") {
+      const r = await app.executeOneClick();
+      if (!r.ok) {
+        execPending = false;
+        byId("op-message").textContent = r.message;
+        pollOnce();
+        return;
+      }
+      execPending = false;
+      pollExecution();
       return;
     }
-    const fingerprint = st.plan.fingerprint;
-    if (!(await waitSettled(10000)) || !state.server || !state.server.plan || state.server.plan.planId !== planId || state.server.plan.fingerprint !== fingerprint || !exportableJson(state)) { byId("op-message").textContent = "Not sent: the payload changed meanwhile. Press Send Request again."; render(); return; }
-    const prep = await prepareOperation();
-    if (!prep || !prep.operation) { if (!byId("op-message").textContent) byId("op-message").textContent = "Not sent: the operation could not be prepared."; render(); return; }
-    const opId = prep.operation.operationId;
-    const sc = await execCall("localization_execute_api_submission", { operationId: opId, expectedPayloadSha256: prep.operation.payloadPlan.sha256 }, (r) => r.outcome === "REFUSED" ? "Not sent: " + (r.reason || "refused") : "");
-    if (sc && (sc.outcome === "SENT" || sc.outcome === "NOT_SENT") && sc.api) {
-      const raw = sc.rawResponse || { status: "NOT_RECEIVED", bytes: null, text: null };
-      const label = raw.status === "AVAILABLE" ? "Raw response (as received, " + raw.bytes + " bytes)" : raw.status === "TOO_LARGE_TO_DISPLAY" ? "Raw response not shown: " + raw.bytes + " bytes (too large to display)" : raw.status === "NOT_UTF8" ? "Raw response not shown: not UTF-8 text" : "No response was received";
-      setApiResponse(opId, "DIRECT", sc, raw.status === "AVAILABLE" ? raw.text : null, label);
-      render();
-    }
-  }
-  function openReplacement() {
-    replaceOpen = !replaceOpen;
+    const res = await app.callServerTool({ name: "localization_open_browser_review", arguments: { reviewSessionId: st.reviewSessionId } }).catch(() => null);
+    execPending = false;
+    const sc = res && res.structuredContent;
+    byId("op-message").textContent = !sc || res.isError ? "The review could not be opened in your browser." : sc.browserConnected ? "Continued in your browser: click Send Request there to send and localize." : "Your browser did not open. Ask the agent to open the review in the browser.";
     render();
   }
-  function replaceSourceText() {
-    const st = state.server;
-    const op = st && st.operation && st.operation.currentPlan ? st.operation : null;
-    if (!op || !op.replacementPlanId || !op.replacementFingerprint || execPending) return;
-    execCall("localization_execute_source_replacement", { operationId: op.operationId, replacementPlanId: op.replacementPlanId, expectedReplacementFingerprint: op.replacementFingerprint }, (sc) => sc.outcome === "EXECUTED" ? "Static texts replaced: " + (sc.files || []).map((f) => f.path + " " + f.outcome).join(", ") : "Not replaced: " + sc.reason);
+  // Read-only progress polling (GET in the browser review); it never starts or repeats anything.
+  async function pollOnce() {
+    if (typeof app.readState !== "function") return null;
+    const data = await app.readState().catch(() => null);
+    if (data && data.structuredContent) dispatch({ type: "poll-result", structured: data.structuredContent });
+    else render();
+    return data;
+  }
+  async function pollExecution() {
+    if (polling || typeof app.readState !== "function") return;
+    polling = true;
+    try {
+      for (let i = 0; i < 7200; i += 1) {
+        const data = await pollOnce();
+        const ex = data && data.structuredContent && data.structuredContent.execution;
+        if (ex && !ex.running) break;
+        await new Promise((r) => setTimeout(r, 750));
+      }
+    } finally {
+      polling = false;
+      render();
+    }
   }
   // Manual submission: record the export (operation + retained JSON; these bytes are then never sent directly) and copy.
   async function recordExport() {
@@ -530,8 +538,6 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   byId("entries").addEventListener("focusout", (ev) => { if (ev.target && ev.target.dataset && ev.target.dataset.field) validateEdits(); });
   byId("copy").addEventListener("click", () => { copyJson(); });
   byId("direct").addEventListener("click", () => { sendRequest(); });
-  byId("replace-open").addEventListener("click", openReplacement);
-  byId("replace").addEventListener("click", replaceSourceText);
   byId("op-prepare").addEventListener("click", () => { recordExport(); });
   byId("manual-response").addEventListener("input", () => render());
   byId("manual-validate").addEventListener("click", validateManualResponse);

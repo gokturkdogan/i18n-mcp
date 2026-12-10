@@ -85,6 +85,8 @@ describe("Static capability guards (activation: exactly the authorized execution
         expect(text, file).not.toMatch(/executeReplacementPlan/);
       }
       if (file !== CLIENT && file !== EXECUTOR) expect(text, file).not.toMatch(/sendBulkUpsert/);
+      // Sending and source replacement are started ONLY by the one-click Send Request service (no tool calls them).
+      if (file !== EXECUTOR && file !== join("src", "tools", "one-click.ts")) expect(text, file).not.toMatch(/\b(submitDirect|replaceSource)\s*\(/);
       // Runtime imports only (type-only imports carry no code).
       if (file !== EXECUTOR && file !== SERVER && !file.endsWith("state-dir.ts")) expect(text, file).not.toMatch(/^import (?!type )[^\n]*state-dir(\.js)?";/m);
       if (file !== SERVER && !file.endsWith("http-transport.ts")) expect(text, file).not.toMatch(/createNodeHttpTransport\(/);
@@ -125,7 +127,7 @@ describe("Static capability guards (activation: exactly the authorized execution
     const h = await connectHarness();
     try {
       const { tools } = await h.client.listTools();
-      const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
+      const EXECUTION = ["localization_record_manual_response"];
       for (const tool of tools) {
         const props = Object.keys((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {});
         for (const p of props) expect(p, `${tool.name}.${p}`).not.toMatch(/approv|confirm(ed)?$|force|authori[sz]|^headers?$|^method$|^command|^state$|success/i);

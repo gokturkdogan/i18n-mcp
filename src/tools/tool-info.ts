@@ -1,8 +1,8 @@
 import type { ToolInfo } from "../diagnostics/capabilities.js";
 
 /**
- * The complete tool surface. No tool mutates Git. Only localization_execute_api_submission sends a request and only
- * localization_execute_source_replacement writes source files, each after a host-dialog acceptance under the owner policy.
+ * The complete tool surface. No tool sends an API request, writes a source file or mutates Git: sending and source
+ * localization happen only through Send Request in the browser review (server-owned one-click execution).
  */
 export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_health", visibility: ["model"] },
@@ -30,7 +30,7 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_open_review", visibility: ["model", "app"] },
   { name: "localization_update_review", visibility: ["app"] },
   { name: "localization_confirm_review", visibility: ["model", "app"] },
-  { name: "localization_open_browser_review", visibility: ["model"] },
+  { name: "localization_open_browser_review", visibility: ["model", "app"] },
   { name: "localization_prepare_source_diff", visibility: ["model"] },
   { name: "localization_get_source_diff", visibility: ["model"] },
   { name: "localization_validate_source_diff", visibility: ["model"] },
@@ -38,8 +38,6 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_get_operation_status", visibility: ["model"] },
   { name: "localization_get_operation_payload", visibility: ["model"] },
   { name: "localization_inspect_recovery", visibility: ["model"] },
-  // The three narrowly scoped, host-confirmed execution tools (the review page calls them too).
-  { name: "localization_execute_api_submission", visibility: ["model", "app"] },
+  // Manual path only: records a pasted response after a host dialog (sends nothing, writes no source).
   { name: "localization_record_manual_response", visibility: ["model", "app"] },
-  { name: "localization_execute_source_replacement", visibility: ["model", "app"] },
 ];

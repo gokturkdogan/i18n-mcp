@@ -27,7 +27,8 @@ import { withSlot } from "./git-scope.js";
 import { createPlanForDraft, validatePlanFully } from "./payload-plan.js";
 import { computeReplacementFingerprint, type ReplacementPlan } from "../replace/store.js";
 import { buildReplacementEvidence, validateReplacementFully } from "./source-diff.js";
-import { directSubmissionGate, executionHost, sourceReplacementBlockers } from "./execution.js";
+import { oneClickBlockers } from "./execution.js";
+import { ExecutionOut, isRunning } from "./one-click-state.js";
 import { operationSummary } from "../operation/lifecycle.js";
 
 /**
@@ -165,6 +166,7 @@ const StateOut = z.object({
   directSubmission: z.object({ enabled: z.boolean(), reasons: z.array(z.string()) }),
   sourceReplacement: z.object({ enabled: z.boolean(), reason: z.string() }),
   manualResponse: z.object({ enabled: z.boolean(), reason: z.string() }),
+  execution: ExecutionOut.nullable().describe("Progress and result of the one-click Send Request for this review (null before any attempt)."),
   apiRequestSent: z.literal(false),
   repositoryModified: z.literal(false),
 });
@@ -272,18 +274,9 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
   const ops = ctx.operationStore.byPayloadPlan(m.planHistory).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
   const latestOp = ops[0] ? operationSummary(ops[0]) : null;
   const currentOp = ops.find((o) => o.identity.payloadPlan.planId === s.planId) ?? null;
-  const replacementBlockers = rp ? sourceReplacementBlockers(ctx, currentOp, rp) : ["no current source diff"];
-  const directReasons = s.stale
-    ? ["the review is STALE"]
-    : !plan
-      ? ["no current payload plan"]
-      : plan.workflowMode !== "DIRECT_API_SUBMISSION"
-        ? ["Manual Export mode: select Direct API Submission to send"]
-        : currentOp && currentOp.state !== "PREPARED"
-          ? [`the operation for this payload is ${currentOp.state}: a payload is sent at most once`]
-          : directSubmissionGate(ctx, plan, { planCurrent: true, evidenceValid: true }).blockers;
-  const host = executionHost(ctx);
-  const manualEnabled = host.allowed && !s.stale && !!currentOp && (currentOp.state === "EXPORTED" || currentOp.state === "REMOTE_OUTCOME_UNKNOWN" || currentOp.state === "REMOTE_PARTIAL");
+  const run = ctx.oneClickRuns.get(s.sessionId) ?? null;
+  const directReasons = oneClickBlockers(ctx, { stale: !!s.stale, plan, replacement: rp, replacementIssues: m.replacementIssues, currentOperation: currentOp, running: isRunning(run?.view) });
+  const manualEnabled = !s.stale && !!currentOp && (currentOp.state === "EXPORTED" || currentOp.state === "REMOTE_OUTCOME_UNKNOWN" || currentOp.state === "REMOTE_PARTIAL");
   const warnings = [
     ...(draft.restrictions.partialExtraction ? ["PARTIAL extraction: some changed text could not be processed automatically and is not in this review (explicit acknowledgement required)."] : []),
     ...(draft.keyIndex.coverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`Repository key index coverage ${draft.keyIndex.coverage}: local key availability cannot be fully established.`] : []),
@@ -347,7 +340,7 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
           }),
           blocked: rp.blocked.map((b) => ({ candidateId: b.candidateId, path: b.path, line: b.line, reason: b.reason, detail: b.detail, requiredEdit: b.requiredEdit })),
           coverageRestrictions: [...rp.coverageRestrictions],
-          execution: { status: replacementBlockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers: replacementBlockers },
+          execution: { status: directReasons.length ? ("BLOCKED" as const) : ("READY" as const), blockers: directReasons },
         }
       : null,
     replacementIssues: plan ? [...m.replacementIssues] : [],
@@ -366,8 +359,9 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
       executionAuthorization: "NOT_GRANTED",
     },
     directSubmission: { enabled: directReasons.length === 0, reasons: directReasons },
-    sourceReplacement: { enabled: replacementBlockers.length === 0 && rp !== null, reason: replacementBlockers.length ? replacementBlockers.join("; ") : rp ? "Ready: the developer confirms the exact diff in a host dialog." : "No current source diff." },
-    manualResponse: { enabled: manualEnabled, reason: manualEnabled ? "Paste the API's response to the exported JSON; it is validated against the exact payload and confirmed in a host dialog." : !host.allowed ? host.reason : "Available after the current payload was exported (Copy JSON + operation) and before a confirmed response." },
+    sourceReplacement: { enabled: false, reason: "Automatic: Send Request localizes the source texts after a complete verified API response." },
+    manualResponse: { enabled: manualEnabled, reason: manualEnabled ? "Paste the API's response to the exported JSON; it is validated against the exact payload and confirmed in a host dialog." : "Available after the current payload was exported (Copy JSON + operation) and before a confirmed response." },
+    execution: run ? { ...run.view } : null,
     apiRequestSent: false,
     repositoryModified: false,
   };
@@ -476,6 +470,7 @@ export function reviewState(ctx: ToolContext, reviewSessionId: string): State {
 export async function applyReviewUpdate(ctx: ToolContext, args: UpdateReviewArgs): Promise<CallToolResult> {
   const config = requireValidConfig(ctx);
   const s = requireSession(ctx, args.reviewSessionId);
+  if (isRunning(ctx.oneClickRuns.get(s.sessionId)?.view)) throw new LocalizationMcpError("EXECUTION_IN_PROGRESS", "Send Request is running for this review; the reviewed plan is frozen until it finishes.");
   if (args.requestRevision <= s.lastRequestRevision) throw new LocalizationMcpError("STALE_REVISION", `Request revision ${args.requestRevision} is not newer than ${s.lastRequestRevision}; stale or replayed requests are never applied.`, { details: { lastRequestRevision: s.lastRequestRevision } });
   s.lastRequestRevision = args.requestRevision;
   const m = metas.get(s) as Meta;
@@ -619,7 +614,7 @@ export function registerReviewTools(ctx: ToolContext): void {
     {
       title: "Open localization review",
       description:
-        "Opens the compact MCP Apps review for a server-owned translation draft (current revision, fully revalidated; propose and correct keys until it is LOCALLY_VALIDATED first, narrowing out occurrences that stay unresolved): entries with editable keys/English and read-only Turkish (edits are validated automatically), stores with Select All / Clear All, tags, the exact server-built JSON with Copy, collapsed API URL settings and one Send Request action that runs the host-confirmed review and API dialogs. Opening it sends nothing, changes no source and authorizes nothing.",
+        "Opens the compact MCP Apps review for a server-owned translation draft (current revision, fully revalidated; propose and correct keys until it is LOCALLY_VALIDATED first, narrowing out occurrences that stay unresolved): entries with editable keys/English and read-only Turkish (edits are validated automatically), stores with Select All / Clear All, tags, the exact server-built JSON with Copy, collapsed API URL settings and one Send Request action (in an execution-capable browser review it sends the exact JSON once and, after a complete verified response, localizes the bound source texts automatically; in the native view it continues in the browser). Opening it sends nothing, changes no source and authorizes nothing.",
       inputSchema: z.strictObject({ draftId: Id, draftRevision: z.int().min(1).max(1_000_000) }),
       outputSchema: StateOut,
       annotations: { ...ro, idempotentHint: false },
@@ -632,7 +627,6 @@ export function registerReviewTools(ctx: ToolContext): void {
         const text = [
           textOf(st, `Localization review OPENED (${REVIEW_NOTICE}) — if the host supports MCP Apps, the interactive review from ${REVIEW_URI} should now be visible. No brand is selected by default.`),
           `If the interactive review does not appear in this client, call localization_open_browser_review { reviewSessionId } to show the same review in the developer's browser.`,
-          `To confirm the review if the view cannot show the host dialog: call ${CONFIRM_REVIEW_TOOL} with reviewSessionId, planId and expectedFingerprint shown in the view.`,
           reviewSessionMarker(s.sessionId),
         ].join("\n");
         return textAndStructured(text, st);

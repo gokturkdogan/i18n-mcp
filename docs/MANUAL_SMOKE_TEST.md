@@ -1,6 +1,6 @@
-# Manual verification in Cursor
+# Manual verification (macOS)
 
-End-to-end check of a fresh build in Cursor (parts 1–8) and with Claude Code (part 9), in this order. Parts 1–6 and 9 use only the **synthetic** fixture (Appendix A). Part 7 is the only step that contacts the real localization service; run it deliberately, with one dedicated test key.
+End-to-end check of a fresh build on macOS (Cursor and Claude Code), in this order. All parts use only the **synthetic** fixture (Appendix A). Part 6 is the only step that contacts the real localization service; run it deliberately, with one dedicated test key.
 
 ## 1. Build the current project
 
@@ -14,102 +14,67 @@ node scripts/cursor-config.mjs                    # prints the Cursor entry and 
 ```
 Note the printed build id. Do not edit `~/.cursor/mcp.json` unless the entry is missing (merge only the `localization-mcp` entry; keep Figma and every other server).
 
-## 2. Restart Cursor completely and verify health and build identity
+## 2. Restart the IDE completely and verify health and build identity
 
-Quit Cursor with **⌘Q** (closing the window is not enough), reopen it, open the synthetic fixture folder, and ask the Agent: *"Call localization_health."* Expected:
-- `Localization MCP 0.12.0 — ready`, `Build: <the id from step 1> (compiled)`, `36 tools registered`, **no** `STALE PROCESS` line (the review page does not show build information);
-- `Execution: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED`;
-- `Owner activation policy: stateDirectory DISABLED … · sourceWriter DISABLED`.
-If the build differs or a stale warning appears: quit Cursor again (⌘Q) — `INSTALLATION.md` §5.
+Quit the IDE with **⌘Q** (closing the window is not enough), reopen it, open the synthetic fixture folder (Appendix A), and ask the agent: *"Call localization_health."* Expected:
+- `Localization MCP 0.12.0 — ready`, `Build: <the id from step 1> (compiled)`, `34 tools registered`, **no** `STALE PROCESS` line;
+- before activation: `Execution: one-click Send Request DISABLED`; after step 4: `Execution: one-click Send Request available (API once + automatic IN_PLACE source localization)`.
 
-## 3. Compact review with the policies disabled (synthetic fixture)
+If the build differs or a stale warning appears: quit the IDE again (⌘Q). See `INSTALLATION.md` §5.
 
-Create the fixture (Appendix A) and open it as the Cursor workspace. **Native prompt:** in a new Agent chat type `/` and look for the Localization MCP prompt "localization" / "Localization" (record exactly how Cursor shows it, e.g. `/localization` or with a server prefix); select it and send without extra text. Expected: the Agent runs the workflow and the review opens with one short chat line. If the prompt does not appear, record that and use the natural-language prompt in Appendix B instead. The Agent must validate every key itself (bounded corrections) before opening the review. In the review:
-1. **Default view only:** "Localization 11 keys" (or the number shown), the entries list (key / TR / EN / checkbox), Stores (none ticked), Tags (`atlas`), JSON Output (empty: "Select at least one store."), a collapsed "API settings", a disabled **Send Request**. No section letters, build IDs, paths, candidate IDs, mode selector, Apply/Confirm buttons, diff or operation panels. If the Agent left texts out, a one-line note says how many.
-2. **Stores and tags:** "Select all" ticks all five (button turns into "Clear all"), JSON appears with "55 records"; untick two stores; add tag `cop_locales` (Enter) and remove it with ×.
-3. **Edit:** change one key to `productCard.info.title` (an existing key) and wait ~1 s: a short red message "This key already exists…", JSON/Copy/Send withdrawn. Change it to a new valid key and click elsewhere: the message disappears and the JSON returns with the new key — no Apply button.
-4. **Copy:** press Copy, paste into a scratch editor: identical to the JSON shown.
-5. **Send Request** stays disabled with "Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead."
-6. **Manual submission** (collapsed): Record export & copy JSON → paste `{ "data": { "upsertedDataList": [] }, "isSuccess": true }` → Check response → "Response not recorded: … contains none of this operation's records"; no dialog.
-7. Measure: the panel needs no outer scrolling beyond roughly one screen; record the Cursor panel width and whether the page scrolls.
-8. Appendix C → `UNCHANGED`.
+## 3. Review without activation (synthetic fixture)
 
-## 4. Actual Cursor host dialogs
+Run the native prompt (Cursor: `/` → "localization"; Claude Code: `/localization-mcp:localization`) or the natural-language prompt (Appendix B). Expected: the agent validates every key itself and the review opens with one short chat line. In Cursor it opens natively; with Claude Code it opens in your browser and the `#b=…` part disappears from the address bar. In the review:
+1. **Default view only:** "Localization N keys", the entries (key / TR / EN / checkbox), Stores (none ticked), Tags (`atlas`), JSON Output (empty: "Select at least one store."), a collapsed "API settings" and a disabled **Send Request**. There are no confirmation buttons, diff panels or replacement buttons.
+2. **Stores and tags:** "Select all" ticks all five and the JSON appears with its record count. Untick two stores; add tag `cop_locales` (Enter) and remove it with ×.
+3. **Edit:** change one key to `productCard.info.title` (an existing key). A short red message appears and the JSON/Copy/Send are withdrawn. A new valid key restores them.
+4. **Copy:** press Copy and paste into a scratch editor: it is identical to the JSON shown.
+5. **Send Request** stays disabled with "Automatic source localization is not available in this computer's settings. Copy the JSON instead." (or "Sending is turned off…").
+6. Appendix C → `UNCHANGED`.
 
-Apply step 5 first, then **with the VPN disconnected**, in a fresh review: tick one store, open API settings (default URL), press **Send Request**:
-1. Dialog 1 (review confirmation: plan, review code, coverage, dynamic-key risk if any) → **Decline** → "Not sent: the review was not confirmed (declined)". Press again → **Cancel/close** → not sent.
-2. Press again → dialog 1 **Accept** → dialog 2 (API: endpoint, headers, stores, tags, record count, payload SHA-256, upsert notice) → **Decline** → "Not sent". Press again → both **Accept** → without VPN: API Response "Nothing was sent. … check the VPN connection", "No response was received", operation not retried.
-3. If no dialog appears at all, record it; nothing is sent or written.
+## 4. One-time activation
 
-## 5. Apply the owner-approved activation configuration (only after you approve the policies)
+`node scripts/activation-config.mjs` → run the printed commands → quit the IDE (⌘Q) and reopen → health shows one-click available, and `ls -ld ~/.config/localization-mcp/state` shows `drwx------`. Details: `PRODUCTION_ACTIVATION.md` A.
 
-File: `~/.config/localization-mcp/config.json` (if Cursor starts the server with `LOCALIZATION_MCP_CONFIG` or `XDG_CONFIG_HOME`, use that path; `localization_health` structured content `configuration.path` shows the file actually read). Merge **only** the `activation` field, keeping every other field:
+## 5. Send Request behaviour without contacting the company API (VPN disconnected)
 
-```bash
-CFG="$HOME/.config/localization-mcp/config.json"
-mkdir -p "$(dirname "$CFG")" && chmod 700 "$(dirname "$CFG")"
-[ -f "$CFG" ] && cp -p "$CFG" "$CFG.before-activation"     # optional copy of your own config
-node -e 'const fs=require("fs");const p=process.argv[1];const c=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):{};c.activation={stateDirectory:"ENABLED",sourceWriter:"IN_PLACE"};fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n",{mode:0o600});' "$CFG"
-chmod 600 "$CFG" && ls -l "$CFG" && cat "$CFG"
-```
-The file must be owned by you and not group/world-writable, otherwise the policy is **ignored** (health line `Configuration: valid — WARNING: Owner activation policy IGNORED …`, execution stays DISABLED). Quit Cursor (⌘Q), reopen, health: `Execution: localization API available (host-confirmed, once) · source replacement available (host-confirmed, IN_PLACE)`, `Owner activation policy: stateDirectory ENABLED (open) · sourceWriter IN_PLACE`; `ls -ld ~/.config/localization-mcp/state` shows `drwx------`.
-Optional check of the metadata rule: set `"sourceWriter": "ATOMIC_SAME_DIRECTORY"` → health shows `source replacement REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)`; set it back to `IN_PLACE` and restart.
+Recreate the fixture and run the prompt. With activation on, the review opens **in your browser** (also from Cursor). Tick one store; API settings shows "Default URL."; the hint under Send Request says "On success, the corresponding source texts will be localized automatically."
+1. Press **Send Request** once. Expected: no dialog. The hint shows progress, then the result: "API request not sent … Source files were not changed." (no VPN). The button stays disabled for this payload; nothing is retried.
+2. In Cursor's native review (if you open one with activation on), Send Request opens the same review in the browser ("Continued in your browser: click Send Request there…").
+3. Appendix C → `UNCHANGED`.
 
-## 6. Source replacement on the synthetic repository
+## 6. One explicitly approved real API test (owner only; dedicated test key; synthetic fixture)
 
-Recreate the fixture (Appendix A), run the prompt (Appendix B); tick **Beymen** only.
-1. Manual submission → **Record export & copy JSON**; write a response for exactly this JSON (synthetic — never API evidence): `{ "data": { "upsertedDataList": [ one object per record: key, storeId, tenantId, "createTime": "0001-01-01T00:00:00", "lastModifiedId": 0, "tags": [...], "values": [{tr}, {en}], "id": "synthetic" ] }, "isSuccess": true }` → paste → **Check response** → dialog → Accept → API Response "Pasted response confirms all records"; raw text shown with Copy Response; "Server check of each record" collapsed. (A TR-only response → "Partial — NOT complete"; `"isSuccess": false` → not recorded.)
-2. **Replace Static Texts…** appears → shows the exact diff → **Confirm replacement (host dialog)** → Decline → nothing written; again → Accept → "Static texts replaced". Replace again → refused.
-3. Verify (step 8).
+Preconditions: steps 1–5 passed; VPN connected; your chosen test store. Recreate the fixture and run the prompt. In the browser review:
+1. Untick every entry except **"Çok Satan"**. Set its key to `zzActivationTest.smoke.bestSeller` and its EN to `Best Seller`. Wait until the JSON shows **1 record** with `tr` "Çok Satan", `en` "Best Seller" and `"lastModifiedId": 0`.
+2. Tick only your test store.
+3. Press **Send Request once**. Expected:
+   - progress "Sending request…" → "Localizing source files…" → result "API: 1/1 records successfully upserted." · "Source: 1 static text(s) localized across 1 file(s)." · "Localization completed.";
+   - the raw response and "Server check of each record" are shown.
+   - If the response lacks EN or any record: "The API response was not a complete success. Source files were not changed." Record it.
 
-## 7. One explicitly approved real API test (owner only; dedicated test key; TR and EN)
+## 7. Confirm the source change and that nothing else changed
 
-Preconditions: steps 1–6 passed; VPN connected; your chosen test store. Recreate the fixture and run the prompt. In the review:
-1. Untick every entry except **"Çok Satan"**; set its key to `zzActivationTest.smoke.bestSeller` and EN to `Best Seller`; wait until the JSON shows **1 record** with both `tr` "Çok Satan" and `en` "Best Seller" and `"lastModifiedId": 0`.
-2. Tick only your test store; API settings shows "Default URL."
-3. **Send Request** → dialog 1 Accept → dialog 2: read endpoint, store, record count, SHA-256 → Accept once. Do not press again.
-
-## 8. Validate the actual response and confirm no unrelated change
-
-Read the **API Response** section (headline, HTTP status, raw response — Copy Response — and "Server check of each record"); optionally open "Status & recovery". Record:
-- the tool text of the send (classification, HTTP status, operation state);
-- per-record state: `CONFIRMED` = the response returned the record with both TR and EN equal to the request; `LANGUAGE_NOT_RETURNED` = the response did **not** return a language (e.g. TR-only — record this, do not change the parser without a decision); `VALUE_MISMATCH`, `TAG_MISMATCH`, `MISSING_IN_RESPONSE`, `DUPLICATE_IN_RESPONSE` as shown; operation `DIRECT_RESPONSE_CONFIRMED`, `REMOTE_PARTIAL` or `REMOTE_OUTCOME_UNKNOWN`. The server keeps no response values on disk; it shows per-record states and notes. If the outcome is unknown (timeout), check the remote record by your own means — the server never retries.
-- Retained JSON: *"Call localization_get_operation_payload"* → identical to the sent JSON.
-- Optional: **Replace Static Texts…** (only after a complete confirmed response) → as step 6.2.
-
-Then, in the fixture (after step 6 or 7):
 ```bash
 cd "$HOME/lmcp-final-smoke/atelier-nuxt"
-git status --short                         # only the replaced component files differ from step 1's status
-git diff --stat; git diff                  # only t('…')/translate('…') spans from the review diff (+ the previewed useI18n line); existing localized lines unchanged
-git rev-parse HEAD && git log --oneline | head -3   # no new commit
+git status --short                         # only the localized component file differs from step 1's status
+git diff                                   # only the t('…') span (+ the useI18n line if the review needed one); existing localized lines unchanged
+git rev-parse HEAD && git log --oneline | head -3   # no new commit, index unchanged
 find . -name '*.lmcp-*' -o -name '*.orig' -o -name '*.bak'   # expect no output
-find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 | diff - "$HOME/lmcp-final-smoke/before.sha256"   # only the replaced files differ
 ```
-The replacement result reports `gitMetadataUnchanged: true` (Status & recovery → Inspect status) (the writer compared HEAD, index, refs, config and packed-refs before and after). Finally set both policy values back to `"DISABLED"` if you want the safe default, quit Cursor (⌘Q), and delete `~/lmcp-final-smoke`.
+Optional: *"Call localization_get_operation_payload"* → identical to the sent JSON. Set `sourceWriter` back to `"DISABLED"` if you want Send Request off again, quit the IDE (⌘Q), and delete `~/lmcp-final-smoke`.
 
 ---
 
-## 9. Claude Code and the Local Browser Review (any IDE; synthetic fixture only)
+## 8. Claude Code in each IDE (Cursor, VS Code, JetBrains, terminal)
 
-Run it in each IDE you want to certify (Cursor + Claude Code, VS Code + Claude Code, JetBrains + Claude Code, Claude Code CLI). Record what you saw; protocol tests are not GUI evidence.
+Record what you saw; protocol tests are not GUI evidence.
 
 1. Register once: `node scripts/claude-code-config.mjs`, then run the printed command (`claude` from PATH or a bundled executable it lists). Restart the IDE or session; `/mcp` shows `localization-mcp` connected.
-2. Open the Appendix A fixture as the project. Run `/localization-mcp:localization` (note whether `/mcp__localization-mcp__localization` also appears). Expect: preparation runs, then **the default browser opens** `http://127.0.0.1:<port>/review` (the `#b=…` part disappears from the address bar). If the browser does not open, Claude shows a single-use link: open it.
-3. In the browser review, check:
-   - entries with editable key/EN and read-only TR;
-   - no store selected, then Select all;
-   - add and remove a tag;
-   - an existing key (e.g. `productCard.info.title`) shows an inline error and the JSON disappears; a corrected key restores it;
-   - **Copy** puts exactly the shown JSON on the clipboard;
-   - API settings open and close;
-   - **Send Request** is disabled with "Sending from the browser review is not available yet. Copy the JSON instead.";
-   - light and dark follow the OS setting;
-   - narrow and wide windows have no horizontal scrollbar;
-   - **Close review** ends the session (a reload then says the review ended).
-4. Open the same link in a new tab: it must be refused (single use). Ask Claude to reopen the review: a fresh link or tab works and shows your earlier selections.
-5. Ask Claude to send the payload or replace the source text: it must not be able to. The execution tools answer `execution host not approved`, and no dialog appears.
-6. Appendix C: nothing was sent or written. Remove with `claude mcp remove --scope user localization-mcp` if this was a trial.
+2. Run `/localization-mcp:localization` (note whether `/mcp__localization-mcp__localization` also appears). The default browser opens `http://127.0.0.1:<port>/review` (the `#b=…` part disappears). If the browser does not open, Claude shows a **view-only** link: it can edit and copy, and its Send Request stays disabled ("This review link can only view and copy…").
+3. Check the review (step 3 list), light/dark following the OS, narrow and wide windows without horizontal scrolling, and **Close review** (a reload then says the review ended).
+4. Ask Claude to send the payload or replace the source text: it must not be able to (no such tool). Only Send Request in the browser sends.
+5. Remove with `claude mcp remove --scope user localization-mcp` if this was a trial.
 
 ## Appendix A — Synthetic fixture ("Atelier Nuxt", same files as the automated end-to-end test)
 

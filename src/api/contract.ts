@@ -5,7 +5,7 @@
  * for the exact internal destination, lastModifiedId 0, user tags, and the documented success response is sufficient
  * evidence. A remote lookup, read-back, create-only guarantee or creation attribution is NOT_REQUIRED. Synthetic test
  * fixtures never establish anything. The gate decides whether a plan MAY be offered for submission; the submission
- * itself still needs a host-confirmed, single-use API_SUBMISSION authorization obtained at execution time.
+ * itself still needs the Send Request click (single-use execution capability) and an internal single-use API_SUBMISSION authorization.
  */
 
 export type EvidenceStatus = "KNOWN_FROM_OWNER" | "NOT_REQUIRED" | "UNKNOWN";
@@ -64,7 +64,7 @@ export interface GateInput {
 }
 
 export interface GateDecision {
-  /** READY = may be offered for submission; the host-confirmed single-use authorization is still required at execution. */
+  /** READY = may be offered for submission; the Send Request click and single-use authorization are still required at execution. */
   status: "READY" | "BLOCKED";
   prerequisites: Prerequisite[];
   blockers: string[];

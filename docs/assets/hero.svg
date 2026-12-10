@@ -53,7 +53,7 @@
       <rect width="92" height="26" rx="13" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
       <text x="46" y="17.5" text-anchor="middle" font-size="12" fill="#ffffff">Git-scoped</text>
       <rect x="100" width="108" height="26" rx="13" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
-      <text x="154" y="17.5" text-anchor="middle" font-size="12" fill="#ffffff">Host-confirmed</text>
+      <text x="154" y="17.5" text-anchor="middle" font-size="12" fill="#ffffff">One click</text>
       <rect x="216" width="96" height="26" rx="13" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.25"/>
       <text x="264" y="17.5" text-anchor="middle" font-size="12" fill="#ffffff">Local stdio</text>
     </g>

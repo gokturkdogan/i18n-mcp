@@ -6,7 +6,7 @@
  *   2. syntax          — a well-formed absolute http(s) URL without credentials or fragment;
  *   3. local allowlist — the canonical URL is the compiled-in owner default or listed in the owner-controlled
  *                        destinations file (API_CONTRACT); tool input, repository content and the agent cannot extend it;
- *   4. execution       — only via the host-confirmed execution tool under the owner activation policy.
+ *   4. execution       — only via Send Request in the browser review under the owner activation policy.
  *
  * Pure parsing only (WHATWG URL): no DNS lookup, connection, HEAD request or any other network activity. Network
  * access lives only in `src/api/http-transport.ts`.

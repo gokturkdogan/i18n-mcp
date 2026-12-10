@@ -42,7 +42,7 @@ export interface ReviewServerState {
   separation: Record<string, string>;
   directSubmissionReasons: string[];
   sourceReplacementReason: string;
-  /** Server-computed availability (activation): the view only enables the buttons; every action is host-confirmed. */
+  /** Server-computed availability (activation): the view only enables the buttons; execution is checked again server-side. */
   directSubmissionEnabled: boolean;
   sourceReplacementEnabled: boolean;
   manualResponseEnabled: boolean;
@@ -77,6 +77,15 @@ export interface ReviewServerState {
     blockers: string[];
   };
   operationCount: number;
+  /** Progress/result of the one-click Send Request for this review (server-owned run). */
+  execution: null | {
+    status: string;
+    running: boolean;
+    operationId: string | null;
+    api: { outcome: string; httpStatus: number | null; confirmed: number; expected: number; summary: string } | null;
+    source: { status: string; localized: number; files: number; summary: string } | null;
+    message: string;
+  };
 }
 
 export interface ReviewViewState {
@@ -179,6 +188,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       replacementIssues: Array.isArray(v.replacementIssues) ? v.replacementIssues.map(String) : [],
       operation: op !== null && typeof op === "object" && typeof op.operationId === "string" && typeof op.state === "string" && op.remote !== null && typeof op.remote === "object" && op.replacement !== null && typeof op.replacement === "object" ? (op as unknown as ReviewServerState["operation"]) : null,
       operationCount: typeof v.operationCount === "number" ? v.operationCount : 0,
+      execution: v.execution !== null && typeof v.execution === "object" && typeof (v.execution as Record<string, unknown>).status === "string" && typeof (v.execution as Record<string, unknown>).message === "string" ? (v.execution as ReviewServerState["execution"]) : null,
       stale: v.stale !== null && typeof v.stale === "object" && Array.isArray((v.stale as Record<string, unknown>).reasons) ? ((v.stale as Record<string, unknown>).reasons as unknown[]).map(String) : null,
     },
   };
@@ -250,7 +260,9 @@ export type ReviewEvent =
   | { type: "confirm-sent" }
   | { type: "confirm-result"; isError: boolean; structured: unknown; error: string | null }
   /** After an execution action: fetch the authoritative server state again (nothing else changes locally). */
-  | { type: "refresh" };
+  | { type: "refresh" }
+  /** Read-only progress poll of the same review (GET in the browser presentation; never a mutation). */
+  | { type: "poll-result"; structured: unknown };
 
 /** Arguments of the next localization_update_review request (null when nothing has to be sent). */
 export function nextReviewArguments(s: ReviewViewState): Record<string, unknown> | null {
@@ -349,6 +361,11 @@ export function reduceReview(s: ReviewViewState, e: ReviewEvent): ReviewViewStat
     case "native-timeout":
       if (s.server || s.sessionId) return s;
       return { ...s, checks: { ...s.checks, native: "timeout", readiness: "not-ready" }, message: "No initial tool result arrived. Reopen the review with localization_open_review." };
+    case "poll-result": {
+      const v = validateReviewState(e.structured, s.sessionId);
+      if (!v.ok || !s.server || v.state.serverRevision < s.server.serverRevision) return { ...s, rejectedResults: s.rejectedResults + 1 };
+      return { ...adoptServer(s, v.state, null), sentRevision: Math.max(s.sentRevision, v.state.appliedRequestRevision) };
+    }
     case "fallback-result": {
       if (s.server || e.requestedSessionId !== s.sessionId) return { ...s, rejectedResults: s.rejectedResults + 1 };
       if (e.isError) return { ...s, checks: { ...s.checks, fallback: "fail", readiness: "not-ready" }, message: "The review session could not be loaded (expired or unknown)." };
@@ -463,8 +480,11 @@ export function sendBlockedReason(st: Pick<ReviewServerState, "stale" | "plan" |
   if (!st.plan) return st.selection.brandIds.length === 0 ? "Select at least one store." : "Fix the highlighted entries first.";
   if (st.directSubmissionEnabled) return null;
   const all = st.directSubmissionReasons.join(" ");
-  if (/browser review/i.test(all)) return "Sending from the browser review is not available yet. Copy the JSON instead.";
-  if (/execution host|executionHosts/.test(all)) return "Sending is not enabled for this IDE. Copy the JSON instead.";
+  if (/already running/.test(all)) return "Sending…";
+  if (/view, edit and copy only/.test(all)) return "This review link can only view and copy. Ask the agent to open the review again to send.";
+  const blocked = /replacement blocked: (\d+) text/.exec(all);
+  if (blocked) return blocked[1] + (blocked[1] === "1" ? " text cannot" : " texts cannot") + " be localized automatically. Untick " + (blocked[1] === "1" ? "it" : "them") + " to send.";
+  if (/source writer:|source replacement not available/.test(all)) return "Automatic source localization is not available in this computer's settings. Copy the JSON instead.";
   if (/^P7 |stateDirectory/m.test(all) || st.directSubmissionReasons.some((r) => r.startsWith("P7"))) return "Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.";
   if (st.directSubmissionReasons.some((r) => r.startsWith("P6"))) return "This API URL is not authorized for sending. Reset it in API settings.";
   if (/sent at most once|already (exported|submitted)/.test(all)) return "This exact payload was already sent or exported; it is never sent twice.";

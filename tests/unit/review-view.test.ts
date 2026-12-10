@@ -175,12 +175,11 @@ describe("REQ-UI-015 compact review layout (AC-140)", () => {
   });
 
   it("AC-140 headings, counts, Copy and the store/tag/URL/Send controls stay outside the scroll containers; scroll containers are never nested; the view keeps scroll position and focus and never cuts the payload or response", () => {
-    expect(scrollBoxes().sort()).toEqual(["api-check", "api-response", "entries-scroll", "op-detail", "replacement-files"]);
+    expect(scrollBoxes().sort()).toEqual(["api-check", "api-response", "entries-scroll", "op-detail"]);
     // The entries box contains only the list; the heading with the key count precedes it.
     expect(html.indexOf('id="entries-count"')).toBeLessThan(html.indexOf('id="entries-scroll"'));
     expect(html).toContain('<div class="scroll-box" id="entries-scroll"><ul class="entries" id="entries" aria-label="Localization entries"></ul></div>');
     // Every other scroll container is empty in the page: only rendered data goes inside, never a control or heading.
-    expect(html).toMatch(/<div class="scroll-box" id="replacement-files"><\/div>/);
     expect(html).toMatch(/<ul class="plain small mono scroll-box" id="op-detail"><\/ul>/);
     expect(html).toMatch(/<pre class="mono small scroll-box" id="api-response"[^>]*><\/pre>/);
     expect(html).toMatch(/<pre class="mono small scroll-box" id="api-check"[^>]*><\/pre>/);
@@ -209,7 +208,7 @@ describe("REQ-UI-016 compact everyday review (AC-141)", () => {
     expect(body).toMatch(/<details id="api-settings">\s*<summary>API settings<\/summary>/);
     expect(body).not.toMatch(/<details id="api-settings" open/);
     // Hidden until relevant.
-    for (const id of ["stale", "left-out", "api-response-section", "replace-section", "manual-section", "recovery-section", "replace-review"]) expect(body, id).toMatch(new RegExp(`id="${id}"[^>]*hidden|hidden[^>]*id="${id}"`));
+    for (const id of ["stale", "left-out", "api-response-section", "manual-section", "recovery-section"]) expect(body, id).toMatch(new RegExp(`id="${id}"[^>]*hidden|hidden[^>]*id="${id}"`));
     // Removed from the default interface.
     for (const gone of ["A. Repository", "B. Localization", "Target brands", "Workflow", "Manual Export", "Direct API Submission", "Apply edits", "Discard edits", "Confirm review", "Status dimensions", "Source replacement preview", "Candidate", "tenantId", "storeId", "Validation"]) expect(body.slice(0, body.indexOf('<div hidden id="diagnostics">')), gone).not.toContain(gone);
     expect(body).not.toMatch(/name="mode"|id="apply"|id="discard"|id="confirm"/);
@@ -261,16 +260,15 @@ describe("REQ-UI-016 compact everyday review (AC-141)", () => {
     expect(REVIEW_VIEW_SCRIPT).toMatch(/addEventListener\("focusout", \(ev\) => \{ if \(ev\.target && ev\.target\.dataset && ev\.target\.dataset\.field\) validateEdits\(\); \}\)/);
   });
 
-  it("AC-141 left-out texts are reported, Send Request runs the separate host-confirmed steps in order, replacement and the API response appear only when relevant, and the raw response is kept apart from the server's check", () => {
+  it("AC-141 left-out texts are reported; Send Request is one click (browser) or a hand-off to the browser (MCP Apps) — no confirmation step, no replacement button; the result and the raw response appear only after a real run", () => {
     const s = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ extraction: { boundaryOccurrences: 3, selectedOccurrences: 3, coverage: "COMPLETE", partial: false, notInReview: 2 } }) } });
     expect(s.server?.extraction.notInReview).toBe(2);
     expect(ready().server?.extraction.notInReview).toBeNull();
     expect(REVIEW_VIEW_SCRIPT).toMatch(/detected texts could not be localized and are not included/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/async function sendRequest\(\) \{[\s\S]*?await confirmReview\(\);[\s\S]*?conf\.outcome !== "accepted" && conf\.outcome !== "already_confirmed"[\s\S]*?await prepareOperation\(\);[\s\S]*?localization_execute_api_submission/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/const confirmed = !!currentOp && \(currentOp\.state === "DIRECT_RESPONSE_CONFIRMED" \|\| currentOp\.state === "MANUAL_RESPONSE_CONFIRMED"\);/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/byId\("replace"\)\.disabled = !confirmed \|\| !rep \|\| !st\.sourceReplacementEnabled/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/const showApi = !!apiResponse && !!op && op\.operationId === apiResponse\.operationId;/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/raw\.status === "AVAILABLE" \? raw\.text : null/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/async function sendRequest\(\) \{[\s\S]*?typeof app\.executeOneClick === "function"[\s\S]*?await app\.executeOneClick\(\);[\s\S]*?pollExecution\(\);[\s\S]*?localization_open_browser_review", arguments: \{ reviewSessionId: st\.reviewSessionId \}/);
+    expect(REVIEW_VIEW_SCRIPT).not.toMatch(/localization_confirm_review|localization_execute_|replaceSourceText|confirmReview/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/const showRun = !!exec && !exec\.running && \(!!exec\.api \|\| !!exec\.source \|\| exec\.status === "FAILED"\);/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/raw && raw\.status === "AVAILABLE" \? raw\.text : null/);
   });
 });
 
@@ -278,17 +276,17 @@ describe("REQ-UI-011 review page (construction, inert untrusted data)", () => {
   const html = buildReviewHtml();
 
   it("contains every section and control, embeds no repository data, loads nothing external, renders data as text only", () => {
-    expect(html).toContain("Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).");
-    for (const id of ["entries-count", "entries", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "review-code", "replace", "separation"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain("Send Request continues in your browser, where one click sends the JSON; on success the source texts are localized automatically.");
+    for (const id of ["entries-count", "entries", "select-all", "brands", "tag-input", "tag-add", "tags", "counts", "json", "copy", "endpoint", "endpoint-reset", "endpoint-status", "direct", "review-code", "final-result", "separation"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<button type="button" class="primary" id="direct" disabled>Send Request<\/button>/);
-    expect(html).toMatch(/<button type="button" id="replace" disabled>/);
+    expect(html).not.toMatch(/id="replace"|id="replace-section"|Confirm replacement|Replace Static Texts/);
     for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<textarea id="manual-response" maxlength="1000000"/);
     const flags = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: true, reasons: [] }, sourceReplacement: { enabled: false, reason: "R3" }, manualResponse: { enabled: true, reason: "paste" } }) } });
     expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
     expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
     // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: opId, expectedPayloadSha256: prep\.operation\.payloadPlan\.sha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/async function sendRequest\(\) \{[\s\S]*?typeof app\.executeOneClick === "function"[\s\S]*?await app\.executeOneClick\(\);[\s\S]*?pollExecution\(\);[\s\S]*?localization_open_browser_review", arguments: \{ reviewSessionId: st\.reviewSessionId \}/);
     expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     expect(html).not.toMatch(/beymen\.com|Keşfet/);
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<iframe/i);
@@ -354,13 +352,11 @@ describe("REQ-UI-013 source diff preview and stale handling in the view", () => 
     expect(nextReviewArguments(s)).toBeNull();
   });
 
-  it("the page has the source replacement preview section with a replacement button that starts disabled (enabled only by the server state) and a stale banner", () => {
+  it("the page has no replacement section or button (source localization is automatic after a verified response) and a stale banner", () => {
     const html = buildReviewHtml();
-    for (const id of ["replace-section", "replace-open", "replace-review", "replacement-summary", "replacement-files", "replacement-blocked", "stale"]) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(/<section id="replace-section" hidden>/);
-    expect(html).toMatch(/<div id="replace-review" hidden>/);
-    expect(html).toMatch(/<button type="button" id="replace" disabled>Confirm replacement \(host dialog\)<\/button>/);
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/el\("pre", f\.diff/);
+    for (const id of ["replace-section", "replace-open", "replace-review", "replacement-summary", "replacement-files", "replacement-blocked"]) expect(html).not.toContain(`id="${id}"`);
+    expect(html).toContain('id="stale"');
+    expect(html).toContain('id="final-result"');
   });
 });
 
@@ -387,7 +383,6 @@ describe("REQ-UI-014 operation status and recovery section", () => {
     const html = buildReviewHtml();
     for (const id of ["operation-summary", "op-copy-historical", "op-status", "op-recovery", "op-json", "op-detail", "op-message"]) expect(html).toContain(`id="${id}"`);
     expect(html).toMatch(/<button type="button" class="primary" id="direct" disabled>/);
-    expect(html).toMatch(/<button type="button" id="replace" disabled>/);
     expect(html).toMatch(/<details id="manual-section" hidden>/);
     expect(html).toMatch(/<details id="recovery-section" hidden>/);
     for (const id of ["op-prepare", "manual-response", "manual-validate"]) expect(html).toContain(`id="${id}"`);
@@ -396,7 +391,7 @@ describe("REQ-UI-014 operation status and recovery section", () => {
     expect(flags.server).toMatchObject({ directSubmissionEnabled: true, sourceReplacementEnabled: false, manualResponseEnabled: true });
     expect(reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: serverState({ directSubmission: { enabled: "yes" } }) } }).server?.directSubmissionEnabled).toBe(false);
     // The view sends identifiers and expected hashes only — never a URL, body, state or approval field.
-    expect(REVIEW_VIEW_SCRIPT).toMatch(/localization_execute_api_submission", \{ operationId: opId, expectedPayloadSha256: prep\.operation\.payloadPlan\.sha256 \}/);
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/async function sendRequest\(\) \{[\s\S]*?typeof app\.executeOneClick === "function"[\s\S]*?await app\.executeOneClick\(\);[\s\S]*?pollExecution\(\);[\s\S]*?localization_open_browser_review", arguments: \{ reviewSessionId: st\.reviewSessionId \}/);
     expect(REVIEW_VIEW_SCRIPT).not.toMatch(/approved|confirmed: true|endpoint:.*execute/);
     // Late operation responses are dropped (sequence check) and copying reports honestly.
     expect(REVIEW_VIEW_SCRIPT).toMatch(/if \(seq !== opSeq/);

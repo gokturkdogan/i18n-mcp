@@ -2,60 +2,72 @@
 
 | Field | Value |
 |---|---|
-| Authority | Single authoritative list of what must be true before API submission and source replacement are used on real company data. Details stay in the linked documents. |
+| Authority | Single list of what must be true before Send Request is used on real company data. Details stay in the linked documents. |
+| Platform | **macOS only** (Apple Silicon verified). Windows and Linux are out of scope; there the server keeps execution disabled. |
 
-The activation candidate implements the complete workflow: Git scope → extraction → new keys → TR/EN → review → brands/tags → exact JSON → **host-confirmed POST** → bulkupsert response validation → **separately host-confirmed source replacement** → retained JSON. It is verified with automated tests against **isolated loopback test servers and synthetic repositories only**. Nothing has been sent to a real Beymen host, and no company source has been changed.
+The product implements the complete workflow: Git scope → extraction → new keys → TR/EN → review → stores/tags → exact JSON → **one Send Request click** → one POST → record-by-record response verification → **automatic source localization** of exactly the reviewed texts → final result. It is verified with automated tests against **isolated loopback test servers and synthetic repositories only**. Nothing has been sent to a real company host and no company source has been changed.
+
+## Owner decisions in force
+
+- **One click.** Send Request authorizes both the POST of the exact reviewed JSON and, only after a complete verified success response, the automatic localization of the bound source texts. There is no other confirmation, dialog, code or button on this path.
+- **Where the click happens.** Send Request runs in the review that the server opens in your default browser (`127.0.0.1`). This works the same for Claude Code in any IDE and for Cursor. A native Cursor review hands its Send Request to that browser review, because no channel inside the IDE can be told apart from the agent. No agent tool can send or write.
+- **Accepted local threat model.** Ordinary local-user trust: a compromised OS, a malicious same-user process, a compromised browser or automation that drives the browser is outside the assurance. A click is not cryptographic proof of a human (`SECURITY_POLICY.md`).
 
 ## Current status
 
 | Capability | Status |
 |---|---|
-| Manual JSON export, diff preview, pasted-response validation | Implemented; ready for daily use after the Cursor smoke test |
-| Direct API submission (host-confirmed, once) | Implemented; **available only after the owner enables `activation.stateDirectory`**; first real use = owner-approved real API test below |
-| Bulkupsert response validation | Implemented for the owner-supplied success shape; TR+EN response shape unverified against the real service |
-| Source replacement (host-confirmed, once) | Implemented; **available only after the owner chooses `activation.sourceWriter`** (and enables the state directory) |
-| Actual Cursor host behaviour (dialogs, app buttons, clipboard) | Unverified |
+| Review, edit, store/tag selection, exact JSON, Copy | Ready |
+| One-click Send Request (POST once, verify, localize source) | Implemented; **available only after the activation below** |
+| Bulkupsert response verification | Implemented for the owner-supplied success shape; the TR+EN response shape is unverified against the real service |
+| Pasted-response recording (manual path) | Implemented (host dialog); records only — no source localization follows |
+| Real IDE GUI behaviour (Cursor, VS Code, JetBrains; browser launch) | Not human-verified yet (`MANUAL_SMOKE_TEST.md`) |
 | Atlas compatibility | Unverified (deferred) |
 
-## A. Owner decisions (in `~/.config/localization-mcp/config.json`, never via the Agent)
+## A. One-time activation (macOS)
 
-```json
-{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE", "executionHosts": ["<client name>"] } }
+```bash
+node scripts/activation-config.mjs      # prints the commands; writes nothing
 ```
 
-- [ ] **Execution hosts:** `executionHosts` lists the exact MCP `client.name` values (as reported by `localization_get_capabilities` in that IDE) that may send or replace. It is empty by default, so nothing executes. A listed client must also advertise MCP Apps and form elicitation. Claude Code never qualifies (no MCP Apps; its dialog answers can come from hooks). Client identity is self-reported: list only hosts you trust on this machine.
+Run the printed commands once. They create `~/.config/localization-mcp/config.json` with:
 
-- [ ] **Local metadata storage:** `stateDirectory: "ENABLED"` accepts storing value-free operation records (identifiers, hashes, relative paths, outcomes — never payload values, source or secrets) and lock files in `~/.config/localization-mcp/state/` (0700/0600). Required for direct submission and source replacement.
-- [ ] **Writer strategy:** `"IN_PLACE"` (the same file is rewritten, so permissions, group, extended attributes and ACLs are kept, a crash during one file's write can leave that file torn — detected, reported, never repaired). `"ATOMIC_SAME_DIRECTORY"` is accepted by the schema but **every replacement is refused before any change** (it would silently discard metadata the server cannot inspect). Leave `"DISABLED"` to keep source writes off.
-- [ ] The config file must be owned by you and not group/world-writable (`chmod 600`); otherwise the policy is ignored and execution stays DISABLED.
-- [ ] **Preimage backups:** not authorized and not implemented; recovery stays inspection-only.
+```json
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
+```
+
+Then fully restart the IDE or Claude Code session. `localization_health` must report `Execution: one-click Send Request available`.
+
+- [ ] **Local metadata storage:** `stateDirectory: "ENABLED"` stores value-free operation records (identifiers, hashes, relative paths, outcomes; never payload values, source or secrets) and lock files in `~/.config/localization-mcp/state/` (0700/0600).
+- [ ] **Writer strategy:** `"IN_PLACE"`. The same file is rewritten, so permissions, group, extended attributes and ACLs are kept. A crash during one file's write can leave that file torn: it is detected and reported, never repaired. `"ATOMIC_SAME_DIRECTORY"` is refused before any change. `"DISABLED"` keeps Send Request off.
+- [ ] The config file must be owned by you and not group/world-writable (`chmod 600`); otherwise the policy is ignored and Send Request stays off.
+- [ ] `activation.executionHosts` from earlier builds is no longer used (ignored with a warning). No IDE or client name needs to be configured.
+- [ ] **Preimage backups:** not implemented; recovery stays inspection-only.
 - [ ] Optional: other HTTP destinations only via the owner destinations file (`authorized-destinations.json`, `allowInsecureHttp: true` for plain HTTP).
 
-Restart Cursor after editing; `localization_health` shows the policy.
+## B. Real IDE verification
 
-## B. Actual Cursor host verification
+Using `MANUAL_SMOKE_TEST.md`, record the IDE and Claude Code versions and the macOS version:
 
-Using `MANUAL_SMOKE_TEST.md` (record the Cursor version and OS):
-- [ ] Review renders (native or fallback); entries, automatic validation, stores, tags, Copy JSON, API settings, Send Request.
-- [ ] Host dialogs for review confirmation, **POST** and **source replacement**: Accept, Decline, Cancel each behave as documented; nothing is sent or written without Accept.
-- [ ] Agent-mediated fallback when app-originated dialogs fail.
+- [ ] The review opens, either natively in Cursor or in the browser. Check entries, automatic validation, stores, tags, Copy JSON and API settings.
+- [ ] The browser opens by itself. If it does not, the agent shows a view-only link, which can never send.
+- [ ] Send Request shows progress, freezes the review while running, and shows the final API and source result.
 
 ## C. Owner-approved real API test (first real request)
 
-- [ ] A dedicated test key (e.g. `zzActivationTest.smoke.check`) on one selected test store, exact JSON and destination shown before sending, VPN connected.
-- [ ] Observe the real response: complete success, record coverage, and **whether the response returns both TR and EN**. If only TR is returned, the operation is PARTIAL by design (coverage limitation) — record it; do not change the parser without a decision.
-- [ ] Observe a failure response (optional, e.g. wrong destination) to document the error schema.
+- [ ] Use a dedicated test key (e.g. `zzActivationTest.smoke.bestSeller`) on one test store, in a synthetic fixture repository, with the VPN connected.
+- [ ] One Send Request. Record the real response: complete success, record coverage, and **whether both TR and EN are returned**.
+  - If only TR is returned, the response is not complete by design: no source change happens. Record it, and do not change the parser without a decision.
+- [ ] Confirm the fixture's source was localized exactly as reviewed and that Git (HEAD, index) is unchanged.
+- [ ] Optional: observe a failure response (e.g. an unauthorized destination) to document the error schema.
 
-## D. Source replacement first on a synthetic fixture
-
-- [ ] Replace on the synthetic fixture (`MANUAL_SMOKE_TEST.md`) with the chosen writer; confirm existing localization expressions and unrelated bytes are unchanged.
-
-## E. Atlas (— deferred, only when the owner requests it)
+## D. Atlas (deferred, only when the owner requests it)
 
 Real Vue/Nuxt mechanism recognition, key index, naming/binding rules, real changes, coordinates, unsupported patterns.
 
-## F. Remaining risks accepted by the activation decisions
+## E. Remaining risks accepted by the owner
 
-- Upsert can overwrite an existing remote record with the same key/tenant/store; repository-local key checks reduce but cannot exclude keys that exist only remotely.
-- The accidental-repeat ledger is in memory (a restart forgets exported bytes); upsert makes a repeated identical body idempotent in effect, but never automatic.
-- Error responses, partial success and timeout semantics are unknown: such outcomes stay UNKNOWN/PARTIAL and block replacement.
+- **Upsert:** upsert can overwrite an existing remote record with the same key/tenant/store. Repository-local key checks reduce this risk but cannot exclude keys that exist only remotely.
+- **API vs. source failures:** API submission and source localization are not one atomic transaction. If the source changes or a write fails after a successful response, the API result stays recorded and nothing is re-sent; the developer finishes or repeats the source change.
+- **Repeat ledger:** the accidental-repeat ledger is in memory (a restart forgets exported bytes). It is never bypassed automatically.
+- **Unknown API semantics:** error responses, partial success and timeout semantics are unknown. Such outcomes are reported as failed or uncertain, are never retried, and never change the source.

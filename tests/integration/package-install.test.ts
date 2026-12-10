@@ -22,7 +22,7 @@ import { makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-rep
  * packaged server with the official MCP SDK client from a foreign working directory. Synthetic repositories only.
  */
 
-const PACK_ALLOW = /^(dist\/.+\.js|scripts\/(cursor-config|claude-code-config|mcp-entry)\.mjs|integrations\/cursor\/mcp\.example\.json|integrations\/claude-code\/README\.md|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
+const PACK_ALLOW = /^(dist\/.+\.js|scripts\/(cursor-config|claude-code-config|activation-config|mcp-entry)\.mjs|integrations\/cursor\/mcp\.example\.json|integrations\/claude-code\/README\.md|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
 let installDir = "";
 let tarball = "";
 let files: string[] = [];
@@ -116,6 +116,18 @@ describe("Local package and installation (AC-115…AC-120)", { timeout: 120_000 
     const payload = /^claude mcp add-json --scope user localization-mcp '(.*)'\n$/.exec(json.stdout)?.[1] as string;
     expect(JSON.parse(payload.replace(/'"'"'/g, "'"))).toEqual({ type: "stdio", command: node, args: [join(installDir, "dist", "index.js")] });
     expect(tree(installDir)).toEqual(before);
+  });
+
+  it("AC-149 the activation helper prints the one-time owner-only config commands (0700 directory, 0600 file) and writes nothing", () => {
+    const home = makeTempDir("lmcp-act-print-");
+    const r = spawnSync(process.execPath, [join(installDir, "scripts", "activation-config.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: home } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("chmod 700");
+    expect(r.stdout).toContain("chmod 600");
+    expect(r.stdout).toContain('"stateDirectory": "ENABLED"');
+    expect(r.stdout).toContain('"sourceWriter": "IN_PLACE"');
+    expect(r.stderr).toMatch(/Nothing was written/);
+    expect(readdirSync(home)).toEqual([]);
   });
 
   it("AC-117 the packaged server (path with spaces, foreign cwd): exact version and build identity, all tools strict, prerequisites, execution disabled without an owner policy", async () => {

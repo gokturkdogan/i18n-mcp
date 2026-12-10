@@ -29,7 +29,7 @@ export const GET_DIFF_TOOL = "localization_get_source_diff";
 export const VALIDATE_DIFF_TOOL = "localization_validate_source_diff";
 
 const Id = z.string().min(1).max(64);
-const EXECUTION_NOTE = "These tools never write. Only localization_execute_source_replacement writes, after a complete confirmed bulkupsert response, the owner writer policy and the developer's acceptance in a host dialog. A review confirmation, a copied JSON, an agent statement or an HTTP 2xx alone never authorizes a source write (REPLACEMENT_POLICY §9).";
+const EXECUTION_NOTE = "These tools never write. Source files are written only by the one-click Send Request in the browser review: after a complete verified bulkupsert response, the server applies exactly the operation's bound source diff (owner writer policy IN_PLACE, durable records and locks).";
 
 /** Builds the replacement plan evidence from a payload plan whose evidence was FULLY revalidated by the caller (slot held). */
 export async function buildReplacementEvidence(ctx: ToolContext, config: Config, plan: PayloadPlan): Promise<{ ok: true; evidence: ReplacementPlanEvidence } | { ok: false; reasons: ReplacementReason[] }> {
@@ -199,7 +199,7 @@ function textSummary(head: string, rp: ReplacementPlan, gate: ReplacementGateDec
     ...rp.files.map((f) => `- ${f.path}: ${f.replacements} replacement(s)${f.additions ? `, ${f.additions} addition(s) (GIT_SCOPE_POLICY §8.4)` : ""} · binding ${f.binding ? `${f.binding.name} (${f.binding.source})` : "-"}`),
     ...rp.blocked.slice(0, 20).map((b) => `- BLOCKED ${b.path}:${b.line}:${b.column} ${b.reason} — ${b.detail}${b.requiredEdit ? ` (required edit: ${b.requiredEdit})` : ""}`),
     ...rp.coverageRestrictions,
-    gate.status === "READY" ? "Execution: READY to be offered (host-confirmed at execution)." : `Execution: BLOCKED — ${gate.blockers.length} unmet prerequisite(s): ${gate.prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id).join(", ")}`,
+    gate.status === "READY" ? "Execution: READY (applied automatically by Send Request after a verified response)." : `Execution: BLOCKED — ${gate.blockers.length} unmet prerequisite(s): ${gate.prerequisites.filter((p) => p.status === "NOT_SATISFIED").map((p) => p.id).join(", ")}`,
     EXECUTION_NOTE,
   ].join("\n");
 }

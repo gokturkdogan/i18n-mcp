@@ -5,43 +5,34 @@ import { API_CONTRACT_EVIDENCE, evaluateExecutionGate } from "../api/contract.js
 import { evaluateDestination, loadDestinationPolicy } from "../api/destination.js";
 import { LocalizationMcpError } from "../errors.js";
 import { operationSummary } from "../operation/lifecycle.js";
-import { evaluateExecutionHost, type ExecutionHostDecision } from "../operation/execution-host.js";
 import { RECORD_STATES, RESPONSE_CONFIRMED_STATES } from "../operation/model.js";
-import { recordManualResponse, replaceSource, submitDirect, type Confirmation, type ExecutionEnv } from "../operation/executor.js";
+import { recordManualResponse, type Confirmation, type ExecutionEnv } from "../operation/executor.js";
 import type { LocalizationOperation } from "../operation/store.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import { evaluateReplacementGate } from "../replace/prerequisites.js";
 import type { ReplacementPlan } from "../replace/store.js";
-import { runHostConfirmation, unboundedDynamicKeyRisk, type HostConfirmationField } from "../review/confirmation.js";
+import type { RawResponse } from "./one-click-state.js";
+import { runHostConfirmation, type HostConfirmationField } from "../review/confirmation.js";
 import { elicitFromContext } from "../diagnostics/elicitation.js";
 import { activationPolicy, guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
-import { withSlot } from "./git-scope.js";
-import { configDir, validatePlanFully } from "./payload-plan.js";
-import { validateReplacementFully } from "./source-diff.js";
+import { writerPolicyUsable } from "../replace/prerequisites.js";
+import { configDir } from "./payload-plan.js";
 
 /**
- * The three narrowly scoped EXECUTION tools. Inputs are identifiers and expected hashes only —
- * never a URL, body, state, success flag, authorization, path or command. Every tool asks the HOST to show the
- * developer a dialog describing exactly what will happen; only that answer counts (never an agent statement, app
- * button or argument). There is no generic HTTP, shell, file-write or patch capability anywhere.
+ * Execution helpers plus the one remaining host-dialog tool, `localization_record_manual_response`, which only records
+ * a pasted response (it never sends and never changes source files). Sending and source localization happen only
+ * through the one-click Send Request path (`src/tools/one-click.ts`); no MCP tool sends or writes. There is no
+ * generic HTTP, shell, file-write or patch capability anywhere.
  */
 
-export const EXECUTE_API_TOOL = "localization_execute_api_submission";
 export const MANUAL_RESPONSE_TOOL = "localization_record_manual_response";
-export const EXECUTE_REPLACEMENT_TOOL = "localization_execute_source_replacement";
 
 const Id = z.string().min(1).max(64);
 const Hex = z.string().regex(/^[0-9a-f]{64}$/);
 export const MAX_MANUAL_RESPONSE_CHARS = 1_000_000;
 
-/** The owner execution-host decision for the client of this MCP connection (self-reported identity; never authorization). */
-export function executionHost(ctx: ToolContext): ExecutionHostDecision {
-  const low = ctx.server.server;
-  return evaluateExecutionHost({ clientName: low.getClientVersion()?.name, capabilities: low.getClientCapabilities(), approvedHosts: activationPolicy(ctx).executionHosts });
-}
-
 export function executionEnv(ctx: ToolContext): ExecutionEnv {
-  return { store: ctx.operationStore, coordinator: ctx.coordinator, manifests: ctx.manifestStore, stateDir: ctx.stateDir, authorizations: ctx.authorizations, host: executionHost(ctx) };
+  return { store: ctx.operationStore, coordinator: ctx.coordinator, manifests: ctx.manifestStore, stateDir: ctx.stateDir, authorizations: ctx.authorizations };
 }
 
 /** Direct-submission gate re-evaluated NOW (owner destinations file, owner policy) for a plan. */
@@ -60,8 +51,6 @@ export function directSubmissionGate(ctx: ToolContext, plan: PayloadPlan, eviden
   });
   const blockers = [...gate.blockers];
   if (destination && destination.canonical !== plan.destination?.canonical) blockers.push("the destination evaluation changed since the plan was built");
-  const host = executionHost(ctx);
-  if (!host.allowed) blockers.push(host.reason);
   return { status: blockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers, destination };
 }
 
@@ -74,7 +63,32 @@ export function sourceReplacementBlockers(ctx: ToolContext, op: LocalizationOper
     operation: op ? { state: op.state, responseOutcome: op.remote.outcome, responseConfirmed: RESPONSE_CONFIRMED_STATES.has(op.state), boundToThisDiff: op.identity.replacementPlan?.replacementPlanId === rp.replacementPlanId && op.identity.replacementPlan.fingerprint === rp.fingerprint, sourceEvidenceStale: op.sourceEvidence === "STALE" } : null,
     writerPolicy: activationPolicy(ctx).sourceWriter,
     durableRecords: ctx.stateDir !== null,
-  }).blockers.concat(((host) => (host.allowed ? [] : [host.reason]))(executionHost(ctx)));
+  }).blockers;
+}
+
+/**
+ * Why one-click Send Request is unavailable for a review right now (empty = available). Checked before anything is
+ * sent: the exact plan must be current and DIRECT, the destination authorized, durable records enabled, the writer
+ * policy usable, and the localization-only source diff for exactly these occurrences ELIGIBLE (predictable replacement
+ * blockers are surfaced here, never discovered after sending). Never authorization by itself.
+ */
+export function oneClickBlockers(ctx: ToolContext, i: { stale: boolean; plan: PayloadPlan | null; replacement: ReplacementPlan | null; replacementIssues: readonly string[]; currentOperation: LocalizationOperation | null; running: boolean }): string[] {
+  if (i.running) return ["the request is already running"];
+  if (i.stale) return ["the review is STALE"];
+  if (!i.plan) return ["no current payload plan"];
+  if (i.plan.workflowMode !== "DIRECT_API_SUBMISSION") return ["Manual Export mode: select Direct API Submission to send"];
+  if (i.currentOperation && i.currentOperation.state !== "PREPARED") return [`the operation for this payload is ${i.currentOperation.state}: a payload is sent at most once`];
+  const blockers = [...directSubmissionGate(ctx, i.plan, { planCurrent: true, evidenceValid: true }).blockers];
+  const writer = writerPolicyUsable(activationPolicy(ctx).sourceWriter);
+  if (!writer.ok) blockers.push(`source writer: ${writer.detail}`);
+  if (!i.replacement) blockers.push(`source replacement not available: ${i.replacementIssues[0] ?? "no source diff for this payload"}`);
+  else if (i.replacement.eligibility !== "ELIGIBLE") {
+    const first = i.replacement.blocked[0];
+    blockers.push(`replacement blocked: ${i.replacement.blocked.length} text(s) cannot be localized automatically${first ? ` (${first.reason}${first.detail ? `: ${first.detail}` : ""})` : ""}; untick them to send`);
+  }
+  const used = ctx.operationStore.payloadUse(i.plan.sha256);
+  if (used.exportedBy.length || used.submittedBy.length) blockers.push("these exact payload bytes were already exported or submitted; they are never sent again directly");
+  return blockers;
 }
 
 function requireOperation(ctx: ToolContext, id: string): LocalizationOperation {
@@ -103,10 +117,10 @@ const Counts = z.object({ expected: z.int(), confirmed: z.int(), missing: z.int(
 
 /** Display bound for the raw response in a tool result (the receive limit api.maxResponseBytes is unchanged). */
 export const RAW_RESPONSE_DISPLAY_BYTES = 256 * 1024;
-const RawResponseOut = z.object({ status: z.enum(["AVAILABLE", "NOT_RECEIVED", "TOO_LARGE_TO_DISPLAY", "NOT_UTF8"]), bytes: z.int().nullable(), text: z.string().nullable() });
+
 
 /** Raw response as text — never cut: a body above the display bound is reported by size only. */
-export function rawResponseOf(body: Uint8Array | undefined): z.infer<typeof RawResponseOut> {
+export function rawResponseOf(body: Uint8Array | undefined): RawResponse {
   if (!body) return { status: "NOT_RECEIVED", bytes: null, text: null };
   if (body.byteLength > RAW_RESPONSE_DISPLAY_BYTES) return { status: "TOO_LARGE_TO_DISPLAY", bytes: body.byteLength, text: null };
   try {
@@ -117,71 +131,6 @@ export function rawResponseOf(body: Uint8Array | undefined): z.infer<typeof RawR
 }
 
 export function registerExecutionTools(ctx: ToolContext): void {
-  const mut = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
-
-  ctx.server.registerTool(
-    EXECUTE_API_TOOL,
-    {
-      title: "Send the exact localization JSON to the API (host-confirmed, once)",
-      description:
-        "Sends the EXACT retained JSON of a PREPARED direct-submission operation ONCE (POST, accept: */*, Content-Type: application/json, no authentication) to its bound, allowlisted endpoint — only after full revalidation, the owner policy (durable records + locks), repository locks and the developer's acceptance in a HOST dialog showing endpoint, method, brands, tags, record count, payload hash and that bulkupsert UPDATES existing remote records. The bulkupsert response is validated record by record. Never retried; a timeout is an UNKNOWN outcome. No remote lookup or read-back is made.",
-      inputSchema: z.strictObject({ operationId: Id, expectedPayloadSha256: Hex }),
-      outputSchema: z.object({
-        outcome: z.enum(["SENT", "NOT_SENT", "REFUSED"]),
-        reason: z.string().nullable(),
-        operation: Summary.nullable(),
-        api: z.object({ classification: z.string(), mutationOutcome: z.string(), httpStatus: z.int().nullable(), notes: z.array(z.string()), counts: Counts }).nullable(),
-        records: z.array(RecordOut),
-        rawResponse: RawResponseOut.nullable().describe("The raw response body exactly as received (untrusted data, text only, memory only). Distinct from `api`/`records`, the server's normalized check."),
-        retryPermitted: z.literal(false),
-      }),
-      annotations: mut,
-      _meta: { ui: { visibility: ["model", "app"] } },
-    },
-    (args, handlerCtx) =>
-      guarded(ctx, EXECUTE_API_TOOL, async () => {
-        const config = requireValidConfig(ctx);
-        const op = requireOperation(ctx, args.operationId);
-        const refuse = (reason: string) => textAndStructured(`API submission REFUSED — ${reason}`, { outcome: "REFUSED", reason, operation: summarize(op), api: null, records: [], rawResponse: null, retryPermitted: false });
-        if (op.payload.sha256 !== args.expectedPayloadSha256) return refuse("expectedPayloadSha256 does not match the operation's exact payload");
-        const pl = ctx.planStore.lookup(op.identity.payloadPlan.planId);
-        if (!pl.ok || ctx.planStore.invalidation(op.identity.payloadPlan.planId)) return refuse("the operation's payload plan is no longer current (prepare a new plan and operation)");
-        const plan = pl.plan;
-        const gate = directSubmissionGate(ctx, plan, { planCurrent: true, evidenceValid: true });
-        const dest = gate.destination?.canonical ?? "";
-        const message = [
-          "Localization MCP — SEND LOCALIZATION JSON TO THE API (executes now; cannot be undone by the MCP).",
-          `Endpoint: POST ${dest}`,
-          "Headers: accept: */* · Content-Type: application/json · no authentication",
-          `Brands: ${brandsLine(op)}`,
-          `Tags: ${op.identity.tags.join(", ")}`,
-          `Records: ${op.payload.records.length} (${op.identity.candidateIds.length} key(s) × ${op.identity.brands.length} brand(s)) · payload SHA-256 ${op.payload.sha256}`,
-          "bulkupsert UPSERTS: an existing remote record with the same key, tenantId and storeId will be UPDATED with these values.",
-          "Sent exactly once; nothing is retried automatically. No source file is changed by this step.",
-          ...unboundedDynamicKeyRisk(plan),
-        ].join("\n");
-        const r = await submitDirect(executionEnv(ctx), op.operationId, {
-          transport: ctx.transport,
-          destinationCanonical: dest,
-          gateBlockers: gate.blockers,
-          timeoutMs: config.api.timeoutMs,
-          maxResponseBytes: config.api.maxResponseBytes,
-          revalidate: () => withSlot(ctx, config, async () => (await validatePlanFully(ctx, config, plan)).map((x) => `${x.code}: ${x.detail}`)),
-          confirm: () =>
-            hostConfirm(ctx, handlerCtx, message, [
-              { key: "sendExactPayload", title: "Send exactly this JSON once to this endpoint (POST)", description: "Endpoint, brands, tags, record count and payload hash as shown above." },
-              { key: "upsertAcknowledged", title: "I understand existing remote records with these keys are updated (upsert)", description: "The API updates an existing record with the same key, tenant and store." },
-            ]),
-        });
-        if (!r.ok) return refuse(r.reason);
-        const api = { classification: r.api.classification, mutationOutcome: r.api.mutationOutcome, httpStatus: r.api.httpStatus, notes: [...r.api.notes], counts: analysisCounts(r.api.analysis) };
-        const s = summarize(r.operation);
-        const notSent = api.mutationOutcome === "NOT_SENT";
-        const text = [notSent ? `API submission attempted once — NOTHING WAS SENT to ${dest} → operation ${s.state}.` : `API submission SENT once to ${dest}: ${api.classification} → operation ${s.state}.`, `Records: ${s.remote.confirmed} of ${s.remote.expected} confirmed by the response, ${s.remote.missingOrMismatched} missing/mismatched, ${s.remote.unresolved} unresolved.`, ...api.notes.slice(0, 5), "Never retried automatically."].join("\n");
-        const rawResponse = rawResponseOf(r.api.responseBody);
-        return textAndStructured(rawResponse.status === "AVAILABLE" ? `${text}\nRaw response: ${rawResponse.bytes} byte(s) (structured content only; untrusted data).` : text, { outcome: notSent ? ("NOT_SENT" as const) : ("SENT" as const), rawResponse, reason: null, operation: s, api, records: r.operation.remote.records.slice(0, 500).map((x) => ({ ...x })), retryPermitted: false });
-      }),
-  );
 
   ctx.server.registerTool(
     MANUAL_RESPONSE_TOOL,
@@ -224,53 +173,4 @@ export function registerExecutionTools(ctx: ToolContext): void {
       }),
   );
 
-  ctx.server.registerTool(
-    EXECUTE_REPLACEMENT_TOOL,
-    {
-      title: "Replace the localized source occurrences (host-confirmed, once)",
-      description:
-        "Applies the operation's EXACT bound source diff (only the selected static text occurrences and the minimal binding/import additions) once — only after a complete confirmed bulkupsert response, full revalidation of the source diff, the owner policy (writer strategy and durable records), repository locks and the developer's acceptance in a HOST dialog listing the files, diff fingerprint, occurrence count, payload and writer policy. Never retried, never rolled back; stale sources block it while the API result and the JSON are kept.",
-      inputSchema: z.strictObject({ operationId: Id, replacementPlanId: Id, expectedReplacementFingerprint: z.string().min(1).max(128) }),
-      outputSchema: z.object({ outcome: z.enum(["EXECUTED", "REFUSED"]), reason: z.string().nullable(), operation: Summary.nullable(), files: z.array(z.object({ path: z.string(), outcome: z.string(), detail: z.string() })), gitMetadataUnchanged: z.boolean().nullable() }),
-      annotations: mut,
-      _meta: { ui: { visibility: ["model", "app"] } },
-    },
-    (args, handlerCtx) =>
-      guarded(ctx, EXECUTE_REPLACEMENT_TOOL, async () => {
-        const config = requireValidConfig(ctx);
-        const op = requireOperation(ctx, args.operationId);
-        const refuse = (reason: string) => textAndStructured(`Source replacement REFUSED — ${reason}`, { outcome: "REFUSED", reason, operation: summarize(op), files: [], gitMetadataUnchanged: null });
-        const found = ctx.replacementStore.lookup(args.replacementPlanId);
-        if (!found.ok || ctx.replacementStore.invalidation(args.replacementPlanId)) return refuse("the source diff is not current (prepare a new source diff)");
-        const rp = found.plan;
-        if (rp.fingerprint !== args.expectedReplacementFingerprint) return refuse("expectedReplacementFingerprint does not match the source diff");
-        const blockers = sourceReplacementBlockers(ctx, op, rp);
-        if (blockers.length) return refuse(blockers.join("; "));
-        const policy = activationPolicy(ctx).sourceWriter;
-        const message = [
-          "Localization MCP — REPLACE SOURCE TEXT (writes files now; no automatic rollback).",
-          `Source diff ${rp.replacementPlanId} · fingerprint ${rp.fingerprint} · ${rp.counts.replacements} occurrence(s) in ${rp.counts.files} file(s), ${rp.counts.bindingAdditions} binding/import addition(s)`,
-          ...rp.files.map((f) => `  • ${f.path}: ${f.replacements} replacement(s)${f.additions ? `, ${f.additions} addition(s)` : ""}`),
-          `Associated payload SHA-256 ${op.payload.sha256} · response ${op.state === "DIRECT_RESPONSE_CONFIRMED" ? "DIRECT_RESPONSE_CONFIRMED" : "MANUAL_RESPONSE_CONFIRMED (owner-provided)"}`,
-          "Writer policy: in-place write per file (same file: permissions, owner, extended attributes and ACLs kept; a crash during a write can leave a torn file; not atomic across files) · existing localized expressions and unrelated bytes are not changed.",
-        ].join("\n");
-        const r = await replaceSource(executionEnv(ctx), op.operationId, {
-          replacementPlan: rp,
-          root: op.identity.repository.root,
-          commonDir: op.identity.repository.commonDir,
-          maxFileBytes: config.scope.maxFileBytes,
-          writerMode: policy,
-          revalidate: () => withSlot(ctx, config, async () => (await validateReplacementFully(ctx, config, rp)).map((x) => `${x.code}: ${x.detail}`)),
-          confirm: () =>
-            hostConfirm(ctx, handlerCtx, message, [
-              { key: "applyExactDiff", title: "Apply exactly this source diff now", description: "Same files, fingerprint and occurrence count as shown in the review." },
-              { key: "writerPolicyAcknowledged", title: "I accept the writer policy shown above", description: "No automatic rollback; interrupted writes are reported for manual recovery." },
-            ]),
-        });
-        if (!r.ok) return refuse(r.reason);
-        const s = summarize(r.operation);
-        const files = (r.operation.replacement?.files ?? []).map((f) => ({ ...f }));
-        return textAndStructured([`Source replacement executed once: operation ${s.state}.`, ...files.map((f) => `- ${f.path}: ${f.outcome}`), s.recoveryRequired ? "RECOVERY REQUIRED: inspect with localization_inspect_recovery (no automatic rollback)." : ""].filter(Boolean).join("\n"), { outcome: "EXECUTED", reason: null, operation: s, files, gitMetadataUnchanged: r.operation.replacement?.gitMetadataUnchanged ?? null });
-      }),
-  );
 }

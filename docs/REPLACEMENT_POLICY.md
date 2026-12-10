@@ -3,17 +3,17 @@
 | Field | Value |
 |---|---|
 | Document status | Authoritative for replacement planning, source diffs and the writer. Supported contexts and the binding policy are verified on synthetic Nuxt fixtures |
-| Source replacement | **Off by default.** Enabled only by the owner policy (`activation.sourceWriter`, `activation.stateDirectory`) and always behind a host-dialog acceptance (§9, §15) |
+| Source replacement | **Off by default.** Enabled only by the owner policy (`activation.sourceWriter`, `activation.stateDirectory`) and started only automatically by the one-click Send Request, after a complete verified API response (§9, §13, §15) |
 
 ## 1. Purpose
 
-Turn the eligible static-text occurrences of a current payload plan into an exact, reviewable, fingerprinted source change: a **replacement plan** with a localization-only unified diff. The plan is a preview. Writing it is prepared and tested in an internal writer that has no production caller (§10).
+Turn the eligible static-text occurrences of a current payload plan into an exact, reviewable, fingerprinted source change: a **replacement plan** with a localization-only unified diff. The review derives it automatically for its current plan; the source-diff tools expose it as a preview. It is written only by the one-click run that Send Request starts, after a complete verified response to the same reviewed JSON (§9, §13).
 
 The engine never edits existing localized expressions or keys, existing localization values, unchanged static text, unrelated files, CSS, business logic, unrelated imports, configuration or Git metadata. It performs no formatting and no refactoring.
 
 ## 2. Authoritative input (REQ-REP-001, REQ-REP-003)
 
-- **Inputs:** `localization_prepare_source_diff {planId, expectedFingerprint}`, which accepts identifiers only. Paths, contents, ranges, snippets, patches, Turkish values, candidate objects, remote results and authorization are never accepted; the strict schemas reject unknown fields.
+- **Inputs:** `localization_prepare_source_diff {planId, expectedFingerprint}`, which accepts identifiers only; the review derives the same plan internally from its current payload plan. Paths, contents, ranges, snippets, patches, Turkish values, candidate objects, remote results and authorization are never accepted; the strict schemas reject unknown fields.
 - **Validation before any plan:** the payload plan must exist, be current (not superseded or invalidated) and match `expectedFingerprint`. It must then pass full revalidation (`validatePlanFully`): draft revision, reservations, key checks, extraction, Git scope, profile and a rebuild of the request body.
 - **Derived from server-owned evidence only:**
   - every selected candidate of the payload plan, which must exist in the extraction inventory;
@@ -59,7 +59,7 @@ The planner additionally blocks a candidate, with a reason and, where known, the
 | `OCCURRENCE_NOT_LOCATED`, `TEMPLATE_NOT_ANALYSABLE`, `CONTEXT_UNSUPPORTED` | Fail closed. |
 | File errors (`OVERLAPPING_EDITS`, `RESULT_VERIFICATION_FAILED`, `FILE_*`, `SOURCE_CHANGED`) | Every candidate of that file is blocked. |
 
-Eligibility is `ELIGIBLE` (all selected occurrences have an edit), `PARTIALLY_ELIGIBLE` or `NOT_ELIGIBLE`. Execution requires `ELIGIBLE` (§9 R2): blocked occurrences must be narrowed out in the review first.
+Eligibility is `ELIGIBLE` (all selected occurrences have an edit), `PARTIALLY_ELIGIBLE` or `NOT_ELIGIBLE`. Execution requires `ELIGIBLE` (§9 R2): Send Request stays disabled, with the reason, until blocked occurrences are narrowed out (unticked) in the review — so a predictable replacement blocker never surfaces after the API request was sent.
 
 ## 5. Translation binding (REQ-REP-002, REQ-REP-005)
 
@@ -144,14 +144,14 @@ The diff compares the **current authorized working-tree text** with the **exact 
 |---|---|
 | R1 | Current, fully revalidated source diff |
 | R2 | `ELIGIBLE`: every selected occurrence has an exact supported edit |
-| R3 | A complete confirmed bulkupsert response for every key × selected brand (from the direct submission, or a pasted response the developer confirmed in a host dialog), bound to this diff, with source evidence unchanged since the response |
+| R3 | A complete confirmed bulkupsert response for every key × selected brand, bound to this diff, with source evidence unchanged since the response. In practice this is the direct response of the same one-click operation: no path replaces source after a pasted (manual) response |
 | R4 | Owner source-writer policy that preserves file metadata (`activation.sourceWriter: IN_PLACE`; see §15) |
 | R5 | Durable operation records and cross-process locks (`activation.stateDirectory` enabled) |
-| R6 | Host-confirmed single-use `SOURCE_REPLACEMENT` authorization for this exact diff, requested at execution |
+| R6 | Send Request click on exactly this reviewed plan (single-use, server-checked) |
 
-R1–R5 are evaluated by the gate (`READY` / `BLOCKED`); R6 is always requested at execution by `localization_execute_source_replacement`.
+R1–R5 are evaluated by the gate (`READY` / `BLOCKED`, shown by the source-diff and operation tools); R6 is `AT_EXECUTION`: it is satisfied only by the one-click Send Request in the browser review, whose single-use capability is bound to the plan and this diff's ID and fingerprint (`SECURITY_POLICY.md` §4.3). R2, R4 and R5 are also checked before the click is accepted, so they block Send Request before anything is sent. At execution the executor grants and immediately consumes an internal single-use `SOURCE_REPLACEMENT` authorization.
 
-**What never authorizes a source write:** an agent statement, a tool argument or boolean, a review-only confirmation, an `API_SUBMISSION` authorization (authorization purposes are distinct in the single-use store), a copied or exported JSON without a confirmed response, an HTTP 2xx alone, or synthetic test evidence.
+**What never authorizes a source write:** an agent statement, a tool argument or boolean, a host dialog answer, a review-only confirmation, a pasted manual response, an `API_SUBMISSION` authorization (authorization purposes are distinct in the single-use store), a copied or exported JSON without a confirmed response, an HTTP 2xx alone, or synthetic test evidence.
 
 Manual export never requires an API submission.
 
@@ -160,14 +160,14 @@ Manual export never requires an API submission.
 **Reachability:**
 
 - The writer is the only source module (besides the private state directory module) allowed filesystem write primitives (static guard).
-- Only `src/operation/executor.ts` imports it, reached only through `localization_execute_source_replacement` (compiled reachability audit).
+- Only `src/operation/executor.ts` imports it; `replaceSource` is called only by the one-click service `src/tools/one-click.ts`, which only the browser review's Send Request route starts (compiled reachability audit and static guard). No MCP tool writes source.
 - No configuration flag or environment variable bypasses the gate; `FORCE_REPLACE`-style flags are absent, and a static test checks this.
 
 **Order of operations:**
 
 1. Check eligibility.
 2. Run full revalidation. The authorization is not consumed when this fails.
-3. Consume the single-use authorization.
+3. Consume the internal single-use authorization.
 4. Prepare **every** file before the first write:
    - path-safe read with no symlinks anywhere on the path, regular file, inside the repository, `O_NOFOLLOW`;
    - exact before hash and BOM;
@@ -211,7 +211,8 @@ After a successful write, the original scope, extraction, draft, payload plan an
 
 ## 13. Operations integration (operation lifecycle)
 
-- A source replacement belongs to a localization operation (`ARCHITECTURE.md`) that binds the replacement plan fingerprint and per-file before/after hashes. It can only start from `DIRECT_RESPONSE_CONFIRMED` or `MANUAL_RESPONSE_CONFIRMED`, after full revalidation of the bound plan, under repository locks and with a single-use `SOURCE_REPLACEMENT` authorization; it is entered at most once. Writer outcomes map to `COMPLETED`, `RECOVERY_REQUIRED` (any file written, torn write or interruption) or `BLOCKED` (nothing written).
+- A source replacement belongs to a localization operation (`ARCHITECTURE.md` §6) that binds the replacement plan fingerprint and per-file before/after hashes. It starts automatically within the same one-click operation, only from `DIRECT_RESPONSE_CONFIRMED` (complete verified response), after a fresh full revalidation of the bound source diff, under repository locks and with an internal single-use `SOURCE_REPLACEMENT` authorization; it is entered at most once. `MANUAL_RESPONSE_CONFIRMED` no longer leads to a replacement: no tool or service starts one after a pasted response.
+- A developer edit during the API request makes that revalidation fail: the replacement is blocked (`sourceEvidence: STALE`), the edit is preserved, the API result and exact JSON are kept and nothing is re-sent (one-click status `API_OK_SOURCE_NOT_CHANGED`). Writer outcomes map to `COMPLETED`, `RECOVERY_REQUIRED` (any file written, torn write or interruption) or `BLOCKED` (nothing written).
 - The in-progress operation record is saved before the first write; a failed save → `BLOCKED` with nothing written. The writer reports each file's outcome before touching the next (`afterFileOutcome`); a failed per-file evidence save stops before the next file. An interruption leaves an `inProgress: REPLACEMENT` manifest that is classified as needing recovery.
 - Recovery is **inspection only** (`localization_inspect_recovery`): each planned file matches the original, matches the expected result, matches neither (manual intervention), is missing/unreadable, or is unsafe. No automatic rollback, retry, restore or Git command. Original bytes are not backed up, so content matching neither hash cannot be reconstructed.
 - After a replacement the original snapshots are expected to be stale; the operation keeps its evidence and exact payload, and `sourceEvidence` is `NOT_REVALIDATED_AFTER_EXECUTION`.
@@ -224,5 +225,5 @@ After a successful write, the original scope, extraction, draft, payload plan an
 
 ## 15. Activation writer modes
 
-`activation.sourceWriter` in the owner config: `DISABLED` (default) or `IN_PLACE` (same inode — permissions, group, extended attributes and ACLs kept). `ATOMIC_SAME_DIRECTORY` is refused for every file before any change (gate R4, executor and writer): a new file would silently drop extended attributes, ACLs and file flags that this server cannot inspect. The writer creates no temporary files in target repositories. Replacement is reached only through `localization_execute_source_replacement` after a complete confirmed bulkupsert response and the developer's acceptance in a host dialog. Existing localized expressions, unchanged text and unrelated bytes are never edited (verified byte-for-byte in AC-111/AC-121).
+`activation.sourceWriter` in the owner config: `DISABLED` (default) or `IN_PLACE` (same inode — permissions, group, extended attributes and ACLs kept). `ATOMIC_SAME_DIRECTORY` is refused for every file before any change (gate R4, executor and writer): a new file would silently drop extended attributes, ACLs and file flags that this server cannot inspect. The writer creates no temporary files in target repositories. Replacement runs only inside the one-click run started by Send Request, after a complete verified bulkupsert response; there is no separate replacement dialog, button or tool. Existing localized expressions, unchanged text and unrelated bytes are never edited (verified byte-for-byte in AC-111/AC-150). A pasted (manual) response never leads to source localization.
 

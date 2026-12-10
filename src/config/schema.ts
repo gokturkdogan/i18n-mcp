@@ -6,8 +6,8 @@ import { containsControlCharacters } from "../security/paths.js";
 /**
  * Local configuration schema (ARCHITECTURE.md).
  *
- * Unknown keys are rejected. No field AUTHORIZES an API request or a source write: every execution needs a host-confirmed,
- * single-use authorization. `activation` only records the OWNER's policy decisions that are preconditions for offering
+ * Unknown keys are rejected. No field AUTHORIZES an API request or a source write: every execution needs a Send Request click on the
+ * exact reviewed plan (single-use, plan-bound execution capability) plus internal single-use authorizations. `activation` only records the OWNER's policy decisions that are preconditions for offering
  * execution at all: durable value-free operation records + cross-process locks, and the production source-writer strategy. All default to DISABLED. The file lives outside every
  * repository; group/world-writable files are rejected by the loader.
  */
@@ -161,11 +161,7 @@ export const ConfigSchema = z.strictObject({
       stateDirectory: z.enum(["DISABLED", "ENABLED"]).default("DISABLED"),
       /** Production source-writer strategy: DISABLED or in-place. ATOMIC_SAME_DIRECTORY is accepted as a value but every replacement is refused before any change (metadata safety). */
       sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]).default("DISABLED"),
-      /**
-       * Owner-approved execution hosts: exact MCP clientInfo.name values that may reach the execution tools. Empty (the
-       * default) = no client may send or write. A listed client must ALSO advertise MCP Apps and form elicitation. Client
-       * identity and capabilities are self-reported, so this is an owner trust decision, never authentication.
-       */
+      /** No longer used (ignored, with a configuration warning); kept so existing owner configs stay valid. */
       executionHosts: z
         .array(
           z

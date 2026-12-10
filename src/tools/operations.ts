@@ -6,6 +6,7 @@ import { isTerminal, manifestOf, operationSummary } from "../operation/lifecycle
 import { inspectRecovery } from "../operation/recovery.js";
 import type { LocalizationOperation } from "../operation/store.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
+import type { ReplacementPlan } from "../replace/store.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { withSlot } from "./git-scope.js";
 import { validatePlanFully } from "./payload-plan.js";
@@ -25,7 +26,7 @@ export const OPERATION_PAYLOAD_TOOL = "localization_get_operation_payload";
 export const INSPECT_RECOVERY_TOOL = "localization_inspect_recovery";
 
 const Id = z.string().min(1).max(64);
-const NOTE = "Operation records never authorize anything. Sending (localization_execute_api_submission), recording a pasted response (localization_record_manual_response) and replacing source (localization_execute_source_replacement) each require the developer's acceptance in a host dialog; remote persistence is evidenced only by the bulkupsert response (no lookup, no read-back).";
+const NOTE = "Operation records never authorize anything. Sending and source replacement run only through Send Request in the browser review; recording a pasted response (localization_record_manual_response) needs a host dialog.";
 
 export const OperationSummaryOut = z.object({
   operationId: z.string(),
@@ -70,6 +71,41 @@ function payloadRecords(plan: PayloadPlan): LocalizationOperation["payload"]["re
   return plan.payload.map((r) => ({ key: r.key, tenantId: r.tenantId, storeId: r.storeId, tr: r.values[0].value, en: r.values[1].value }));
 }
 
+
+/** Records a PREPARED operation for a fully revalidated plan (and its validated source diff identity, if any). */
+export function createOperationRecord(ctx: ToolContext, plan: PayloadPlan, replacement: LocalizationOperation["identity"]["replacementPlan"], blockers: readonly string[]): LocalizationOperation {
+  const ex = ctx.extractionStore.lookup(plan.extraction.extractionId);
+  const p = plan;
+  const created = ctx.operationStore.create(
+    {
+      repository: { ...p.repository, name: basename(p.repository.root) },
+      scope: { ...p.scope },
+      profile: { ...p.profile },
+      extraction: { extractionId: p.extraction.extractionId, fingerprint: ex.ok ? ex.extraction.fingerprint : p.extraction.fingerprint, coverage: p.extraction.coverage },
+      draft: { draftId: p.draft.draftId, revision: p.draft.revision, fingerprint: p.draft.fingerprint },
+      payloadPlan: { planId: p.planId, fingerprint: p.fingerprint, sha256: p.sha256 },
+      workflowMode: p.workflowMode,
+      candidateIds: [...p.candidateIds],
+      brands: p.brands.map((b) => ({ id: b.id, tenantId: b.tenantId, storeId: b.storeId })),
+      tags: [...p.tags],
+      destination: p.destination ? { canonical: p.destination.canonical, policyDigest: p.destination.policy.digest, allowlisted: p.destination.allowlisted } : null,
+      replacementPlan: replacement,
+      reviewRequirements: [...p.reviewRequirements],
+    },
+    { json: p.json, sha256: p.sha256, records: payloadRecords(p) },
+  );
+  if (!created.ok) throw new LocalizationMcpError("OPERATION_LIMIT", created.reason);
+  const op = created.operation;
+  if (blockers.length) ctx.operationStore.record(op.operationId, (o) => void (o.blockers = [...blockers]));
+  ctx.manifestStore.save(manifestOf(op, null));
+  return op;
+}
+
+/** Identity of a validated replacement plan as bound into an operation. */
+export function replacementIdentity(rp: ReplacementPlan): NonNullable<LocalizationOperation["identity"]["replacementPlan"]> {
+  return { replacementPlanId: rp.replacementPlanId, fingerprint: rp.fingerprint, eligibility: rp.eligibility, files: rp.files.map((x) => ({ path: x.path, beforeSha256: x.beforeSha256, afterSha256: x.afterSha256 })) };
+}
+
 export function registerOperationTools(ctx: ToolContext): void {
   const ro = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -110,33 +146,10 @@ export function registerOperationTools(ctx: ToolContext): void {
               ctx.replacementStore.invalidate(r.plan.replacementPlanId, reasons);
               throw new LocalizationMcpError("PLAN_NOT_READY", "The replacement plan failed full revalidation.", { details: { reasons: reasons.map((x) => x.code) } });
             }
-            replacement = { replacementPlanId: r.plan.replacementPlanId, fingerprint: r.plan.fingerprint, eligibility: r.plan.eligibility, files: r.plan.files.map((x) => ({ path: x.path, beforeSha256: x.beforeSha256, afterSha256: x.afterSha256 })) };
+            replacement = replacementIdentity(r.plan);
             if (r.plan.eligibility !== "ELIGIBLE") blockers.push(`replacement plan is ${r.plan.eligibility}: blocked occurrences must be narrowed out before any replacement (R2)`);
           }
-          const ex = ctx.extractionStore.lookup(f.plan.extraction.extractionId);
-          const p = f.plan;
-          const created = ctx.operationStore.create(
-            {
-              repository: { ...p.repository, name: basename(p.repository.root) },
-              scope: { ...p.scope },
-              profile: { ...p.profile },
-              extraction: { extractionId: p.extraction.extractionId, fingerprint: ex.ok ? ex.extraction.fingerprint : p.extraction.fingerprint, coverage: p.extraction.coverage },
-              draft: { draftId: p.draft.draftId, revision: p.draft.revision, fingerprint: p.draft.fingerprint },
-              payloadPlan: { planId: p.planId, fingerprint: p.fingerprint, sha256: p.sha256 },
-              workflowMode: p.workflowMode,
-              candidateIds: [...p.candidateIds],
-              brands: p.brands.map((b) => ({ id: b.id, tenantId: b.tenantId, storeId: b.storeId })),
-              tags: [...p.tags],
-              destination: p.destination ? { canonical: p.destination.canonical, policyDigest: p.destination.policy.digest, allowlisted: p.destination.allowlisted } : null,
-              replacementPlan: replacement,
-              reviewRequirements: [...p.reviewRequirements],
-            },
-            { json: p.json, sha256: p.sha256, records: payloadRecords(p) },
-          );
-          if (!created.ok) throw new LocalizationMcpError("OPERATION_LIMIT", created.reason);
-          const op = created.operation;
-          if (blockers.length) ctx.operationStore.record(op.operationId, (o) => void (o.blockers = blockers));
-          ctx.manifestStore.save(manifestOf(op, null));
+          const op = createOperationRecord(ctx, f.plan, replacement, blockers);
           const s = operationSummary(op);
           return textAndStructured(textOf("Operation PREPARED (record only; nothing sent or written).", s), { operation: s, note: NOTE });
         });

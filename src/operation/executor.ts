@@ -11,14 +11,14 @@ import type { ManifestStore } from "./manifest.js";
 import { RESPONSE_CONFIRMED_STATES } from "./model.js";
 import { acquireStateLock, releaseStateLock, type StateDirectory } from "./state-dir.js";
 import type { LocalizationOperation, OperationStore } from "./store.js";
-import type { ExecutionHostDecision } from "./execution-host.js";
 
 /**
  * PRODUCTION EXECUTOR. The only importer of the writer and the only caller of `sendBulkUpsert`
- * (static tests). Reached only through the three execution tools. Every mutation path requires, in this order:
- * current evidence (full revalidation), the owner's policy (durable records / writer strategy, from the owner config),
- * repository locks (in-process + cross-process in the private state directory), a HOST-confirmed dialog for the exact
- * operation, a single-use authorization of the right purpose (API_SUBMISSION ≠ SOURCE_REPLACEMENT), a write-ahead
+ * (static tests). Its send/replace functions are reached only from `src/tools/one-click.ts`, after the browser adapter
+ * consumed the single-use, plan-bound execution capability of an EXECUTE session (one Send Request click). Every
+ * mutation path requires, in this order: current evidence (full revalidation), the owner's policy (durable records /
+ * writer strategy, from the owner config), repository locks (in-process + cross-process in the private state
+ * directory), a single-use authorization of the right purpose (API_SUBMISSION ≠ SOURCE_REPLACEMENT), a write-ahead
  * operation record, then exactly one attempt. Nothing is retried, rolled back or recovered with Git.
  */
 
@@ -29,8 +29,6 @@ export interface ExecutionEnv {
   /** Owner-enabled private state directory; null = durable records/locks unavailable → execution refused. */
   stateDir: StateDirectory | null;
   authorizations: ReturnType<typeof createExecutionAuthorizationStore>;
-  /** Owner execution-host decision for the calling MCP client (checked first; see execution-host.ts). */
-  host: ExecutionHostDecision;
 }
 
 export type Confirmation = { ok: true } | { ok: false; outcome: string; detail: string };
@@ -97,7 +95,6 @@ export interface DirectSubmissionArgs {
 export async function submitDirect(env: ExecutionEnv, operationId: string, a: DirectSubmissionArgs): Promise<{ ok: true; operation: LocalizationOperation; api: ApiOutcome } | Refusal> {
   const op = lookup(env, operationId);
   if (!op) return { ok: false, reason: "unknown or expired operation" };
-  if (!env.host.allowed) return { ok: false, reason: `execution host not approved: ${env.host.reason}` };
   if (op.state !== "PREPARED") return { ok: false, reason: `direct submission requires a PREPARED operation (current ${op.state}); the MCP never submits a payload twice and never after export` };
   if (op.identity.workflowMode !== "DIRECT_API_SUBMISSION" || !op.identity.destination?.canonical) return { ok: false, reason: "the operation was not prepared from a DIRECT_API_SUBMISSION plan with a destination" };
   if (op.identity.destination.canonical !== a.destinationCanonical) return { ok: false, reason: "the destination differs from the operation's bound destination (changing the URL requires a new plan, operation and confirmation)" };
@@ -149,7 +146,6 @@ export interface ManualResponseArgs {
 export async function recordManualResponse(env: ExecutionEnv, operationId: string, a: ManualResponseArgs): Promise<{ ok: true; operation: LocalizationOperation; analysis: UpsertResponseAnalysis } | (Refusal & { analysis?: UpsertResponseAnalysis })> {
   const op = lookup(env, operationId);
   if (!op) return { ok: false, reason: "unknown or expired operation" };
-  if (!env.host.allowed) return { ok: false, reason: `execution host not approved: ${env.host.reason}` };
   if (op.state === "PREPARED") return { ok: false, reason: "export the operation's exact JSON first (localization_get_operation_payload); a response can only belong to an exported payload" };
   if (op.state !== "EXPORTED" && op.state !== "REMOTE_OUTCOME_UNKNOWN" && op.state !== "REMOTE_PARTIAL") return { ok: false, reason: `a pasted response is not accepted in state ${op.state}` };
   const analysis = analyzeBulkUpsertResponse(a.responseText, expectedRecords(op));
@@ -186,8 +182,8 @@ export interface ReplacementArgs {
 export async function replaceSource(env: ExecutionEnv, operationId: string, a: ReplacementArgs): Promise<{ ok: true; operation: LocalizationOperation } | Refusal> {
   const op = lookup(env, operationId);
   if (!op) return { ok: false, reason: "unknown or expired operation" };
-  if (!env.host.allowed) return { ok: false, reason: `execution host not approved: ${env.host.reason}` };
   if (!RESPONSE_CONFIRMED_STATES.has(op.state) || op.remote.outcome !== "CONFIRMED") return { ok: false, reason: `source replacement requires a complete confirmed bulkupsert response for every record (current ${op.state}); partial or unknown outcomes block it` };
+  if (op.state !== "DIRECT_RESPONSE_CONFIRMED" || op.remote.origin !== "DIRECT_RESPONSE") return { ok: false, reason: "source localization follows only a direct response from the one-click Send Request; a pasted (manual) response never changes source files" };
   const bound = op.identity.replacementPlan;
   if (!bound || bound.replacementPlanId !== a.replacementPlan.replacementPlanId || bound.fingerprint !== a.replacementPlan.fingerprint) return { ok: false, reason: "the source diff is not the operation's bound source diff (prepare the operation with its current source diff)" };
   if (a.replacementPlan.eligibility !== "ELIGIBLE") return { ok: false, reason: `the source diff is ${a.replacementPlan.eligibility}: every selected occurrence needs an exact edit` };

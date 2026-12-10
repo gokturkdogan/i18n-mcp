@@ -3,7 +3,7 @@
  *
  * Localhost is not an authorization boundary. Before any route runs, a request must:
  * - carry exactly `Host: 127.0.0.1:<port>` (defeats DNS rebinding and Host manipulation);
- * - use an explicitly listed method + path (no query strings, no file paths, no generic tool endpoint);
+ * - use an explicitly listed method + path (six routes; no query strings, no file paths, no generic tool endpoint);
  * - for every state-changing request (POST): carry `Origin: http://127.0.0.1:<port>` and `Content-Type: application/json`
  *   (cross-origin pages cannot send this without a CORS preflight, which is never granted);
  * - for API reads: not be a cross-site request (`Sec-Fetch-Site`, when present, must be same-origin or none) and, when an
@@ -13,13 +13,14 @@
 
 export const LOOPBACK_ADDRESS = "127.0.0.1";
 
-export type Route = "PAGE" | "SESSION" | "STATE" | "UPDATE" | "CLOSE";
+export type Route = "PAGE" | "SESSION" | "STATE" | "UPDATE" | "EXECUTE" | "CLOSE";
 
 const ROUTES: Readonly<Record<string, { method: "GET" | "POST"; route: Route }>> = Object.freeze({
   "/review": { method: "GET", route: "PAGE" },
   "/api/session": { method: "POST", route: "SESSION" },
   "/api/review": { method: "GET", route: "STATE" },
   "/api/review/update": { method: "POST", route: "UPDATE" },
+  "/api/review/execute": { method: "POST", route: "EXECUTE" },
   "/api/review/close": { method: "POST", route: "CLOSE" },
 });
 

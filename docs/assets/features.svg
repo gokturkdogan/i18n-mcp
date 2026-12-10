@@ -54,6 +54,6 @@
       <g class="ic o"><rect x="759" y="31" width="28" height="22" rx="4"/><path d="M766 53 L764 60 L772 53"/><path d="M766 42 L770.5 46.5 L779 38"/></g>
     </g>
     <text x="751" y="98" class="h">You decide</text>
-    <text x="751" y="118" class="p">host dialog · runs once</text>
+    <text x="751" y="118" class="p">one click · then automatic</text>
   </g>
 </svg>

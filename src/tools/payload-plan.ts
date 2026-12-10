@@ -168,7 +168,7 @@ function summaryLines(p: PayloadPlan, validity: string): string[] {
       ? [`Destination: ${p.destination.canonical ?? p.destination.entered ?? "(none)"} · allowlisted ${p.destination.allowlisted ? p.destination.allowlistSource : "NO"} · transport ${p.destination.transport ?? "-"}${p.destination.transportAcceptable ? " (authorized)" : " (NOT authorized)"}`]
       : [`Destination: not used (MANUAL_EXPORT)${p.endpointIgnored ? ` — entered endpoint ignored: ${p.endpointIgnored}` : ""}`]),
     p.gate.status === "READY"
-      ? "Direct submission: READY to be offered — it still requires a localization operation and the host-confirmed single-use authorization (localization_execute_api_submission)."
+      ? "Direct submission: READY — it is sent only by Send Request in the browser review (one click, exact plan)."
       : `Direct submission: BLOCKED — ${p.gate.blockers.length} unmet prerequisite(s).`,
     ...p.gate.blockers.map((b) => `  - ${b}`),
     ...(p.reviewRequirements.length ? [`Review requirements (${p.reviewRequirements.length}): ${p.reviewRequirements.slice(0, 8).join("; ")}${p.reviewRequirements.length > 8 ? " …" : ""}`] : []),
@@ -357,7 +357,7 @@ export function registerPayloadPlanTools(ctx: ToolContext): void {
       guarded(ctx, VALIDATE_PLAN_TOOL, async () => {
         const config: Config = requireValidConfig(ctx);
         const checkedAt = new Date().toISOString();
-        const note = "VALID means the plan still matches fresh evidence and its exact body; it never authorizes execution (only a host-confirmed execution tool call can send).";
+        const note = "VALID means the plan still matches fresh evidence and its exact body; it never authorizes execution (only Send Request in the browser review sends).";
         const missing = missingApiEvidence();
         const f = ctx.planStore.lookup(args.planId);
         if (!f.ok) {
