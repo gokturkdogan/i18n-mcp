@@ -590,3 +590,13 @@ Owner: ADR-096 accepted; OD-059 approved. Change: `UNBOUNDED_DYNAMIC_KEY_POLICY`
 Changed expectation (required by the approved policy): the AC-139 policy test now asserts the `WARN_ONLY` default (`BLOCK` only when passed explicitly). 41 tools; no dependency, activation policy, API request, source replacement, Cursor configuration or Atlas change.
 
 Pending (owner): fully restart Cursor (⌘Q), confirm health shows build `56025df4999b`, and re-run the Atlas draft.
+
+## 21. Compact review layout (owner request, 2026-12-10)
+
+Implemented (view only; no dependency, extension, tool or backend change): internal scrolling with `max-height` for entries (220px), JSON output (160px, grows with content up to 160px) and API response (160px, shown only after a sent POST or a recorded pasted response, full server-validated result, never cut); diff files (220px) and status/recovery details (160px) bounded the same way so the page does not grow with the entry count; no nested scroll areas; headings, counts, Copy, store/tag/URL/Send controls outside; page-wide wrapping, wrapping single-line fields for keys, English and the endpoint URL, compact entry cards below 560px; scroll offset, focus and caret kept across re-renders. Defect fixed on the way: after "Copy retained JSON" the view did not refresh, so the pasted-response input stayed disabled until another change; it now refreshes.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` | 0 | **656 passed** in 57 files (654 + 2 AC-140), 457.2 s; build **`349c600327dd`** |
+
+Browser verification (headless Google Chrome via DevTools protocol, real review HTML with the host bridge stubbed to proxy to the compiled server, build `349c600327dd`; synthetic repositories with long keys and translations; a SYNTHETIC pasted response built from the exact JSON): 20/20 combinations of 1/7/50/100 entries × 280/320/360/400/480px pass — no horizontal overflow (page and areas), entries ≤220px (203px for one entry at 480px), JSON and API response 160px, every entry present and the last one reachable and editable, JSON with all 5×N records and API response with all 5×N record states, controls outside scroll areas, no nested scroll areas, no clipped wrapping field; page height independent of the entry count (e.g. 4894px at 280px for 1, 7, 50 and 100 entries); after editing and Apply with the list scrolled to 600px the offset stayed 600 and focus stayed on the edited field. Not verified: actual Cursor rendering (owner).

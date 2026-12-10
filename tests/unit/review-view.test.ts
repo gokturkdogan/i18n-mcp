@@ -159,6 +159,43 @@ describe("REQ-UI-010 review view state (server-owned, stale-safe)", () => {
   });
 });
 
+describe("REQ-UI-015 compact review layout (AC-140)", () => {
+  const html = buildReviewHtml();
+  const scrollBoxes = (): string[] => [...html.matchAll(/<(\w+)[^>]*class="[^"]*scroll-box[^"]*"[^>]*id="([^"]+)"/g)].map((m) => m[2] as string);
+
+  it("AC-140 bounded areas scroll internally with max-height (never a fixed height): entries 220px, JSON output 160px, API response 160px (hidden until a real request); text wraps instead of overflowing horizontally", () => {
+    expect(html).toMatch(/\.scroll-box \{ overflow-y: auto; overflow-x: hidden;/);
+    expect(html).toContain("#entries-scroll { max-height: 220px; }");
+    expect(html).toMatch(/textarea\.json-out \{ min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere;/);
+    expect(html).toMatch(/#api-response \{ max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere;/);
+    expect(html).toContain("body { overflow-wrap: anywhere; }");
+    expect(html).toMatch(/<div id="api-response-section" hidden>/);
+    expect(html).toMatch(/<textarea id="json" class="json-out"/);
+    expect(html).toMatch(/<textarea id="endpoint" class="wrap-field mono" rows="1"/);
+    expect(html).not.toMatch(/#(entries-scroll|json|api-response) \{[^}]*[^-]height: \d+px/);
+  });
+
+  it("AC-140 headings, counts, Copy and the store/tag/URL/Send controls stay outside the scroll containers; scroll containers are never nested; the view keeps scroll position and focus and never cuts the payload or response", () => {
+    expect(scrollBoxes().sort()).toEqual(["api-response", "entries-scroll", "op-detail", "replacement-files"]);
+    const between = (from: string, to: string): string => html.slice(html.indexOf(`id="${from}"`), html.indexOf(`id="${to}"`));
+    // The entries box contains only the table; the count line precedes it and Apply follows it.
+    expect(html.indexOf('id="entries-count"')).toBeLessThan(html.indexOf('id="entries-scroll"'));
+    expect(between("entries-scroll", "apply")).not.toMatch(/<h[23]|id="(apply|discard|entries-count)"/);
+    // Every other scroll container is empty in the page: only rendered data goes inside, never a control or heading.
+    expect(html).toMatch(/<div class="scroll-box" id="replacement-files"><\/div>/);
+    expect(html).toMatch(/<ul class="plain small mono scroll-box" id="op-detail"><\/ul>/);
+    expect(html).toMatch(/<pre class="mono small scroll-box" id="api-response"[^>]*><\/pre>/);
+    expect(html.slice(html.indexOf('id="entries-scroll"'), html.indexOf("</table></div>"))).not.toMatch(/<(button|h2|h3|p)\b|id="(counts|copy|select-all|brands|tag-input|endpoint|direct)"/);
+    expect(html.indexOf('id="api-response-summary"')).toBeLessThan(html.indexOf('id="api-response"'));
+    // View behaviour (browser-only code, asserted on the script text).
+    expect(REVIEW_VIEW_SCRIPT).toContain("const top = scroller.scrollTop;");
+    expect(REVIEW_VIEW_SCRIPT).toContain("input.focus({ preventScroll: true });");
+    expect(REVIEW_VIEW_SCRIPT).toMatch(/function setAreaText\(area, text\) \{[\s\S]*?const top = area\.scrollTop;[\s\S]*?area\.scrollTop = top;/);
+    expect(REVIEW_VIEW_SCRIPT).toContain("text: JSON.stringify(body, null, 2)");
+    expect(REVIEW_VIEW_SCRIPT).not.toMatch(/\.slice\(0, (JSON_MAX|160|220)/);
+  });
+});
+
 describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", () => {
   const html = buildReviewHtml();
 

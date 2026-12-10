@@ -16,7 +16,41 @@ export const REVIEW_URI = "ui://localization-mcp/review";
 export const REVIEW_NOTICE = "Nothing is sent or written without your confirmation in the host dialog. Sending upserts (updates existing remote keys).";
 
 const EXTRA_STYLES = `
-pre.diff { max-height: 420px; white-space: pre; }
+body { overflow-wrap: anywhere; }
+/* Compact layout: a few bounded areas scroll internally (max-height, never a fixed height); headings, counts and
+   buttons stay outside them; text wraps instead of overflowing horizontally; nothing is truncated. */
+.scroll-box { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.scroll-box::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+.scroll-box::-webkit-scrollbar-track { background: transparent; }
+#entries-scroll { max-height: 220px; }
+#replacement-files { max-height: 220px; padding: 0 6px; }
+#replacement-files:empty, #op-detail:empty { display: none; }
+#op-detail { max-height: 160px; margin: 4px 0; padding: 4px 6px 4px 22px; }
+textarea.json-out { min-height: 0; max-height: 160px; resize: none; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+#api-response { max-height: 160px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 8px; background: var(--code-bg); }
+#manual-response { min-height: 72px; max-height: 160px; resize: vertical; }
+pre.diff { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; border: none; border-radius: 0; padding: 4px 0; background: transparent; }
+/* Single-line values that wrap instead of scrolling sideways (keys, English, endpoint URL); Enter adds no line. */
+textarea.wrap-field { display: block; width: 100%; min-height: 0; height: auto; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 4px; background: var(--bg); }
+textarea.wrap-field.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+#entries-table { table-layout: fixed; }
+#entries-table col.c-use { width: 34px; } #entries-table col.c-loc { width: 18%; } #entries-table col.c-tr { width: 18%; } #entries-table col.c-key { width: 23%; } #entries-table col.c-en { width: 20%; }
+#entries-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); border-top: none; }
+@media (max-width: 560px) {
+  /* Narrow chat panels: each entry becomes a compact two-column card (no horizontal scrolling). */
+  #entries-table, #entries-table tbody { display: block; width: 100%; }
+  #entries-table colgroup, #entries-table thead { display: none; }
+  #entries-table tr { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 6px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+  #entries-table td { display: block; border: none; padding: 0; min-width: 0; }
+  #entries-table td.use-cell { grid-row: 1 / span 2; padding-top: 2px; }
+  #entries-table td.key-cell, #entries-table td.en-cell, #entries-table td.status-cell { grid-column: 1 / -1; }
+  #entries-table td.key-cell, #entries-table td.en-cell { display: flex; align-items: center; gap: 6px; }
+  #entries-table td.key-cell::before, #entries-table td.en-cell::before { content: attr(data-label); flex: 0 0 48px; font-size: 11px; color: var(--muted); }
+  #entries-table td:empty { display: none; }
+  #entries-table .cid { display: none; }
+}
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 8px; background: var(--code-bg); }
 .chip button { padding: 0 6px; background: transparent; color: var(--fg); border: none; }
@@ -58,8 +92,9 @@ export function buildReviewHtml(): string {
 <ul class="plain small" id="warnings"></ul>
 
 <h2>B. Localization entries</h2>
+<p class="mono small" id="entries-count">—</p>
 <p class="muted small">Turkish values are read-only (server-owned). Edit keys and English, then Apply: the server validates them. Unticking an occurrence narrows the review; nothing outside the original eligible occurrences can be added.</p>
-<table><thead><tr><th>Use</th><th>Location</th><th>Turkish (read-only)</th><th>Key</th><th>English</th><th>Validation</th></tr></thead><tbody id="entries"></tbody></table>
+<div class="scroll-box" id="entries-scroll"><table id="entries-table"><colgroup><col class="c-use"><col class="c-loc"><col class="c-tr"><col class="c-key"><col class="c-en"><col></colgroup><thead><tr><th>Use</th><th>Location</th><th>Turkish (read-only)</th><th>Key</th><th>English</th><th>Validation</th></tr></thead><tbody id="entries"></tbody></table></div>
 <div class="row"><button type="button" id="apply" disabled>Apply edits</button><button type="button" class="secondary" id="discard" disabled>Discard edits</button><span class="muted small" id="edit-status"></span></div>
 
 <h2>C. Target brands</h2>
@@ -73,13 +108,13 @@ export function buildReviewHtml(): string {
 
 <h2>E. JSON payload (exact bulkupsert body)</h2>
 <p class="mono" id="counts">—</p>
-<textarea id="json" readonly aria-label="Exact JSON payload (select to copy manually)"></textarea>
+<textarea id="json" class="json-out" rows="2" readonly aria-label="Exact JSON payload (select to copy manually)"></textarea>
 <div class="row"><button type="button" id="copy" disabled>Copy JSON Payload</button><span id="copy-status" class="muted small" aria-live="polite"></span></div>
 <ul class="plain small" id="export-notes"></ul>
 
 <h2>F. API endpoint</h2>
 <p class="small">Method: <span class="mono">POST</span> · headers <span class="mono">accept: */*</span>, <span class="mono">Content-Type: application/json</span></p>
-<div class="row"><input type="url" id="endpoint" aria-label="API endpoint URL" disabled><button type="button" class="secondary" id="endpoint-reset" disabled>Reset to Default</button></div>
+<div class="row"><textarea id="endpoint" class="wrap-field mono" rows="1" spellcheck="false" aria-label="API endpoint URL" disabled></textarea><button type="button" class="secondary" id="endpoint-reset" disabled>Reset to Default</button></div>
 <ul class="plain small mono" id="endpoint-status"></ul>
 
 <h2>G. Workflow</h2>
@@ -93,7 +128,7 @@ export function buildReviewHtml(): string {
 <h2>H. Source replacement preview (exact localization-only diff)</h2>
 <p class="muted small">Server-built preview of the exact source change. Existing localized expressions and unchanged text are never edited. Replacing requires a complete confirmed API response, the owner writer policy and your confirmation in the host dialog.</p>
 <p class="mono small" id="replacement-summary">—</p>
-<div id="replacement-files"></div>
+<div class="scroll-box" id="replacement-files"></div>
 <ul class="plain small" id="replacement-blocked"></ul>
 <ul class="plain small mono" id="replacement-blockers"></ul>
 <p><button type="button" id="replace" disabled>Replace source text (host-confirmed)</button> <span class="muted small" id="replace-reason"></span></p>
@@ -106,8 +141,13 @@ export function buildReviewHtml(): string {
 <textarea id="manual-response" maxlength="1000000" aria-label="Paste the bulkupsert response JSON (validated against the exact exported payload; nothing is sent)" placeholder="{ &quot;data&quot;: { &quot;upsertedDataList&quot;: [ … ] }, &quot;isSuccess&quot;: true }" disabled></textarea>
 <div class="row"><button type="button" id="manual-validate" disabled>Validate pasted response (host-confirmed)</button></div>
 <div class="row"><button type="button" class="secondary" id="op-copy-historical" disabled>Copy retained JSON</button><button type="button" class="secondary" id="op-status" disabled>Inspect status</button><button type="button" class="secondary" id="op-recovery" disabled>Inspect recovery</button><span class="muted small" id="op-message" aria-live="polite"></span></div>
-<textarea id="op-json" readonly hidden aria-label="Retained historical JSON (select to copy manually)"></textarea>
-<ul class="plain small mono" id="op-detail"></ul>
+<textarea id="op-json" class="json-out" rows="2" readonly hidden aria-label="Retained historical JSON (select to copy manually)"></textarea>
+<ul class="plain small mono scroll-box" id="op-detail"></ul>
+<div id="api-response-section" hidden>
+<h3>API response</h3>
+<p class="mono small" id="api-response-summary"></p>
+<pre class="mono small scroll-box" id="api-response" aria-label="Result of the API request as validated by the server"></pre>
+</div>
 <h3>Status dimensions</h3>
 <ul class="plain small mono" id="separation"></ul>
 

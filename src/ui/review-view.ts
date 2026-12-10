@@ -21,12 +21,51 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   let opPending = false;
   let opShownFor = null;
   let execPending = false;
+  let apiResponse = null;
   const byId = (id) => document.getElementById(id);
+  const JSON_MAX_HEIGHT = 160;
+  // Grows with its content up to the CSS max-height, then scrolls internally (no fixed height, no truncation).
+  function fitHeight(area) {
+    if (area.hidden) return;
+    area.style.height = "auto";
+    area.style.height = Math.min(area.scrollHeight + 2, JSON_MAX_HEIGHT) + "px";
+  }
+  // Wrapping single-line fields: height follows the content (batched: all writes, one layout read, all writes).
+  function fitFields(fields) {
+    const list = [...fields].filter((f) => f.offsetParent !== null);
+    for (const f of list) f.style.height = "auto";
+    const heights = list.map((f) => f.scrollHeight + 2);
+    list.forEach((f, i) => { f.style.height = heights[i] + "px"; });
+  }
+  function wrapField(value, label, mono) {
+    const f = document.createElement("textarea");
+    f.rows = 1;
+    f.className = "wrap-field" + (mono ? " mono" : "");
+    f.spellcheck = false;
+    f.value = value;
+    f.setAttribute("aria-label", label);
+    f.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.preventDefault(); });
+    f.addEventListener("input", () => fitFields([f]));
+    return f;
+  }
+  // Replaces a read-only text area's value without losing the reader's scroll position.
+  function setAreaText(area, text) {
+    if (area.value === text) return;
+    const top = area.scrollTop;
+    area.value = text;
+    fitHeight(area);
+    area.scrollTop = top;
+  }
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
 
   function renderEntries(s) {
     const st = s.server;
     const body = byId("entries");
+    // Keep the reader's place: scroll offset and the focused key/English field (with its caret) survive a re-render.
+    const scroller = byId("entries-scroll");
+    const top = scroller.scrollTop;
+    const active = document.activeElement;
+    const focus = active && active.dataset && active.dataset.field && body.contains(active) ? { id: active.dataset.candidateId, field: active.dataset.field, start: active.selectionStart, end: active.selectionEnd } : null;
     body.textContent = "";
     const selected = displayedSelection(s);
     const rows = [...st.entries.map((e) => ({ e, excluded: false })), ...st.excluded.map((x) => ({ e: x, excluded: true }))];
@@ -38,26 +77,24 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
       box.dataset.candidateId = e.candidateId;
       box.setAttribute("aria-label", "Include occurrence " + e.candidateId);
       box.addEventListener("change", () => dispatch({ type: "toggle-candidate", candidateId: e.candidateId }));
-      const where = el("td");
-      where.append(el("div", e.path + ":" + e.line, "mono small"), el("div", excluded ? "excluded from this review (re-selectable)" : (e.component + " · " + e.purpose), "muted small"), el("div", e.candidateId, "mono small muted"));
-      const trCell = el("td");
+      const where = el("td", null, "loc-cell");
+      where.title = e.candidateId;
+      where.append(el("div", e.path + ":" + e.line, "mono small"), el("div", excluded ? "excluded from this review (re-selectable)" : (e.component + " · " + e.purpose), "muted small"), el("div", e.candidateId, "mono small muted cid"));
+      const trCell = el("td", null, "tr-cell");
       trCell.append(el("div", e.tr, "tr-value"));
       if (!excluded && e.trReview && e.trReview.length) trCell.append(el("div", e.trReview.join(", "), "muted small"));
-      const keyCell = el("td");
-      const enCell = el("td");
-      const statusCell = el("td");
+      const keyCell = el("td", null, "key-cell");
+      const enCell = el("td", null, "en-cell");
+      const statusCell = el("td", null, "status-cell");
       if (!excluded) {
         const edit = s.edits[e.candidateId];
-        const key = document.createElement("input");
-        key.type = "text";
-        key.className = "mono";
-        key.value = edit ? edit.key : (e.key || "");
-        key.setAttribute("aria-label", "Localization key for " + e.candidateId);
+        const key = wrapField(edit ? edit.key : (e.key || ""), "Localization key for " + e.candidateId, true);
+        key.dataset.candidateId = e.candidateId;
+        key.dataset.field = "key";
         key.addEventListener("input", (ev) => dispatch({ type: "edit", candidateId: e.candidateId, field: "key", value: ev.target.value }));
-        const en = document.createElement("input");
-        en.type = "text";
-        en.value = edit ? edit.en : (e.en || "");
-        en.setAttribute("aria-label", "English translation for " + e.candidateId);
+        const en = wrapField(edit ? edit.en : (e.en || ""), "English translation for " + e.candidateId, false);
+        en.dataset.candidateId = e.candidateId;
+        en.dataset.field = "en";
         en.addEventListener("input", (ev) => dispatch({ type: "edit", candidateId: e.candidateId, field: "en", value: ev.target.value }));
         keyCell.append(key);
         enCell.append(en);
@@ -65,10 +102,23 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
         for (const r of e.reasons) statusCell.append(el("div", r.code + ": " + r.detail, "small reason"));
         if (e.review.length) statusCell.append(el("div", e.review.join(", "), "muted small"));
       }
-      for (const c of [box, where, trCell, keyCell, enCell, statusCell]) { if (c === box) { const td = el("td"); td.append(box); tr.append(td); } else tr.append(c); }
+      const useCell = el("td", null, "use-cell");
+      useCell.append(box);
+      const labels = ["Use", "Location", "Turkish (read-only)", "Key", "English", "Validation"];
+      [useCell, where, trCell, keyCell, enCell, statusCell].forEach((c, i) => { c.dataset.label = labels[i]; tr.append(c); });
       body.append(tr);
     }
     if (st.entriesTruncated) body.append(el("tr", "More entries exist than shown; the server-owned inventory is complete.", "muted small"));
+    fitFields(body.querySelectorAll("textarea.wrap-field"));
+    scroller.scrollTop = top;
+    if (focus) {
+      for (const input of body.querySelectorAll("[data-field]")) {
+        if (input.dataset.candidateId !== focus.id || input.dataset.field !== focus.field) continue;
+        input.focus({ preventScroll: true });
+        try { if (focus.start !== null && focus.end !== null) input.setSelectionRange(focus.start, focus.end); } catch (e) { /* not a text field */ }
+        break;
+      }
+    }
   }
 
   function render() {
@@ -85,6 +135,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     warn.textContent = "";
     for (const w of st.warnings) warn.append(el("li", w));
     if (renderedServer !== st) { renderEntries(s); renderedServer = st; }
+    byId("entries-count").textContent = st.entries.length + " entr" + (st.entries.length === 1 ? "y" : "ies") + " · " + displayedSelection(s).length + " selected" + (st.excluded.length ? " · " + st.excluded.length + " excluded (re-selectable)" : "");
     for (const box of byId("entries").querySelectorAll("input[type=checkbox]")) box.checked = displayedSelection(s).includes(box.dataset.candidateId);
     const editCount = Object.keys(s.edits).length;
     byId("apply").disabled = !ready || editCount === 0 || busy;
@@ -130,8 +181,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     const json = exportableJson(s);
     byId("counts").textContent = json ? reviewCountsLine(st) : (s.dirty || busy ? "Validating the current selection… (no current payload)" : "No current payload: " + (st.planIssues.join("; ") || "—"));
     const area = byId("json");
-    const text = json || "";
-    if (area.value !== text) area.value = text;
+    setAreaText(area, json || "");
     area.placeholder = json ? "" : "No exportable payload for the current selection.";
     byId("copy").disabled = !json;
     byId("copy-status").textContent = s.copy === "idle" ? "" : "Copy: " + s.copy;
@@ -143,7 +193,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     for (const radio of document.querySelectorAll("input[name=mode]")) { radio.disabled = !ready; radio.checked = radio.value === s.mode; }
     const ep = byId("endpoint");
     ep.disabled = !ready;
-    if (ep.value !== s.endpoint) ep.value = s.endpoint;
+    if (ep.value !== s.endpoint) { ep.value = s.endpoint; fitFields([ep]); }
     byId("endpoint-reset").disabled = !ready || s.endpoint === st.defaults.endpoint;
     const dest = st.plan && st.plan.destination;
     const lines = byId("endpoint-status");
@@ -203,6 +253,23 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     const sep = byId("separation");
     sep.textContent = "";
     for (const k of Object.keys(st.separation)) sep.append(el("li", k + ": " + st.separation[k]));
+    // API response: only after an actual request (a sent POST or a recorded response) for the current operation.
+    const showApi = !!apiResponse && hasOp && st.operation.operationId === apiResponse.operationId;
+    byId("api-response-section").hidden = !showApi;
+    if (showApi) {
+      byId("api-response-summary").textContent = apiResponse.summary;
+      const pre = byId("api-response");
+      if (pre.textContent !== apiResponse.text) { const top = pre.scrollTop; pre.textContent = apiResponse.text; pre.scrollTop = top; }
+    }
+  }
+  // The full server-validated result (never cut to fit the area; the area scrolls). Values are rendered as text only.
+  function setApiResponse(operationId, origin, sc, analysis) {
+    const records = Array.isArray(sc.records) ? sc.records : [];
+    const counts = analysis && analysis.counts ? analysis.counts : null;
+    const body = origin === "DIRECT" ? { classification: sc.api.classification, mutationOutcome: sc.api.mutationOutcome, httpStatus: sc.api.httpStatus, counts, notes: sc.api.notes, records } : { origin: "pasted response (owner-provided)", outcome: analysis.outcome, counts, notes: analysis.notes, records };
+    const head = origin === "DIRECT" ? "POST sent once · HTTP " + (sc.api.httpStatus === null ? "—" : sc.api.httpStatus) + " · " + sc.api.classification : "Pasted response recorded · " + analysis.outcome;
+    const expected = counts ? counts.expected : records.length;
+    apiResponse = { operationId, text: JSON.stringify(body, null, 2), summary: head + (counts ? " · " + counts.confirmed + " of " + counts.expected + " record(s) confirmed" : "") + " · " + records.length + " record state(s)" + (records.length < expected ? " (the server returns at most " + records.length + "; use Inspect status for the rest)" : "") };
   }
 
   function scheduleUpdate() {
@@ -295,7 +362,7 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     const text = typeof sc.json === "string" ? sc.json : "";
     const area = byId("op-json");
     area.hidden = false;
-    area.value = text;
+    setAreaText(area, text);
     let method = null;
     try { if (text && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); method = "clipboard API"; } } catch (e) { method = null; }
     if (!method && text) { try { area.focus(); area.select(); if (document.execCommand && document.execCommand("copy")) method = "selection copy"; } catch (e) { method = null; } }
@@ -351,7 +418,8 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
       if (!sc || !sc.operation) return;
       op = { operationId: sc.operation.operationId, payloadSha256: sc.operation.payloadPlan.sha256 };
     }
-    execCall("localization_execute_api_submission", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256 }, (sc) => sc.outcome === "SENT" ? "Sent once: " + sc.api.classification + " · " + (sc.operation ? sc.operation.remote.confirmed + " of " + sc.operation.remote.expected + " record(s) confirmed" : "") : "Not sent: " + (sc.reason || (sc.api ? sc.api.notes.join("; ") : "")));
+    const sc = await execCall("localization_execute_api_submission", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256 }, (r) => r.outcome === "SENT" ? "Sent once: " + r.api.classification + " · " + (r.operation ? r.operation.remote.confirmed + " of " + r.operation.remote.expected + " record(s) confirmed" : "") : "Not sent: " + (r.reason || (r.api ? r.api.notes.join("; ") : "")));
+    if (sc && sc.outcome === "SENT" && sc.api) { setApiResponse(op.operationId, "DIRECT", sc, sc.api); render(); }
   }
   function replaceSourceText() {
     const st = state.server;
@@ -364,14 +432,16 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     const op = st && st.operation && st.operation.currentPlan ? st.operation : null;
     const text = byId("manual-response").value;
     if (!op || !text.trim() || text.length > 1000000) return;
-    execCall("localization_record_manual_response", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256, responseJson: text }, (sc) => (sc.outcome === "RECORDED" ? "Response recorded: " : "Response not recorded: " + sc.reason + " · ") + (sc.analysis && sc.analysis.counts ? sc.analysis.counts.confirmed + " of " + sc.analysis.counts.expected + " record(s) confirmed" : ""));
+    execCall("localization_record_manual_response", { operationId: op.operationId, expectedPayloadSha256: op.payloadSha256, responseJson: text }, (sc) => (sc.outcome === "RECORDED" ? "Response recorded: " : "Response not recorded: " + sc.reason + " · ") + (sc.analysis && sc.analysis.counts ? sc.analysis.counts.confirmed + " of " + sc.analysis.counts.expected + " record(s) confirmed" : "")).then((sc) => {
+      if (sc && sc.outcome === "RECORDED" && sc.analysis) { setApiResponse(op.operationId, "MANUAL", sc, sc.analysis); render(); }
+    });
   }
 
   byId("select-all").addEventListener("change", () => dispatch({ type: "set-brands", ids: toggleAll(state.brands, state.server ? state.server.brands.map((b) => b.id) : []) }));
   byId("tag-input").addEventListener("input", (ev) => dispatch({ type: "tag-draft", text: ev.target.value }));
   byId("tag-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addTags(); } });
   byId("tag-add").addEventListener("click", addTags);
-  byId("endpoint").addEventListener("input", (ev) => dispatch({ type: "endpoint-input", text: ev.target.value }));
+  byId("endpoint").addEventListener("input", (ev) => { fitFields([ev.target]); dispatch({ type: "endpoint-input", text: ev.target.value }); });
   byId("endpoint-reset").addEventListener("click", () => dispatch({ type: "endpoint-reset" }));
   for (const radio of document.querySelectorAll("input[name=mode]")) radio.addEventListener("change", (ev) => dispatch({ type: "mode", mode: ev.target.value }));
   byId("apply").addEventListener("click", () => { renderedServer = null; dispatch({ type: "apply-edits" }); });
@@ -383,7 +453,8 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
   byId("op-prepare").addEventListener("click", () => { prepareOperation(); });
   byId("manual-response").addEventListener("input", () => render());
   byId("manual-validate").addEventListener("click", validateManualResponse);
-  byId("op-copy-historical").addEventListener("click", () => opCall("localization_get_operation_payload", (res, sc) => { copyHistorical(res, sc); }));
+  // Retrieving the payload marks the operation EXPORTED on the server: refresh so the pasted-response input becomes available.
+  byId("op-copy-historical").addEventListener("click", () => opCall("localization_get_operation_payload", (res, sc) => { copyHistorical(res, sc); dispatch({ type: "refresh" }); }));
   byId("op-status").addEventListener("click", () => opCall("localization_get_operation_status", (res, sc) => {
     byId("op-message").textContent = "Status loaded.";
     const recs = Array.isArray(sc.records) ? sc.records : [];
@@ -399,6 +470,8 @@ export const REVIEW_VIEW_SCRIPT = String.raw`
     showDetail((Array.isArray(sc.files) ? sc.files : []).map((f) => f.path + ": " + f.classification + " (execution " + f.executionOutcome + ") — " + f.manualAction));
   }));
 
+  byId("endpoint").addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.preventDefault(); });
+  window.addEventListener("resize", () => { fitHeight(byId("json")); fitHeight(byId("op-json")); fitFields(document.querySelectorAll("textarea.wrap-field")); });
   function applyTheme(context) {
     const theme = context && context.theme;
     if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
