@@ -18,7 +18,7 @@ import { fullDraftValidation } from "./drafts.js";
 import { withSlot } from "./git-scope.js";
 
 /**
- * Payload plan tools (PHASE 06, API_CONTRACT.md §11, MCP_TOOL_CONTRACTS §0f). Read-only: they build, export and
+ * Payload plan tools (API_CONTRACT.md, MCP_TOOL_CONTRACTS). Read-only: they build, export and
  * revalidate the exact bulkupsert JSON from a server-owned, LOCALLY_VALIDATED translation draft. There is NO execution
  * tool: nothing is sent anywhere, no source is replaced, no approval exists.
  */
@@ -182,7 +182,7 @@ function build(d: DraftRevision, brandIds: readonly string[], tags: readonly str
 
 /**
  * Builds and stores an immutable payload plan for a draft that the CALLER has fully revalidated (LOCALLY_VALIDATED,
- * current revision). Shared by the plan tool and the review session (PHASE 07). Synchronous; reads only the owner
+ * current revision). Shared by the plan tool and the review session. Synchronous; reads only the owner
  * destinations file for DIRECT mode.
  */
 export function createPlanForDraft(ctx: ToolContext, start: DraftRevision, brandIds: readonly string[], tags: readonly string[], workflowMode: WorkflowMode, endpoint: string | undefined): { ok: true; plan: PayloadPlan } | { ok: false; issues: Array<{ code: string; detail: string }> } {
@@ -194,7 +194,7 @@ export function createPlanForDraft(ctx: ToolContext, start: DraftRevision, brand
   const remote = notChecked(built.payload.map((r) => r.key).filter((k, i, a) => a.indexOf(k) === i), targets);
   const warnings = [
     "the API upserts: submitting this JSON updates existing remote records with the same key, tenant and store",
-    "translations and key semantics still require human review (PHASE 07)",
+    "translations and key semantics still require human review",
     ...(start.restrictions.partialExtraction ? ["the extraction was PARTIAL: this payload is not a complete localization of the change set"] : []),
   ];
   const evidence: PayloadPlanEvidence = {

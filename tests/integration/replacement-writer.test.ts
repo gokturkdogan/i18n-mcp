@@ -13,7 +13,7 @@ import { call, pipeline, prepareDiff, replaceRepo, REPLACE_BASELINE } from "../h
 import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 08 synthetic writer harness. The internal writer has NO production caller; these tests construct it directly
+ * Synthetic writer harness. The internal writer has NO production caller; these tests construct it directly
  * with TEST-ONLY injected functions: full revalidation (the real `validateReplacementFully`) and a single-use
  * SOURCE_REPLACEMENT authorization granted by the test itself. Neither is reachable through MCP, configuration or
  * environment. Repositories are temporary synthetic fixtures; the only Git commands are the helpers' read-only ones.
@@ -68,7 +68,7 @@ const read = (repo: FixtureRepo, rel: string): string => readFileSync(join(repo.
 const tmpFiles = (repo: FixtureRepo, rel: string): string[] => readdirSync(dirname(join(repo.root, rel))).filter((n) => n.includes(".lmcp-"));
 const withoutTwo = (snap: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(snap).filter(([k]) => k !== PD && k !== CARD));
 
-describe("PHASE 08 synthetic internal writer (AC-083…AC-087)", { timeout: 120_000 }, () => {
+describe("Synthetic internal writer (AC-083…AC-087)", { timeout: 120_000 }, () => {
   it("AC-083 a fully authorized synthetic write changes exactly the planned bytes; permissions, unrelated files, the index, HEAD and refs stay unchanged; the old evidence becomes stale for good", async () => {
     const f = await setup();
     const before = snapshotRepo(f.repo.root);
@@ -81,7 +81,7 @@ describe("PHASE 08 synthetic internal writer (AC-083…AC-087)", { timeout: 120_
     expect(read(f.repo, PD)).toContain("<h2>{{ t('productDetail.info.title') }}</h2>");
     expect(sha(readFileSync(join(f.repo.root, CARD)))).toBe(f.rp.files.find((x) => x.path === CARD)?.afterSha256);
     expect(statSync(join(f.repo.root, PD)).mode & 0o777).toBe(0o640);
-    expect(statSync(join(f.repo.root, PD)).ino).toBe(inode); // in place (ADR-012): same inode, no temporary files
+    expect(statSync(join(f.repo.root, PD)).ino).toBe(inode); // in place: same inode, no temporary files
     const after = snapshotRepo(f.repo.root);
     expect(withoutTwo(after)).toEqual(withoutTwo(before)); // includes .git/index bytes and mtime
     expect(readFileSync(join(f.repo.root, ".git", "HEAD"))).toEqual(gitHead);

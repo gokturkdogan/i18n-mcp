@@ -3,11 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { API_CONTRACT_EVIDENCE, evaluateExecutionGate, missingApiEvidence, type GateInput } from "../../src/api/contract.js";
 import { DESTINATIONS_FILE, evaluateDestination, forbiddenResolvedAddress, loadDestinationPolicy } from "../../src/api/destination.js";
-import { notChecked, verifyRemoteKeys } from "../../src/api/remote.js";
+import { notChecked } from "../../src/api/remote.js";
 import { DEFAULT_LOCALIZATION_ENDPOINT } from "../../src/payload/endpoint.js";
 import { createPlanStore, type PayloadPlanEvidence } from "../../src/payload/plan-store.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
-import { syntheticVerifier } from "../helpers/synthetic-api.js";
 
 const dir = (): string => makeTempDir("lmcp-dest-");
 function owner(content: unknown, mode = 0o600): string {
@@ -18,8 +17,8 @@ function owner(content: unknown, mode = 0o600): string {
   return d;
 }
 
-describe("REQ-API-014 destination levels: entered → syntax → allowlisted → approved (OD-041)", () => {
-  it("AC-134 the exact owner default is allowlisted (compiled in) and its plain HTTP is authorized (owner decision, BLK-005 resolved); nothing is approved without the per-execution host dialog", () => {
+describe("REQ-API-014 destination levels: entered → syntax → allowlisted → approved", () => {
+  it("AC-134 the exact owner default is allowlisted (compiled in) and its plain HTTP is authorized; nothing is approved without the per-execution host dialog", () => {
     const e = evaluateDestination(DEFAULT_LOCALIZATION_ENDPOINT, loadDestinationPolicy(dir()));
     expect(e).toMatchObject({ isDefault: true, allowlisted: true, allowlistSource: "COMPILED_IN_OWNER_DEFAULT", transport: "PLAIN_HTTP", transportAcceptable: true, approvedForLiveExecution: false, networkActivity: "none", blockers: [] });
     // Another plain-HTTP URL on the same host is NOT authorized.
@@ -62,7 +61,7 @@ describe("REQ-API-014 destination levels: entered → syntax → allowlisted →
     const sub = dir();
     mkdirSync(join(sub, DESTINATIONS_FILE));
     expect(loadDestinationPolicy(sub).problems).toEqual(["is not a regular file"]);
-    // Activation (owner, resolves BLK-005): plain HTTP is authorized for the owner default and for an explicitly opted-in
+    // Activation: plain HTTP is authorized for the owner default and for an explicitly opted-in
     // owner file entry only — never for a URL that is not allowlisted.
     const http = loadDestinationPolicy(owner({ version: 1, destinations: [{ url: "http://a.example.invalid/x", allowInsecureHttp: true }] }));
     expect(evaluateDestination("http://a.example.invalid/x", http)).toMatchObject({ allowlisted: true, transport: "PLAIN_HTTP", transportAcceptable: true, approvedForLiveExecution: false });
@@ -95,7 +94,7 @@ describe("REQ-API-015 direct-submission gate (activation: owner contract; the ho
   });
 
   it("AC-134 superseded requirements (lookup, create-only, read-back, attribution) never block; every remaining prerequisite does", () => {
-    for (const id of ["lookup", "createOnly", "readBack", "creationAttribution", "remoteUniqueness"]) expect(API_CONTRACT_EVIDENCE.find((c) => c.id === id)).toMatchObject({ status: "SUPERSEDED_BY_OWNER", requiredForExecution: false });
+    for (const id of ["lookup", "createOnly", "readBack", "creationAttribution", "remoteUniqueness"]) expect(API_CONTRACT_EVIDENCE.find((c) => c.id === id)).toMatchObject({ status: "NOT_REQUIRED", requiredForExecution: false });
     expect(unmet({ ...READY, planCurrent: false })).toEqual(["P1"]);
     expect(unmet({ ...READY, evidenceValid: false, reservationsValid: false, localConflictsResolved: false })).toEqual(["P2", "P3", "P4"]);
     const noAuthDecision = { ...READY, contract: READY.contract.map((c) => (c.id === "authentication" ? { ...c, status: "UNKNOWN" as const } : c)) };
@@ -110,32 +109,18 @@ describe("REQ-API-015 direct-submission gate (activation: owner contract; the ho
   it("AC-134 the owner checklist lists only what is still unknown (error schema, two-language response, partial success, timeouts, limits)", () => {
     const m = missingApiEvidence();
     expect(m).toHaveLength(5);
-    expect(m.join("\n")).toMatch(/Error \/ failure response schema.*BLK-003/);
+    expect(m.join("\n")).toMatch(/Error \/ failure response schema — none supplied/);
     expect(m.join("\n")).toMatch(/TR \+ EN request/);
     expect(m.join("\n")).not.toMatch(/create-only|Authentication|lastModifiedId/);
   });
 });
 
-describe("REQ-API-016 remote key verification interface (synthetic verifiers only)", () => {
-  const targets = [
-    { tenantId: 1, storeId: 1 },
-    { tenantId: 2, storeId: 3 },
-  ];
-  it("no verifier → NOT_CHECKED for every key × tenant/store", async () => {
-    const r = await verifyRemoteKeys(null, ["a.b", "c.d"], targets);
-    expect(r).toMatchObject({ status: "NOT_CHECKED", provenance: "NONE" });
+describe("REQ-API-016 remote key existence is never looked up", () => {
+  it("every key × tenant/store is NOT_CHECKED (the API upserts; repository-local protection applies)", () => {
+    const r = notChecked(["a.b", "c.d"], [{ tenantId: 1, storeId: 1 }, { tenantId: 2, storeId: 3 }]);
+    expect(r).toMatchObject({ status: "NOT_CHECKED", provenance: "NONE", conflicts: [] });
     expect(r.results).toHaveLength(4);
-    expect(notChecked(["a.b"], targets).results.every((x) => x.state === "NOT_CHECKED")).toBe(true);
-  });
-
-  it("an existing key in ANY selected scope is a conflict (new key required); missing rows are UNKNOWN; absence never authorizes", async () => {
-    const exists = await verifyRemoteKeys(syntheticVerifier((k, t, s) => (k === "c.d" && t === 2 && s === 3 ? "EXISTS" : "ABSENT")), ["a.b", "c.d"], targets);
-    expect(exists).toMatchObject({ status: "EXISTS", conflicts: ["c.d"] });
-    expect(exists.note).toMatch(/NEW compliant keys/);
-    expect((await verifyRemoteKeys(syntheticVerifier((_k, t) => (t === 2 ? "OMIT" : "ABSENT")), ["a.b"], targets)).status).toBe("UNKNOWN");
-    const absent = await verifyRemoteKeys(syntheticVerifier(() => "ABSENT"), ["a.b"], targets);
-    expect(absent).toMatchObject({ status: "VERIFIED_ABSENT", provenance: "SYNTHETIC_TEST" });
-    expect(absent.note).toMatch(/does NOT authorize an upsert/);
+    expect(r.results.every((x) => x.state === "NOT_CHECKED")).toBe(true);
   });
 });
 

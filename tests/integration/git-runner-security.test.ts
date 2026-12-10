@@ -8,7 +8,7 @@ import { collectScope } from "../../src/scope/scope-engine.js";
 import { fixtureRepo, isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 
 /**
- * Git runner security (brief §22.4). Synthetic "malicious" repositories whose
+ * Git runner security. Synthetic "malicious" repositories whose
  * LOCAL config defines command-running helpers; each helper would create a
  * marker file if executed. The scan must not run any of them.
  */
@@ -72,7 +72,7 @@ describe.skipIf(process.platform === "win32")("repository-controlled command exe
   });
 });
 
-describe.skipIf(process.platform === "win32")("attribute sources outside --attr-source (PHASE 02 hardening)", () => {
+describe.skipIf(process.platform === "win32")("attribute sources outside --attr-source", () => {
   function hostileVia(source: "info-attributes" | "attributes-file"): { repo: FixtureRepo; markers: string } {
     const repo = fixtureRepo({ "a.html": "<p>a</p>\n" });
     const markers = makeTempDir("lmcp-markers-");
@@ -159,7 +159,7 @@ describe("partial clones: no lazy object fetching", () => {
   });
 });
 
-describe("minimum Git version and feature probe (OD-032)", () => {
+describe("minimum Git version and feature probe", () => {
   it("an unsupported Git version blocks the scan; nothing runs with weaker settings", async () => {
     const repo = fixtureRepo({ "a.html": "<p>a</p>\n" });
     cleanup.push(repo.cleanup);

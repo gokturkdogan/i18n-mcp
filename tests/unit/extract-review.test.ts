@@ -3,7 +3,7 @@ import { analyzeHtml } from "../../src/extract/html-adapter.js";
 import { matchFile, resolveMoves, type FileMatch } from "../../src/extract/matching.js";
 import { splitLines } from "../../src/scope/line-diff.js";
 
-/** PHASE 04 final acceptance review: structural matching, movement safety, attributes, rendered text. */
+/** Final acceptance review: structural matching, movement safety, attributes, rendered text. */
 
 const CTX = { mechanisms: new Set<string>(), frameworks: new Set<string>(), maxNodes: 100_000 };
 const LIMITS = { maxEditDistance: 2000, maxCells: 1_000_000 };

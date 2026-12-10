@@ -2,7 +2,7 @@ import { safeReadRepoFile } from "../scope/path-policy.js";
 import { sha256 } from "../scope/source-text.js";
 
 /**
- * Read-only recovery inspection (PHASE 09 §14). Classifies each file an operation planned to write from FRESH
+ * Read-only recovery inspection. Classifies each file an operation planned to write from FRESH
  * evidence, using only server-owned paths and hashes (operation identity or a strictly parsed manifest) through the
  * path guard. It never writes, never runs Git and never reconstructs content: there is no preimage backup, so lost
  * original bytes cannot be restored by the MCP. Recommendations are manual actions for the developer.

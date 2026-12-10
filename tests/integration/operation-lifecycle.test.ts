@@ -21,7 +21,7 @@ import { blockedAttempts } from "../setup/network-guard.js";
  * permission) against an isolated loopback server speaking the owner-supplied bulkupsert contract, host dialogs answered
  * by the test host, owner policy and destinations file in a temporary config directory, durable records and locks in a
  * temporary state directory, synthetic Nuxt repositories. Nothing here contacts a real host (network guard).
- * Supersedes the PHASE 09/10 synthetic-harness lifecycle tests (their scenarios are kept below on the real path).
+ * Supersedes the operations/security hardening synthetic-harness lifecycle tests (their scenarios are kept below on the real path).
  */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });

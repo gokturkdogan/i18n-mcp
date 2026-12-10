@@ -79,7 +79,7 @@ export function snapshotRepo(root: string, options: { hardened?: boolean } = {})
     out[f] = st.isSymbolicLink() ? `<symlink:${readlinkSync(full)}>` : st.isDirectory() ? "<directory>" : readFileSync(full).toString("base64");
   }
   out["#status"] = git(root, "--no-optional-locks", ...h, "status", "--porcelain=v2", "--branch");
-  // References, HEAD and repository configuration (PHASE 02 side-effect evidence).
+  // References, HEAD and repository configuration.
   const gitDir = join(root, ".git");
   for (const rel of ["HEAD", "config", "packed-refs"]) {
     try {

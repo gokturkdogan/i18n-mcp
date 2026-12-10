@@ -32,7 +32,7 @@ function ctx(overrides: Partial<ProbeContext> = {}): ProbeContext {
   };
 }
 
-describe("workspace probe (OD-004, diagnostic level)", () => {
+describe("workspace probe (diagnostic level)", () => {
   it("resolves a valid repository root with branch and HEAD", async () => {
     const r = repo();
     const report = await probeWorkspace(r.root, ctx());
@@ -114,8 +114,8 @@ describe("workspace probe (OD-004, diagnostic level)", () => {
     expect(report.resolution).toMatchObject({ status: "ambiguous", code: "WORKSPACE_AMBIGUOUS" });
   });
 
-  it("treats an uninterpolated ${workspaceFolder} placeholder as unavailable, never as a path (FIX-004)", async () => {
-    // Changed in PHASE 01.1: previously the placeholder made the whole resolution "invalid", which also
+  it("treats an uninterpolated ${workspaceFolder} placeholder as unavailable, never as a path", async () => {
+    // Changed: previously the placeholder made the whole resolution "invalid", which also
     // blocked an otherwise valid explicit path. A placeholder identifies no repository, so it is now
     // reported as an unavailable source with an actionable note; it is never resolved against any directory.
     const report = await probeWorkspace(undefined, ctx({ envValue: "${workspaceFolder}" }));
@@ -127,13 +127,13 @@ describe("workspace probe (OD-004, diagnostic level)", () => {
     expect(report.authorization).toBe("none");
   });
 
-  it("resolves from a valid (interpolated) environment path alone (FIX-004)", async () => {
+  it("resolves from a valid (interpolated) environment path alone", async () => {
     const r = repo();
     const report = await probeWorkspace(undefined, ctx({ envValue: r.root }));
     expect(report.resolution).toMatchObject({ status: "resolved", repositoryRoot: r.root, sources: ["environment"] });
   });
 
-  it("an uninterpolated placeholder does not block a valid explicit path (FIX-004)", async () => {
+  it("an uninterpolated placeholder does not block a valid explicit path", async () => {
     const r = repo();
     const report = await probeWorkspace(r.root, ctx({ envValue: "${workspaceFolder}" }));
     expect(report.resolution).toMatchObject({ status: "resolved", repositoryRoot: r.root, sources: ["argument"] });

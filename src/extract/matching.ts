@@ -125,7 +125,7 @@ export function matchFile(
   });
 
   if (precision === "coarse") {
-    // No exact line evidence: nothing can be classified as new (PHASE 02 excludes such files anyway).
+    // No exact line evidence: nothing can be classified as new.
     return { current: current.occurrences.map((o) => ({ ...passthrough(o), classification: o.status === "CANDIDATE_CONTEXT" ? "AMBIGUOUS" : passthrough(o).classification, reason: o.status === "CANDIDATE_CONTEXT" ? "RANGES_UNRESOLVED" : o.reason })), deleted: baseline ? [...baseline.occurrences] : [], replaced: [], hunks, precision, cellsExceeded: false };
   }
 
@@ -337,7 +337,7 @@ export function resolveMoves(files: ReadonlyArray<{ path: string; match: FileMat
   for (const f of files) {
     const stable = f.match.current.filter((c) => c.classification === "UNCHANGED" || c.classification === "FORMATTING_ONLY");
     for (const c of f.match.current) {
-      // PHASE 04.1 (ADR-059): also MODIFIED — a weak positional pairing whose new value equals an unchanged identical
+      // Also MODIFIED — a weak positional pairing whose new value equals an unchanged identical
       // sibling cannot tell which sibling is new, exactly like an addition.
       if (c.classification !== "ADDED" && c.classification !== "MODIFIED") continue;
       const twin = stable.some((s) => matchKey(s.occurrence) === matchKey(c.occurrence) && s.occurrence.parentId === c.occurrence.parentId && s.occurrence.ownerSignature === c.occurrence.ownerSignature);

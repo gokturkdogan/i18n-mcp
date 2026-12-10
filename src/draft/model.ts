@@ -3,7 +3,7 @@ import type { LanguageClass } from "../extract/language.js";
 import type { CoverageStatus, KeyIndex } from "../intel/key-index.js";
 
 /**
- * Server-owned translation drafts (PHASE 05, KEY_TRANSLATION_POLICY.md).
+ * Server-owned translation drafts (KEY_TRANSLATION_POLICY.md).
  *
  * The Cursor Agent proposes keys and English values; the server owns candidate
  * identity, the authoritative Turkish value, repository evidence, key
@@ -120,7 +120,7 @@ export const NOT_MEANING: readonly string[] = Object.freeze([
   "not API-approved and no request was sent",
   "not human-reviewed (a review confirmation happens only in the host dialog of localization_confirm_review, and is review-only)",
   "translation quality not guaranteed (structural checks only)",
-  "not safe to replace source (replacement is PHASE 08)",
+  "not an authorization to replace source text (that needs a confirmed API response and a separate host-dialog acceptance)",
   "localization of the change set is not complete when the extraction is PARTIAL",
 ]);
 

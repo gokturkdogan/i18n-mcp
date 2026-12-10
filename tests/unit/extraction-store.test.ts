@@ -57,7 +57,7 @@ function evidence(scopeId = "s1", profileId = "p1"): ExtractionEvidence {
   };
 }
 
-describe("PHASE 04 extraction snapshot store (EXTRACTION_POLICY §9)", () => {
+describe("Extraction snapshot store (EXTRACTION_POLICY §9)", () => {
   it("random extraction and candidate IDs; deterministic ID-free fingerprint; deep freeze", () => {
     const store = createExtractionStore({ maxExtractions: 4, ttlMs: 60_000 });
     const a = store.create(evidence());

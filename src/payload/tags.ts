@@ -1,13 +1,12 @@
 /**
- * Localization tag model (PHASE 03.1, API_CONTRACT.md §3.2).
+ * Localization tag model (API_CONTRACT.md).
  *
  * Pure, import-free functions: used by the server (authoritative validation)
- * AND inlined into the payload demo page via Function.prototype.toString(),
+ * AND inlined into the review page via Function.prototype.toString(),
  * so the tested code is the code the page runs. Constants live inside
  * `tagLimits()` for the same reason.
  *
- * Policy (owner requirement + PROVISIONAL product validation, not a verified
- * API rule):
+ * Policy (owner requirement + local product validation, not a verified API rule):
  * - input text is split on whitespace and commas; fragments are trimmed,
  *   empty fragments ignored, exact duplicates removed (case-sensitive);
  * - casing, underscores, hyphens and all other characters are preserved —
@@ -87,6 +86,3 @@ export function validateTags(input: readonly string[]): { ok: true; tags: string
   if (tags.length === 0 && errors.length === 0) errors.push({ fragment: "", reason: "EMPTY" });
   return errors.length > 0 ? { ok: false, errors } : { ok: true, tags, duplicatesRemoved };
 }
-
-/** Functions inlined into the payload demo page, in dependency-safe order. */
-export const TAG_FUNCTIONS = [tagLimits, tagProblem, addTagsFromInput, removeTag, validateTags];

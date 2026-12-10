@@ -7,7 +7,7 @@ import { fixtureRepo, isolatedGitHome, snapshotRepo, type FixtureRepo } from "..
 import { blockedAttempts } from "../setup/network-guard.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
 
-/** MCP-level tests of the read-only static text extraction tools (PHASE 04, MCP_TOOL_CONTRACTS §0d). */
+/** MCP-level tests of the read-only static text extraction tools (MCP_TOOL_CONTRACTS). */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -78,8 +78,8 @@ const view = (cs: Cand[]) => cs.map((c) => `${c.path}:${c.range.startLine} ${c.c
 const CARD_BASE = '<div class="product-card">\n  <h2>Ürün Detayları</h2>\n  <button>Sepete Ekle</button>\n</div>\n';
 const CARD_NEW = '<div class="product-card">\n  <h2>Ürün Detayları</h2>\n  <button>Sepete Ekle</button>\n  <span>Ücretsiz Kargo</span>\n  <button>Keşfet</button>\n</div>\n';
 
-describe("PHASE 04 extraction — owner workflow and occurrence semantics", () => {
-  it("brief §4: extracts only Ücretsiz Kargo and Keşfet; nothing is modified; scope stays VALID; no network", async () => {
+describe("Extraction — owner workflow and occurrence semantics", () => {
+  it("owner workflow: extracts only Ücretsiz Kargo and Keşfet; nothing is modified; scope stays VALID; no network", async () => {
     const h = await harness();
     const repo = track(fixtureRepo({ "card.html": CARD_BASE }));
     repo.write("card.html", CARD_NEW);
@@ -172,7 +172,7 @@ describe("PHASE 04 extraction — owner workflow and occurrence semantics", () =
   });
 });
 
-describe("PHASE 04 extraction — renames, copies and moves from Git evidence", () => {
+describe("Extraction — renames, copies and moves from Git evidence", () => {
   it("pure rename yields nothing; rename with edits yields only the edit; a copied file is a new UI context", async () => {
     const h = await harness();
     const repo = track(fixtureRepo({ "old.html": "<h1>Başlık</h1>\n<p>Metin</p>\n", "keep.html": "<p>Kaynak bir</p>\n<p>Kaynak iki</p>\n<p>Kaynak üç</p>\n" }));
@@ -200,7 +200,7 @@ describe("PHASE 04 extraction — renames, copies and moves from Git evidence", 
     expect(view(r.candidates)).toEqual(["fresh.html:3 ADDED p Gerçekten yeni", "fresh.html:4 ADDED p Bir", "fresh.html:5 ADDED p İki", "fresh.html:6 ADDED p Üç"]);
     const excl = (await call(h, "localization_get_extraction", { extractionId: r.summary.extractionId, section: "exclusions" })).sc.exclusions as Array<{ classification: string; display: string }>;
     expect(excl).toEqual([expect.objectContaining({ classification: "MOVED_UNCHANGED", display: "Taşınacak duyuru" })]);
-    // A file that PHASE 02 classifies as an ambiguous move without git mv is excluded: nothing is extracted from it.
+    // A file that the Git scope engine classifies as an ambiguous move without git mv is excluded: nothing is extracted from it.
     const amb = track(fixtureRepo({ "old.html": "<p>Taşınacak duyuru</p>\n<p>Silinen metin</p>\n" }));
     amb.remove("old.html");
     amb.write("moved.html", '<section class="n">\n<p>Taşınacak duyuru</p>\n<p>Gerçekten yeni</p>\n</section>\n');
@@ -225,7 +225,7 @@ describe("PHASE 04 extraction — renames, copies and moves from Git evidence", 
   });
 });
 
-describe("PHASE 04 extraction — scope/profile integrity, freshness and narrowing", () => {
+describe("Extraction — scope/profile integrity, freshness and narrowing", () => {
   it("rejects a profile of another repository or another scope family, a stale scope and a stale profile", async () => {
     const h = await harness();
     const a = track(fixtureRepo({ "a.html": "<p>A</p>\n", "locales/tr.json": '{"a":"1"}' }));
@@ -312,7 +312,7 @@ describe("PHASE 04 extraction — scope/profile integrity, freshness and narrowi
   });
 });
 
-describe("PHASE 04 extraction — limits, responses and safety", () => {
+describe("Extraction — limits, responses and safety", () => {
   it("candidate limit blocks (no partial snapshot); node limit marks the file incomplete; responses are paginated, not the snapshot", async () => {
     const h = await harness({ extraction: { maxCandidates: 1 } });
     const repo = track(fixtureRepo({ "card.html": CARD_BASE }));
@@ -348,7 +348,7 @@ describe("PHASE 04 extraction — limits, responses and safety", () => {
   });
 });
 
-describe("PHASE 04 final review — structural identity, movement safety and coverage through the tools", () => {
+describe("Final review — structural identity, movement safety and coverage through the tools", () => {
   it("Case A end to end: id-anchored modification and the identical old value added elsewhere are two candidates", async () => {
     const h = await harness();
     const repo = track(fixtureRepo({ "a.html": '<button id="primary">Keşfet</button>\n' }));

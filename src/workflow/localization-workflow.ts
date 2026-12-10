@@ -1,5 +1,5 @@
 /**
- * Canonical localization workflow (PHASE 12.2) — the single source of the agent-facing instructions, distributed with
+ * Canonical localization workflow — the single source of the agent-facing instructions, distributed with
  * the server package. Served as the native MCP prompt `localization` (prompts/list, prompts/get) and summarized in the
  * server instructions. Pure data: building the prompt has no side effects and calls no tool; a prompt only instructs
  * the host agent, which then calls the existing tools (whose own validation, scope, freshness and approval rules are
@@ -12,7 +12,7 @@ export const LOCALIZATION_PROMPT = Object.freeze({
   description: "Localize current Git changes and open the interactive Localization Review.",
 });
 
-/** Bounded automatic key correction before the review opens (ADR-097). */
+/** Bounded automatic key correction before the review opens. */
 export const MAX_CORRECTION_ROUNDS = 3;
 
 /** The workflow, in order, with the exact existing tools and arguments. */

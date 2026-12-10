@@ -17,8 +17,8 @@ import { tagLimits } from "../payload/tags.js";
 import { bindingDigest, confirmationMessage, REVIEW_CONFIRMATION_OUTCOMES, reviewCodeOf, runReviewElicitation } from "../review/confirmation.js";
 import type { ReviewConfirmation, ReviewSession } from "../review/session-store.js";
 import { buildReviewHtml, REVIEW_NOTICE, REVIEW_URI } from "../ui/review-html.js";
-import { CURRENT_PHASE, SERVER_VERSION } from "../version.js";
-import { elicitFromContext } from "./approval-probe.js";
+import { SERVER_VERSION } from "../version.js";
+import { elicitFromContext } from "../diagnostics/elicitation.js";
 import { guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { fullDraftValidation, postCheck, revalidateEvidence } from "./drafts.js";
 import { validateExtractionFully } from "./extraction.js";
@@ -30,7 +30,7 @@ import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js"
 import { operationSummary } from "../operation/lifecycle.js";
 
 /**
- * Interactive localization review (PHASE 07, UI_SPECIFICATION §2a, MCP_TOOL_CONTRACTS §0g).
+ * Interactive localization review (UI_SPECIFICATION, MCP_TOOL_CONTRACTS).
  *
  * localization_open_review    — opens the real MCP Apps review for a server-owned translation draft;
  * localization_update_review  — applies validated changes (edits, narrowing, brands, tags, mode, endpoint);
@@ -115,7 +115,7 @@ const StateOut = z.object({
   serverRevision: z.int(),
   appliedRequestRevision: z.int(),
   expiresAt: z.string(),
-  build: z.object({ version: z.string(), phase: z.string(), buildId: z.string() }),
+  build: z.object({ version: z.string(), buildId: z.string() }),
   repository: z.object({ name: z.string(), branch: z.string().nullable() }),
   scope: z.object({ eligibleFiles: z.int() }),
   extraction: z.object({ boundaryOccurrences: z.int(), selectedOccurrences: z.int(), coverage: z.string(), partial: z.boolean(), notInReview: z.int().nullable().describe("Extracted occurrences of the root extraction left out of this review before it opened (e.g. not localizable automatically); null when unknown.") }),
@@ -278,7 +278,7 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
     serverRevision: s.serverRevision,
     appliedRequestRevision: s.lastRequestRevision,
     expiresAt: new Date(s.expiresAt).toISOString(),
-    build: { version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId },
+    build: { version: SERVER_VERSION, buildId: STARTUP_BUILD.buildId },
     repository: { name: m.repoName, branch: m.branch },
     scope: { eligibleFiles: m.eligibleFiles },
     extraction: { boundaryOccurrences: s.boundary.length, selectedOccurrences: draft.candidates.length, coverage: draft.extraction.coverage, partial: draft.restrictions.partialExtraction, notInReview: m.notInReview },
@@ -383,7 +383,7 @@ async function draftFromExtraction(ctx: ToolContext, config: Config, extractionI
   }
 }
 
-/** Applies proposals to the CURRENT draft revision with the PHASE 05 validator (synchronous; evidence revalidated by the caller). */
+/** Applies proposals to the CURRENT draft revision with the translation drafts validator (synchronous; evidence revalidated by the caller). */
 function applyProposals(ctx: ToolContext, current: DraftRevision, proposals: readonly Proposal[]): DraftRevision {
   const p = ctx.profileStore.lookup(current.profile.profileId);
   if (!p.ok) throw new LocalizationMcpError("REVIEW_STALE", "The repository profile is no longer available.");
@@ -414,6 +414,8 @@ export function registerReviewTools(ctx: ToolContext): void {
 
   registerAppResource(ctx.server, "Localization MCP review", REVIEW_URI, { description: "Interactive localization review. Makes no network requests.", _meta: { ui: { prefersBorder: true } } }, () => {
     cachedHtml ??= buildReviewHtml();
+    ctx.observations.appResourceReads += 1;
+    ctx.observations.lastAppResourceReadAt = new Date().toISOString();
     return { contents: [{ uri: REVIEW_URI, mimeType: RESOURCE_MIME_TYPE, text: cachedHtml }] };
   });
 
@@ -482,7 +484,7 @@ export function registerReviewTools(ctx: ToolContext): void {
     {
       title: "Update localization review (app)",
       description:
-        "Used by the review view. Applies validated changes to the server-owned review: key/English edits (PHASE 05 validation), narrowing of the candidate selection inside the original boundary (never expansion), brands, tags, workflow mode and endpoint; rebuilds the exact payload plan when the draft is LOCALLY_VALIDATED. Request revisions must increase; stale requests are rejected. Any change invalidates an earlier review confirmation. Sends nothing anywhere.",
+        "Used by the review view. Applies validated changes to the server-owned review: key/English edits (validated like Agent proposals), narrowing of the candidate selection inside the original boundary (never expansion), brands, tags, workflow mode and endpoint; rebuilds the exact payload plan when the draft is LOCALLY_VALIDATED. Request revisions must increase; stale requests are rejected. Any change invalidates an earlier review confirmation. Sends nothing anywhere.",
       inputSchema: z.strictObject({
         reviewSessionId: Id,
         requestRevision: z.int().min(1).max(1_000_000_000),
@@ -553,7 +555,7 @@ export function registerReviewTools(ctx: ToolContext): void {
             draft = next;
             revalidated = true;
           }
-          // 2. Edits (PHASE 05 validation; Turkish values, paths and offsets are never accepted).
+          // 2. Edits (Turkish values, paths and offsets are never accepted).
           if (args.edits?.length) {
             const current = new Set(draft.candidates.map((c) => c.candidateId));
             const edits = args.edits.filter((e) => current.has(e.candidateId));
@@ -655,7 +657,7 @@ export function registerReviewTools(ctx: ToolContext): void {
     (args, handlerCtx) =>
       guarded(ctx, CONFIRM_REVIEW_TOOL, async () => {
         const config = requireValidConfig(ctx);
-        const note = "A review confirmation is review-only: no API request, no source replacement, no execution authorization (BLK-001…BLK-007, PHASE 08).";
+        const note = "A review confirmation is review-only: no API request, no source replacement, no execution authorization.";
         const s = requireSession(ctx, args.reviewSessionId);
         const out = (outcome: string, detail: string, extra: { reviewCode?: string | null; confirmation?: ReviewConfirmation | null } = {}) => {
           const structured = { outcome, confirmed: outcome === "accepted", detail, reviewCode: extra.reviewCode ?? null, confirmation: extra.confirmation ? confirmationOut(extra.confirmation) : null, executionAuthorization: "NOT_GRANTED" as const, apiRequestSent: false as const, repositoryModified: false as const, note };

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { analyzeBulkUpsertResponse, type ExpectedUpsertRecord } from "../../src/api/bulkupsert-response.js";
 
 /**
- * Parser for the owner-supplied bulkupsert success response (activation milestone). The first test uses the owner's
+ * Parser for the owner-supplied bulkupsert success response. The first test uses the owner's
  * example VERBATIM; two-language responses below are SYNTHETIC (the real two-language shape is unverified).
  */
 

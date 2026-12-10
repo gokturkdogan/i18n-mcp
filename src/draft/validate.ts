@@ -5,7 +5,7 @@ import type { RuleRecord } from "../intel/rules.js";
 import type { DraftCandidate, DraftEntry, DraftReason, DraftStatus, EntryStatus } from "./model.js";
 
 /**
- * Deterministic validation of Agent proposals (PHASE 05, KEY_TRANSLATION_POLICY §4–§6).
+ * Deterministic validation of Agent proposals (KEY_TRANSLATION_POLICY §4–§6).
  * Pure and synchronous: the caller holds fresh, fully validated evidence and applies the
  * resulting reservation changes atomically. Nothing is renamed, repaired or invented.
  */
@@ -32,7 +32,7 @@ export interface ValidationInput {
   baselineIncomplete: boolean;
   holderOf: (foldedKey: string) => ReservationHolder;
   reservationCapacity: number;
-  /** Defaults to the compiled-in UNBOUNDED_DYNAMIC_KEY_POLICY (WARN_ONLY, OD-059). Production callers never pass another value. */
+  /** Defaults to the compiled-in UNBOUNDED_DYNAMIC_KEY_POLICY (WARN_ONLY). Production callers never pass another value. */
   unboundedDynamicPolicy?: UnboundedDynamicKeyPolicy;
 }
 
@@ -81,7 +81,7 @@ export function structuralChecks(c: DraftCandidate, p: Proposal): { reject: Draf
   return { reject, review };
 }
 
-/** Maps a repository key check (PHASE 03 checker, unchanged) to draft reasons. */
+/** Maps a repository key check (unchanged) to draft reasons. */
 export function keyCheckReasons(r: KeyCheckResult): { reject: DraftReason[]; unresolved: DraftReason[]; review: string[] } {
   const reject: DraftReason[] = [];
   const unresolved: DraftReason[] = [];
@@ -103,7 +103,7 @@ export function keyCheckReasons(r: KeyCheckResult): { reject: DraftReason[]; unr
     const ex = dyn.examples[0];
     unresolved.push({ code: "DYNAMIC_KEY_OVERLAP", detail: `${dyn.overlapping} dynamic key pattern(s) could produce this key at runtime (${dyn.boundedOverlapping} bounded, ${dyn.unboundedOverlapping} unbounded)${ex ? ` (e.g. ${ex.path}:${ex.line} prefix ${JSON.stringify(ex.prefix)} suffix ${JSON.stringify(ex.suffix)}${ex.infix ? ` middle ${JSON.stringify(ex.infix)}` : ""})` : ""}` });
   } else if (dyn.unboundedStatus === "WARNING") {
-    // WARN_ONLY (owner-approved OD-059): visible, never silent; not a uniqueness claim; repeated in the review confirmation.
+    // WARN_ONLY: visible, never silent; not a uniqueness claim; repeated in the review confirmation.
     review.push(`UNBOUNDED_DYNAMIC_KEY_USAGE (${dyn.unboundedOverlapping} expression(s) without static key text could produce any key at runtime; a collision with this key is not excluded)`);
   }
   for (const u of r.ruleCompliance.uncertain) unresolved.push({ code: "RULE_APPLICABILITY_UNRESOLVED", detail: `${u.kind} ${u.value}: ${u.detail}` });

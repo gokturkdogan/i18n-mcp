@@ -2,7 +2,7 @@
   "name": "localization-mcp",
   "version": "0.12.0",
   "private": true,
-  "description": "Local stdio MCP server for Cursor that localizes Git-scoped static text changes in Beymen frontend repositories (reviewed JSON export; API execution and source replacement disabled).",
+  "description": "Local stdio MCP server for Cursor that localizes Git-scoped static text changes in Beymen frontend repositories (reviewed JSON export; host-confirmed API submission and source replacement, off by default).",
   "license": "UNLICENSED",
   "type": "module",
   "main": "dist/index.js",

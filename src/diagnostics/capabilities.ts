@@ -1,11 +1,11 @@
 import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { ClientCapabilities, Implementation } from "@modelcontextprotocol/server";
-import { elicitationFormSupported } from "./elicitation-probe.js";
+import { elicitationFormSupported } from "./elicitation.js";
 import type { Observations } from "./observations.js";
 import { looksUninterpolated, WORKSPACE_ENV } from "../workspace/workspace-probe.js";
 
 /**
- * Capability evidence report (ADR-025).
+ * Capability evidence report.
  *
  * Status vocabulary:
  *   unsupported — the client did not advertise the capability
@@ -14,8 +14,7 @@ import { looksUninterpolated, WORKSPACE_ENV } from "../workspace/workspace-probe
  *   unknown     — no basis to decide
  *
  * "verified" is NEVER set by the server. Verification means a human performed
- * the manual Cursor smoke test (docs/MANUAL_SMOKE_TEST.md) and recorded it in
- * docs/CURSOR_COMPATIBILITY.md.
+ * the manual Cursor test (docs/MANUAL_SMOKE_TEST.md).
  */
 
 export type EvidenceStatus = "unsupported" | "advertised" | "observed" | "unknown";
@@ -43,7 +42,7 @@ export interface CapabilityReportInput {
   tools: ToolInfo[];
 }
 
-const VERIFY_NOTE = "Server-side evidence only. Human verification is recorded in docs/CURSOR_COMPATIBILITY.md.";
+const VERIFY_NOTE = "Server-side evidence only. Verification is a manual test in Cursor (docs/MANUAL_SMOKE_TEST.md).";
 
 function entry(advertised: boolean | null, observed: string | null, note: string): CapabilityEntry {
   const status: EvidenceStatus = advertised === null ? "unknown" : !advertised ? (observed ? "observed" : "unsupported") : observed ? "observed" : "advertised";
@@ -56,24 +55,15 @@ export function buildCapabilityReport(input: CapabilityReportInput) {
   const initialized = caps !== undefined;
 
   const elicitationCaps = caps?.elicitation as Record<string, unknown> | undefined;
-  const humanLikeOutcomes = obs.elicitations.filter((e) => ["accepted", "accepted_unconfirmed", "declined", "cancelled"].includes(e.outcome));
-  const lastElicitation = obs.elicitations.at(-1);
   const elicitation = {
-    ...entry(
-      initialized ? elicitationFormSupported(caps) : null,
-      humanLikeOutcomes.length > 0 ? `Received ${humanLikeOutcomes.length} elicitation response(s); last outcome: ${lastElicitation?.outcome ?? "n/a"}.` : null,
-      "A response proves the client answered, not that a human did. " + VERIFY_NOTE,
-    ),
+    ...entry(initialized ? elicitationFormSupported(caps) : null, null, "Host dialogs are used for every confirmation; a response proves the client answered, not that a human did. " + VERIFY_NOTE),
     modes: { form: elicitationFormSupported(caps), url: elicitationCaps?.url !== undefined },
-    recentOutcomes: obs.elicitations.slice(-5),
   };
 
   const uiCap = getUiCapability(caps);
   const appsAdvertised = initialized ? Boolean(uiCap?.mimeTypes?.includes(RESOURCE_MIME_TYPE)) : null;
   const appEvidence: string[] = [];
-  if (obs.appResourceReads > 0) appEvidence.push(`UI resource read ${obs.appResourceReads} time(s)`);
-  if (obs.appStateFetches > 0) appEvidence.push(`app-only state fetch called ${obs.appStateFetches} time(s) (caller origin unverifiable)`);
-  if (obs.appActionCalls > 0) appEvidence.push(`app-only diagnostic tool called ${obs.appActionCalls} time(s) (caller origin cannot be verified by the server)`);
+  if (obs.appResourceReads > 0) appEvidence.push(`review app resource read ${obs.appResourceReads} time(s)`);
   const mcpApps = {
     ...entry(appsAdvertised, appEvidence.length > 0 ? appEvidence.join("; ") + "." : null, "Rendering and interaction can only be verified visually. " + VERIFY_NOTE),
     extension: "io.modelcontextprotocol/ui",
@@ -127,4 +117,3 @@ export function buildCapabilityReport(input: CapabilityReportInput) {
   };
 }
 
-export type CapabilityReport = ReturnType<typeof buildCapabilityReport>;

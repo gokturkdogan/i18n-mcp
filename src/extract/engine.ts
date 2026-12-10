@@ -14,7 +14,7 @@ import type { LanguageClass } from "./language.js";
 import { lineStarts, matchFile, resolveMoves, type Classification, type FileMatch } from "./matching.js";
 
 /**
- * Static Text Extraction engine (PHASE 04, EXTRACTION_POLICY.md).
+ * Static Text Extraction engine (EXTRACTION_POLICY.md).
  *
  * Inputs are ONLY server-owned evidence: a VALID Git scope and a VALID
  * repository profile of the same repository (both fully revalidated by the
@@ -291,7 +291,7 @@ export async function collectExtraction(git: GitRunner, scope: ScopeSnapshot, pr
     loaded.push(entry);
     if (!adapter) {
       entry.status = "UNSUPPORTED_ADAPTER";
-      entry.notes.push(`no extraction adapter for ${posix.extname(f.path) || "files without extension"} (supported: ${SUPPORTED_FORMATS.join(", ")}; BLK-008)`);
+      entry.notes.push(`no extraction adapter for ${posix.extname(f.path) || "files without extension"} (supported: ${SUPPORTED_FORMATS.join(", ")})`);
       continue;
     }
     entry.current = await readCurrent(f.path);

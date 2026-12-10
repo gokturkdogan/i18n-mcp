@@ -1,7 +1,7 @@
 import { fixtureRepo, type FixtureRepo } from "./temp-repo.js";
 
 /**
- * Representative PHASE 03 fixture (REPOSITORY_INTELLIGENCE §13, brief §26):
+ * Representative fixture (REPOSITORY_INTELLIGENCE §13):
  * a fictional storefront ("Lumen Shop") — no company code. Committed baseline
  * plus developer changes (modified component, untracked component, staged and
  * unstaged resource edits are added by individual tests when needed).

@@ -5,7 +5,7 @@ import { fixtureRepo, type FixtureRepo } from "./temp-repo.js";
 import { NUXT_DRAFT_BASELINE } from "./vue-fixture.js";
 
 /**
- * PHASE 08 synthetic replacement fixtures. Every repository here is a temporary, freshly created SYNTHETIC Nuxt 4 /
+ * Synthetic replacement fixtures. Every repository here is a temporary, freshly created SYNTHETIC Nuxt 4 /
  * @nuxtjs/i18n project (no company source). The pipeline helper drives the real tools end to end; keys and English
  * values play the Cursor Agent's proposals.
  */

@@ -4,7 +4,7 @@ import { relativePathProblem } from "../scope/path-policy.js";
 import { sanitizeExcerpt } from "./rules.js";
 
 /**
- * Nuxt evidence and alias resolution (PHASE 04.1, REPOSITORY_INTELLIGENCE §5a, ADR-057).
+ * Nuxt evidence and alias resolution (REPOSITORY_INTELLIGENCE §5a).
  *
  * `nuxt.config.*` is parsed with the TypeScript PARSER as data: only literal
  * values of a top-level `defineNuxtConfig({...})` / `export default {...}`

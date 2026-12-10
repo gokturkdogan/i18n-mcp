@@ -1,4 +1,4 @@
-/** PHASE 08 synthetic replacement cases (all files invented for tests; no company source). */
+/** Synthetic replacement cases (all files invented for tests; no company source). */
 export const PROMO_CARD = [
   "<template>",
   '  <article class="promo-card">',

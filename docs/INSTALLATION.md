@@ -1,59 +1,58 @@
 # Installation, Cursor Configuration, Update and Uninstall — Localization MCP
 
-Status: v0.11.0 (PHASE 11). Authoritative procedure for a developer workstation. Local stdio only: no Docker, cloud hosting, local HTTP server, database, daemon, login, API key or extra AI service.
+Procedure for a developer workstation. Local stdio only: no Docker, cloud hosting, local HTTP server, database, daemon, login, API key or extra AI service.
 
 ## 1. Prerequisites
 
-| Item | Declared | Actually verified | Not verified |
-|---|---|---|---|
-| macOS | supported platform | macOS 27.2.1 (arm64, Apple M4 Pro) | other macOS versions, Intel |
-| Node.js | `>= 22.12.0` (`engines`, checked at startup and by `localization_health`) | 24.22.1 (nvm) | 22.x at runtime |
-| pnpm | 10.28.2 (`packageManager`) | 10.28.2 | others |
-| Git | `>= 2.54.0` (minimum verified, OD-032); every hardening option must be accepted, else Git tools fail closed (`GIT_UNSUPPORTED`) | 2.54.0 | older versions are refused, never tolerated |
-| Cursor | MCP stdio + MCP Apps + form elicitation | 3.31.11 on macOS (owner, PHASE 01.1/02: health, app probe, elicitation accept) | the PHASE 07–11 review in the GUI (BLK-007) |
-| MCP protocol | `@modelcontextprotocol/server` 2.4.0, ext-apps 2.0.4 | Cursor negotiated `2025-11-25` | — |
-| Windows / Linux | not claimed | — | everything |
+| Item | Requirement |
+|---|---|
+| macOS | Supported platform (Windows / Linux are not claimed) |
+| Node.js | `>= 22.12.0` (`engines`; checked at startup and by `localization_health`) |
+| pnpm | 10.28.2 (`packageManager`) |
+| Git | `>= 2.54.0`. Every hardening option must be accepted, otherwise Git tools fail closed (`GIT_UNSUPPORTED`); older versions are refused, never tolerated |
+| Cursor | MCP stdio, MCP Apps and form elicitation |
+| MCP SDK | `@modelcontextprotocol/server` 2.4.0, `@modelcontextprotocol/ext-apps` 2.0.4 |
 
 Check: `node --version`, `pnpm --version`, `git --version`. Cursor started from the Dock does **not** load your shell profile (nvm, PATH): the configuration therefore uses the absolute Node.js path, and Git must be found on the PATH Cursor gives the server — `localization_health` reports exactly which Git it found and whether it is supported.
 
 ## 2. Install
 
-### 2a. From this directory (recommended for the owner)
+### 2a. From a source checkout
 
 ```bash
-cd ~/Desktop/Projects/i18n-mcp
+cd ~/Desktop/Projects/i18n-mcp        # wherever this directory lives
 pnpm install --frozen-lockfile        # exact lockfile versions
-pnpm typecheck && pnpm build          # or: pnpm check (also lint + 642 tests, ~6–7 min)
+pnpm build                            # or: pnpm check (typecheck + lint + build + all tests)
 node scripts/cursor-config.mjs        # prints the Cursor entry; writes nothing
 ```
 
-### 2b. From a local package (for a teammate; nothing is published)
+### 2b. From a local package (nothing is published)
 
 On the build machine:
 ```bash
 cd ~/Desktop/Projects/i18n-mcp && pnpm install --frozen-lockfile && pnpm build
-pnpm pack --pack-destination ~/Desktop        # → ~/Desktop/localization-mcp-0.11.0.tgz (~290 KB)
+pnpm pack --pack-destination ~/Desktop        # → ~/Desktop/localization-mcp-<version>.tgz
 ```
 On the target machine (any directory; spaces are fine):
 ```bash
 INSTALL="$HOME/Applications/Localization MCP"
-mkdir -p "$INSTALL" && tar -xzf ~/Desktop/localization-mcp-0.11.0.tgz -C "$INSTALL" --strip-components=1
-cd "$INSTALL" && pnpm install --prod --frozen-lockfile --ignore-scripts   # runtime deps from the bundled lockfile (~58 MB)
+mkdir -p "$INSTALL" && tar -xzf ~/Desktop/localization-mcp-<version>.tgz -C "$INSTALL" --strip-components=1
+cd "$INSTALL" && pnpm install --prod --frozen-lockfile --ignore-scripts   # runtime deps from the bundled lockfile
 node scripts/cursor-config.mjs
 ```
-The package holds only `dist/**/*.js`, `package.json`, `pnpm-lock.yaml`, `README.md`, this document, `PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md`, the config helper and two example files — no sources, tests, source maps, synthetic test harness, secrets or user paths (AC-115). Its `dist/` is byte-identical to the build, so the build ID is the same.
+The package holds only `dist/**/*.js`, `package.json`, `pnpm-lock.yaml`, `README.md`, this document, `PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md`, the config helper and two example files — no sources, tests, source maps, secrets or user paths (AC-115). Its `dist/` is byte-identical to the build, so the build ID is the same.
 
 Never install anything into a frontend (target) repository, and never add MCP files or Cursor rules to it.
 
 ## 3. Configure Cursor
 
-`node scripts/cursor-config.mjs` prints the entry with the resolved absolute paths (stdout) and the build ID it expects (stderr). Example shape (macOS with nvm; your paths differ — always use the printed ones):
+`node scripts/cursor-config.mjs` prints the entry with the resolved absolute paths (stdout) and the build ID it expects (stderr). Example shape (your paths differ — always use the printed ones):
 
 ```json
 {
   "mcpServers": {
     "localization-mcp": {
-      "command": "/ABSOLUTE/PATH/TO/.nvm/versions/node/v24.22.1/bin/node",
+      "command": "/ABSOLUTE/PATH/TO/node",
       "args": ["/ABSOLUTE/PATH/TO/i18n-mcp/dist/index.js"],
       "env": { "LOCALIZATION_MCP_WORKSPACE": "${workspaceFolder}" }
     }
@@ -61,23 +60,30 @@ Never install anything into a frontend (target) repository, and never add MCP fi
 }
 ```
 
-1. Open `~/.cursor/mcp.json` in an editor. **Add only the `"localization-mcp"` key** inside the existing `"mcpServers"` object; keep every other entry (e.g. Figma) exactly as it is. Never replace the whole file. (If the file does not exist, the printed JSON is the complete file.)
+1. Open `~/.cursor/mcp.json` in an editor. **Add only the `"localization-mcp"` key** inside the existing `"mcpServers"` object; keep every other entry exactly as it is. Never replace the whole file. (If the file does not exist, the printed JSON is the complete file.)
 2. Fully quit Cursor (**⌘Q**, not just closing the window) and reopen it.
-3. In the Agent: *"Call localization_health."* Expected: `Localization MCP 0.11.0 (PHASE 11) — ready`, `Build: <the ID printed by the script> (compiled) · entry dist/index.js`, `38 tools registered`, `Prerequisites: Node … SUPPORTED · Git … SUPPORTED`, mutations DISABLED, **no** `STALE PROCESS` line.
+3. In the Agent: *"Call localization_health."* Expected: `Localization MCP <version> — ready`, `Build: <the ID printed by the script> (compiled) · entry dist/index.js`, `35 tools registered`, `Prerequisites: Node … SUPPORTED · Git … SUPPORTED`, and **no** `STALE PROCESS` line.
 
-**Workspace resolution** (never `process.cwd()`): sources are the tool argument `workspacePath` (absolute), `LOCALIZATION_MCP_WORKSPACE`, and MCP roots. An uninterpolated literal `${workspaceFolder}` is ignored (`localization_probe_workspace` shows `uninterpolatedPlaceholder: true`); argument and environment naming different repositories → `WORKSPACE_AMBIGUOUS`; an explicit source outside the host's roots → ambiguous; relative paths, the home directory and `/` are refused; several roots without an explicit source are never resolved by picking one. Whether Cursor interpolates `${workspaceFolder}` in a **global** `env` is still unverified (CURSOR_COMPATIBILITY S-10): if health/probe shows the placeholder, remove the `env` block and let the Agent pass `workspacePath` (the absolute repository path) — the one-prompt workflow does that when needed.
+**Workspace resolution** (never `process.cwd()`): sources are the tool argument `workspacePath` (absolute), `LOCALIZATION_MCP_WORKSPACE`, and MCP roots. An uninterpolated literal `${workspaceFolder}` is ignored (`localization_probe_workspace` shows `uninterpolatedPlaceholder: true`); argument and environment naming different repositories → `WORKSPACE_AMBIGUOUS`; an explicit source outside the host's roots → ambiguous; relative paths, the home directory and `/` are refused; several roots without an explicit source are never resolved by picking one. If health or the workspace probe shows the placeholder, remove the `env` block and let the Agent pass `workspacePath` (the absolute repository path) — the `localization` prompt does that when needed.
 
-Optional server config (`~/.config/localization-mcp/config.json`, see `localization-mcp.config.example.json`) and the owner destinations file (`~/.config/localization-mcp/authorized-destinations.json`). Manual JSON export needs neither.
+### Optional files
 
-**Owner activation policy (v0.12.0):** direct API submission and source replacement are offered only when you set, in `config.json` (owner-only permissions):
+- Server config: `~/.config/localization-mcp/config.json` (see `localization-mcp.config.example.json`).
+- Owner destinations file: `~/.config/localization-mcp/authorized-destinations.json`.
+
+Manual JSON export needs neither.
+
+### Owner activation policy
+
+Direct API submission and source replacement are offered only when the owner sets, in `config.json` (owner-only permissions):
 ```json
 { "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
 ```
-`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE` or `DISABLED` (`ATOMIC_SAME_DIRECTORY` is refused before any change — metadata safety; see `PRODUCTION_ACTIVATION.md` A). Keep the file `chmod 600` and owned by you, otherwise the policy is ignored. Merge command: `MANUAL_SMOKE_TEST.md` step 5. Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports "nothing was sent — check the VPN". No authentication is configured.
+`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE` or `DISABLED` (`ATOMIC_SAME_DIRECTORY` is refused before any change to protect file metadata; see `PRODUCTION_ACTIVATION.md`). Keep the file `chmod 600` and owned by you, otherwise the policy is ignored. Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports that nothing was sent. No authentication is configured.
 
 ## 4. First run and daily use
 
-Run the consolidated smoke test (`MANUAL_SMOKE_TEST.md`, top section) once on the synthetic fixture. Daily: open the frontend repository in Cursor and use the one prompt from `README.md`.
+Run the manual verification (`MANUAL_SMOKE_TEST.md`) once on the synthetic fixture. Daily: open the frontend repository in Cursor and use the `localization` prompt or the natural-language prompt from `README.md`.
 
 ## 5. Diagnostics (startup problems, stale processes)
 
@@ -102,7 +108,7 @@ Each Cursor window/session may run its own process; compare the start time with 
 
 ```bash
 cd ~/Desktop/Projects/i18n-mcp        # or replace the package directory with a new extracted package
-# get the new version (owner: your own Git workflow; teammates: a new .tgz)
+# get the new version (your Git workflow, or a new .tgz)
 pnpm install --frozen-lockfile        # package install: pnpm install --prod --frozen-lockfile --ignore-scripts
 pnpm build                            # source checkout only
 node scripts/cursor-config.mjs        # note the new build ID; paths normally unchanged
@@ -111,10 +117,10 @@ Fully restart Cursor and confirm `localization_health` reports the new version a
 
 ## 7. Uninstall
 
-1. Remove the configuration entry: edit `~/.cursor/mcp.json` and delete **only** the `"localization-mcp"` key (keep Figma and all other servers); fully restart Cursor.
+1. Remove the configuration entry: edit `~/.cursor/mcp.json` and delete **only** the `"localization-mcp"` key (keep all other servers); fully restart Cursor.
 2. Remove the installation directory (only it): e.g. `rm -rf "$HOME/Applications/Localization MCP"` for a package install, or delete the source checkout you created.
-3. Optional — Localization MCP configuration: `~/.config/localization-mcp/config.json` and `authorized-destinations.json` (owner files; remove only if you no longer need them).
-4. Optional — local state: `~/.config/localization-mcp/state/` is **not created by this version** (persistence is not activated). If it ever exists, inspect it first; never delete unresolved operation records or locks without reviewing them (`PRODUCTION_ACTIVATION.md` E).
+3. Optional — configuration: `~/.config/localization-mcp/config.json` and `authorized-destinations.json` (remove only if you no longer need them).
+4. Optional — local state: `~/.config/localization-mcp/state/` exists only when `activation.stateDirectory` was enabled. Inspect it first; never delete unresolved operation records or locks without reviewing them (`PRODUCTION_ACTIVATION.md`).
 
 Never delete the whole `~/.cursor` directory or `mcp.json`, other MCP entries, or any target repository.
 
@@ -122,7 +128,8 @@ Never delete the whole `~/.cursor` directory or `mcp.json`, other MCP entries, o
 
 | Command | What it does |
 |---|---|
-| `pnpm build` | Cleans `dist/` and compiles `src/` (the synthetic test harness is excluded) |
+| `pnpm build` | Cleans `dist/` and compiles `src/` |
+| `pnpm dev` | Compiles in watch mode |
 | `pnpm start` | `node dist/index.js` (stdio; waits for an MCP client) |
 | `pnpm typecheck` / `pnpm lint` | Strict type check / ESLint |
 | `pnpm test` | Builds `dist/` (global setup) and runs all Vitest tests (max 6 workers) |

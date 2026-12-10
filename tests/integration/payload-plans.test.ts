@@ -8,7 +8,7 @@ import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "..
 import { applyDraftChangeSet, applyNuxtChangeSet, nuxtDraftRepo, nuxtRepo } from "../helpers/vue-fixture.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
-/** PHASE 06 over MCP: payload plans from server-owned drafts, exact JSON export, destination policy, blocked execution. */
+/** Over MCP: payload plans from server-owned drafts, exact JSON export, destination policy, blocked execution. */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -108,7 +108,7 @@ const EXPECTED_JSON = JSON.stringify(
 );
 
 // Multi-step workflows: every step fully revalidates Git scope, profile and extraction; allow for parallel-suite load.
-describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => {
+describe("Payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => {
   it("AC-057 exact bulkupsert JSON for two brands and two tags; independent export; no network, no source change", async () => {
     const f = await setup();
     const before = snapshotRepo(f.repo.root);
@@ -237,7 +237,7 @@ describe("PHASE 06 payload plans (AC-057…AC-062)", { timeout: 90_000 }, () => 
     const p = await call(h, "localization_prepare_translation_draft", { extractionId: x.sc.extraction?.extractionId });
     const keys: Record<string, [string, string]> = { "Kampanya Detayları": ["productBadge.campaign.details", "Campaign Details"], "Yeni Sezon": ["productBadge.label.newSeason", "New Season"], "Ücretsiz Kargo": ["productDetail.shipping.freeShipping", "Free Shipping"], "Ürün Ara": ["productDetail.search.placeholder", "Search Products"], "Beden Seç": ["productDetail.size.select", "Select Size"] };
     const r = await call(h, "localization_propose_translations", { draftId: p.sc.draft?.draftId, expectedRevision: 1, proposals: (p.sc.candidates ?? []).map((c) => ({ candidateId: c.candidateId, key: keys[c.tr]?.[0], en: keys[c.tr]?.[1] })) });
-    // The PHASE 04.1 fixture keeps an unanalysed legacy HTML file: local coverage is incomplete, so keys stay UNRESOLVED and no plan exists.
+    // The fixture keeps an unanalysed legacy HTML file: local coverage is incomplete, so keys stay UNRESOLVED and no plan exists.
     expect(r.sc.draft?.status).toBe("VALIDATION_FAILED");
     expect((await prepare(h, { draftId: p.sc.draft?.draftId, draftRevision: 2, brandIds: ["beymen"] })).sc.code).toBe("PLAN_NOT_READY");
     // Without the unanalysed file the same PARTIAL extraction yields a plan that carries the acknowledgement requirement.

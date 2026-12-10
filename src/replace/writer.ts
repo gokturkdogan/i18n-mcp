@@ -8,7 +8,7 @@ import { applyEdits, verifyResult } from "./planner.js";
 import type { ReplacementPlan } from "./store.js";
 
 /**
- * Guarded internal replacement writer (PHASE 08, REPLACEMENT_POLICY §10–§12).
+ * Guarded internal replacement writer (REPLACEMENT_POLICY §10–§12).
  *
  * The only module allowed filesystem write primitives for target repositories. Its only importer is the operation
  * executor (`src/operation/executor.ts`), reached only through `localization_execute_source_replacement` after a
@@ -19,7 +19,7 @@ import type { ReplacementPlan } from "./store.js";
  * file (safe read, exact before hash, exact original slices, exact resulting hash, structural verification) → per file:
  * re-check identity and content, open the SAME file with O_WRONLY|O_NOFOLLOW (never created), verify the descriptor's
  * identity, write the resulting bytes in place, truncate, fsync, read back and verify. In-place writing follows the
- * owner-approved ADR-012 (same inode and permissions, no temporary files in the target repository); a failure during a
+ * owner-approved (same inode and permissions, no temporary files in the target repository); a failure during a
  * single file write can leave that file partially written — this is detected by the read-back and reported, never
  * repaired. The first failure stops the operation; nothing is retried, nothing is rolled back automatically, and every
  * file's known or unknown outcome is reported. Multi-file writes are NOT atomic; a sequence of checks narrows but
@@ -35,8 +35,8 @@ export interface WriterDeps {
   /** Atomically consumes a single-use SOURCE_REPLACEMENT authorization bound to this plan. */
   authorize(): { ok: true } | { ok: false; reason: string };
   /**
-   * Production writer strategy chosen by the OWNER (OD-052; `activation.sourceWriter`). Only IN_PLACE writes (ADR-012:
-   * same inode, every metadata item kept); ATOMIC_SAME_DIRECTORY is refused before any change (metadata safety, OD-058).
+   * Production writer strategy chosen by the OWNER (`activation.sourceWriter`). Only IN_PLACE writes (
+   * same inode, every metadata item kept); ATOMIC_SAME_DIRECTORY is refused before any change (metadata safety).
    */
   mode?: "IN_PLACE" | "ATOMIC_SAME_DIRECTORY";
   /** Test-only fault/race injection points. */
@@ -68,7 +68,7 @@ export interface ExecutionReport {
   unexpectedNewEntries: string[];
   retried: false;
   rollback: "NOT_ATTEMPTED";
-  /** For PHASE 09 reconciliation: the exact changes this operation intended, to tell them apart from external edits. */
+  /** For operations reconciliation: the exact changes this operation intended, to tell them apart from external edits. */
   expectedChanges: Array<{ path: string; beforeSha256: string; afterSha256: string }>;
 }
 
@@ -104,7 +104,7 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
   const files: FileOutcome[] = plan.files.map((f) => ({ path: f.path, outcome: "NOT_ATTEMPTED", detail: "not attempted", beforeSha256: f.beforeSha256, expectedAfterSha256: f.afterSha256, observedSha256: null }));
   const report = (status: ExecutionReport["status"], stage: ExecutionReport["stage"], reasons: string[], git: ExecutionReport["gitMetadata"] = { unchanged: null, changed: [] }, extra: string[] = []): ExecutionReport => ({ replacementPlanId: plan.replacementPlanId, fingerprint: plan.fingerprint, status, stage, reasons, files, gitMetadata: git, unexpectedNewEntries: extra, retried: false, rollback: "NOT_ATTEMPTED", expectedChanges });
 
-  // Metadata safety (OD-052 / OD-058): an atomic replace would silently discard metadata this server cannot inspect —
+  // Metadata safety: an atomic replace would silently discard metadata this server cannot inspect —
   // refused before revalidation, authorization or any filesystem change. Only the in-place write exists.
   if (deps.mode === "ATOMIC_SAME_DIRECTORY") return report("FAILED_BEFORE_WRITE", "ELIGIBILITY", [ATOMIC_WRITER_METADATA_REFUSAL]);
   if (plan.eligibility !== "ELIGIBLE" || plan.files.length === 0) return report("FAILED_BEFORE_WRITE", "ELIGIBILITY", [`replacement plan eligibility ${plan.eligibility}; every selected occurrence must have an exact edit`]);
@@ -205,13 +205,13 @@ export async function executeReplacementPlan(plan: ReplacementPlan, deps: Writer
     out.observedSha256 = back.ok ? sha256(back.bytes) : null;
     if (writeError !== null) {
       if (out.observedSha256 === out.beforeSha256) stop("WRITE_FAILED", `write failed (${writeError}); the original content is intact`);
-      else if (out.observedSha256 === out.expectedAfterSha256) stop("WRITTEN_UNVERIFIED", `the content matches the expected result, but the write reported an error (${writeError}); durability is not verified — manual inspection required (PHASE 09 recovery)`);
-      else stop("WRITE_FAILED_CONTENT_UNKNOWN", `write failed (${writeError}); the file content is neither the original nor the expected result — manual inspection required (PHASE 09 recovery)`);
+      else if (out.observedSha256 === out.expectedAfterSha256) stop("WRITTEN_UNVERIFIED", `the content matches the expected result, but the write reported an error (${writeError}); durability is not verified — manual inspection required (localization_inspect_recovery)`);
+      else stop("WRITE_FAILED_CONTENT_UNKNOWN", `write failed (${writeError}); the file content is neither the original nor the expected result — manual inspection required (localization_inspect_recovery)`);
       break;
     }
     if (back.ok && out.observedSha256 === out.expectedAfterSha256) {
       const st = await lstat(p.abs);
-      // In-place writing keeps the original inode (ADR-012) and with it owner, group, extended attributes and ACLs.
+      // In-place writing keeps the original inode and with it owner, group, extended attributes and ACLs.
       out.outcome = (st.mode & 0o7777) === p.mode && st.ino === p.ino ? "WRITTEN_VERIFIED" : "WRITTEN_UNVERIFIED";
       out.detail = out.outcome === "WRITTEN_VERIFIED" ? "written in place; content hash, inode and permission bits verified" : "written; inode or permission bits differ from the original";
     } else {

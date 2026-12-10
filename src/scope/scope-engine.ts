@@ -7,11 +7,11 @@ import { pathExclusion, relativePathProblem, safeReadRepoFile, type EligibilityP
 import { decodeSource, lineStartOffsets, sha256, type DecodedSource } from "./source-text.js";
 
 /**
- * Git Scope Isolation Engine (PHASE 02, GIT_SCOPE_POLICY.md).
+ * Git Scope Isolation Engine (GIT_SCOPE_POLICY.md).
  *
  * Baseline: working tree vs the exact HEAD commit, including the NET effect
  * of staged, unstaged and non-ignored untracked changes. Produces file- and
- * line-range-level evidence only; occurrence-level eligibility is PHASE 04.
+ * line-range-level evidence only; occurrence-level eligibility is extraction.
  * Strictly read-only.
  */
 
@@ -61,7 +61,7 @@ export interface ScopeFile {
   renameDetection: "git" | "untracked-similarity" | null;
   /**
    * Copies: the file is a NEW path/UI context, so `ranges` cover the whole file; the copy
-   * source and the ranges relative to it are kept as evidence for PHASE 04 (never used to
+   * source and the ranges relative to it are kept as evidence (never used to
    * exclude genuinely new occurrences).
    */
   copySource: { path: string; blobOid: string; sha256: string; rangesVsSource: ChangedRange[]; precision: "exact" | "coarse" } | null;
@@ -104,7 +104,7 @@ export interface ScopeEvidence {
 export type ScanOutcome = { kind: "ok"; evidence: ScopeEvidence; status: StatusSnapshot } | { kind: "blocked"; blocking: BlockingCondition[] };
 
 const REGULAR = new Set(["100644", "100755"]);
-/** Rename analysis for moves without `git mv` (OD-034). Line-multiset Dice similarity. */
+/** Rename analysis for moves without `git mv`. Line-multiset Dice similarity. */
 export const POSSIBLE_RENAME_SIMILARITY = 0.3;
 export const RELIABLE_RENAME_SIMILARITY = 0.6;
 export const MAX_RENAME_PAIRS = 2_500;
@@ -197,7 +197,7 @@ async function collectOnce(git: GitRunner, root: string, policy: EligibilityPoli
   const state = await readRepoState(git, root);
   if (!state.headOid) throw new Blocked({ code: "NO_HEAD", message: "The repository has no valid HEAD commit (unborn branch); an empty-tree baseline is not substituted." });
   if (state.inProgress.length > 0) throw new Blocked({ code: "OPERATION_IN_PROGRESS", message: `Git operation in progress: ${state.inProgress.join(", ")}.` });
-  if (state.sparseCheckout) throw new Blocked({ code: "SPARSE_CHECKOUT_UNSUPPORTED", message: "Sparse checkout is not supported (OD-035)." });
+  if (state.sparseCheckout) throw new Blocked({ code: "SPARSE_CHECKOUT_UNSUPPORTED", message: "Sparse checkout is not supported." });
   const hiddenEligible = state.hiddenFlags.filter((h) => !isUndecodablePath(h.path) && !relativePathProblem(h.path) && !pathExclusion(h.path, policy));
   if (hiddenEligible.length > 0) {
     throw new Blocked({
@@ -394,7 +394,7 @@ async function collectOnce(git: GitRunner, root: string, policy: EligibilityPoli
     if (c.classification === "untracked") untrackedCurrent.set(c.path, { decoded });
   }
 
-  // Rename analysis for untracked files (moves done without `git mv`, OD-034). Bounded and conservative:
+  // Rename analysis for untracked files (moves done without `git mv`). Bounded and conservative:
   // exact content → PURE_RENAME; one mutually unique strong match → renamed (ranges vs the original path);
   // any other plausible correspondence → AMBIGUOUS_RENAME (excluded, never treated as a new file).
   if (untrackedCurrent.size > 0) {

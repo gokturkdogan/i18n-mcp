@@ -4,12 +4,11 @@ import { LOG_LEVELS } from "../logging/logger.js";
 import { containsControlCharacters } from "../security/paths.js";
 
 /**
- * Local configuration schema (OD-020, ARCHITECTURE.md §9).
+ * Local configuration schema (ARCHITECTURE.md).
  *
  * Unknown keys are rejected. No field AUTHORIZES an API request or a source write: every execution needs a host-confirmed,
  * single-use authorization. `activation` only records the OWNER's policy decisions that are preconditions for offering
- * execution at all (activation milestone): durable value-free operation records + cross-process locks (OD-016 /
- * BLK-009) and the production source-writer strategy (OD-052). All default to DISABLED. The file lives outside every
+ * execution at all: durable value-free operation records + cross-process locks, and the production source-writer strategy. All default to DISABLED. The file lives outside every
  * repository; group/world-writable files are rejected by the loader.
  */
 
@@ -34,7 +33,7 @@ export const ConfigSchema = z.strictObject({
       rootsTimeoutMs: z.int().min(100).max(60_000).default(5_000),
     })
     .prefault({}),
-  /** Git Scope Isolation Engine policy and resource limits (PHASE 02, GIT_SCOPE_POLICY §13). */
+  /** Git Scope Isolation Engine policy and resource limits (GIT_SCOPE_POLICY §13). */
   scope: z
     .strictObject({
       sourceExtensions: z
@@ -58,7 +57,7 @@ export const ConfigSchema = z.strictObject({
       maxGitOutputBytes: z.int().min(1024 * 1024).max(256 * 1024 * 1024).default(32 * 1024 * 1024),
     })
     .prefault({}),
-  /** Repository Intelligence Engine limits (PHASE 03, REPOSITORY_INTELLIGENCE.md §10). */
+  /** Repository Intelligence Engine limits (REPOSITORY_INTELLIGENCE.md §10). */
   intel: z
     .strictObject({
       /** Tracked + non-ignored untracked paths enumerated from Git (repository-wide, not the changed-file limit). */
@@ -78,7 +77,7 @@ export const ConfigSchema = z.strictObject({
       maxCheckKeys: z.int().min(1).max(1_000).default(200),
     })
     .prefault({}),
-  /** Static text extraction limits (PHASE 04, EXTRACTION_POLICY §10). File size and edit distance reuse scope.* limits. */
+  /** Static text extraction limits (EXTRACTION_POLICY §10). File size and edit distance reuse scope.* limits. */
   extraction: z
     .strictObject({
       maxTotalParsedBytes: z.int().min(1024 * 1024).max(1024 * 1024 * 1024).default(64 * 1024 * 1024),
@@ -91,7 +90,7 @@ export const ConfigSchema = z.strictObject({
       maxResponseItems: z.int().min(10).max(2_000).default(200),
     })
     .prefault({}),
-  /** Translation drafts and same-session key reservations (PHASE 05, KEY_TRANSLATION_POLICY). In memory only. */
+  /** Translation drafts and same-session key reservations (KEY_TRANSLATION_POLICY). In memory only. */
   translation: z
     .strictObject({
       maxDrafts: z.int().min(1).max(32).default(8),
@@ -101,14 +100,14 @@ export const ConfigSchema = z.strictObject({
       maxResponseItems: z.int().min(10).max(2_000).default(200),
     })
     .prefault({}),
-  /** Server-owned payload plans (PHASE 06). In memory only. */
+  /** Server-owned payload plans. In memory only. */
   payloadPlans: z
     .strictObject({
       maxPlans: z.int().min(1).max(32).default(8),
       ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(30 * 60 * 1000),
     })
     .prefault({}),
-  /** Interactive review sessions and review confirmations (PHASE 07). In memory only. */
+  /** Interactive review sessions and review confirmations. In memory only. */
   review: z
     .strictObject({
       maxSessions: z.int().min(1).max(32).default(8),
@@ -117,14 +116,14 @@ export const ConfigSchema = z.strictObject({
       maxEntries: z.int().min(10).max(1_000).default(200),
     })
     .prefault({}),
-  /** Localization operations (PHASE 09): bounded in-memory records with the exact retained payload. Nothing is persisted. */
+  /** Localization operations: bounded in-memory records with the exact retained payload. Nothing is persisted. */
   operations: z
     .strictObject({
       maxOperations: z.int().min(1).max(64).default(16),
       ttlMs: z.int().min(60_000).max(7 * 24 * 60 * 60 * 1000).default(24 * 60 * 60 * 1000),
     })
     .prefault({}),
-  /** Source replacement plans (PHASE 08). In memory only; preview only — production replacement is disabled. */
+  /** Source replacement plans. In memory only; preview only — production replacement is disabled. */
   replacement: z
     .strictObject({
       maxPlans: z.int().min(1).max(32).default(8),
@@ -134,7 +133,7 @@ export const ConfigSchema = z.strictObject({
     .prefault({}),
   api: z
     .strictObject({
-      /** Legacy PHASE 01 field, accepted for compatibility; it enables nothing and disables nothing. */
+      /** Legacy field, accepted for compatibility; it enables nothing and disables nothing. */
       mode: z.literal("disabled").optional(),
       /** Bounded request time (no retry ever follows a timeout). */
       timeoutMs: z.int().min(1_000).max(120_000).default(30_000),
@@ -142,12 +141,12 @@ export const ConfigSchema = z.strictObject({
       maxResponseBytes: z.int().min(16 * 1024).max(16 * 1024 * 1024).default(1024 * 1024),
     })
     .prefault({}),
-  /** Owner activation policy (OD-016, OD-052). Defaults keep every execution path unavailable. */
+  /** Owner activation policy. Defaults keep every execution path unavailable. */
   activation: z
     .strictObject({
-      /** Durable value-free operation records and cross-process locks in ~/.config/localization-mcp/state (OD-016, BLK-009). */
+      /** Durable value-free operation records and cross-process locks in ~/.config/localization-mcp/state. */
       stateDirectory: z.enum(["DISABLED", "ENABLED"]).default("DISABLED"),
-      /** Production source-writer strategy (OD-052): DISABLED or in-place (ADR-012). ATOMIC_SAME_DIRECTORY is accepted as a value but every replacement is refused before any change (metadata safety, OD-058). */
+      /** Production source-writer strategy: DISABLED or in-place. ATOMIC_SAME_DIRECTORY is accepted as a value but every replacement is refused before any change (metadata safety). */
       sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]).default("DISABLED"),
     })
     .prefault({}),

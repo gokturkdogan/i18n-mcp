@@ -18,7 +18,7 @@ import { validateExtractionFully } from "./extraction.js";
 import { withSlot } from "./git-scope.js";
 
 /**
- * Translation & unique key drafting tools (PHASE 05, KEY_TRANSLATION_POLICY.md, MCP_TOOL_CONTRACTS §0e).
+ * Translation & unique key drafting tools (KEY_TRANSLATION_POLICY.md, MCP_TOOL_CONTRACTS).
  * The Cursor Agent proposes keys and English values; the server validates them deterministically against
  * fully revalidated evidence. Read-only: no source change, no API request, no AI-provider request.
  */
@@ -202,7 +202,7 @@ function logicalEntries(d: DraftRevision): Array<{ key: string; tr: string; en: 
 }
 
 /**
- * FULL draft validation (PHASE 05/06): sticky invalidation, full extraction/scope/profile revalidation, reservations
+ * FULL draft validation: sticky invalidation, full extraction/scope/profile revalidation, reservations
  * held, every validated key re-checked against the current index and HEAD-version evidence, post-check. Returns the
  * problems (empty = VALID). Does not invalidate; callers decide. Caller holds a slot.
  */

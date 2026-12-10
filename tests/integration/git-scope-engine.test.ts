@@ -6,7 +6,7 @@ import { createGitRunner } from "../../src/git/git-runner.js";
 import { collectScope, type ScopeEvidence } from "../../src/scope/scope-engine.js";
 import { fixtureRepo, isolatedGitHome, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 
-/** PHASE 02 Git state matrix (TEST_STRATEGY §3, brief §22.1) on synthetic repositories only. */
+/** Git state matrix on synthetic repositories only. */
 
 const cfg = ConfigSchema.parse({}).scope;
 const policy = { sourceExtensions: cfg.sourceExtensions, excludedDirectories: cfg.excludedDirectories, maxFileBytes: cfg.maxFileBytes };
@@ -149,8 +149,8 @@ describe("Git state matrix", () => {
     r.write("copy.html", content);
     r.git("add", "-A");
     const e = await scan(r);
-    // PHASE 02 hardening: a copy is a NEW UI context — whole-file ranges; the copy source and the
-    // (empty) ranges relative to it are kept as PHASE 04 evidence, never used to exclude new occurrences.
+    // Hardening: a copy is a NEW UI context — whole-file ranges; the copy source and the
+    // (empty) ranges relative to it are kept as extraction evidence, never used to exclude new occurrences.
     const copy = file(e, "copy.html");
     expect(copy).toMatchObject({ classification: "copied", baselinePath: null, wholeFile: true, copySource: { path: "list.html", rangesVsSource: [], precision: "exact" } });
     expect(copy?.ranges.map((r) => [r.kind, r.startLine, r.endLine])).toEqual([["added", 0, 30]]);
@@ -318,7 +318,7 @@ describe("Git state matrix", () => {
   });
 });
 
-describe("PHASE 02 hardening: hidden index flags", () => {
+describe("Hardening: hidden index flags", () => {
   it.each([
     ["assume-unchanged", "--assume-unchanged"],
     ["skip-worktree", "--skip-worktree"],
@@ -343,7 +343,7 @@ describe("PHASE 02 hardening: hidden index flags", () => {
   });
 });
 
-describe("PHASE 02 hardening: moves without git mv (OD-034)", () => {
+describe("Hardening: moves without git mv", () => {
   const page = (n: number) => Array.from({ length: 20 }, (_, i) => `<p>Satır ${n}-${i}</p>\n`).join("");
 
   it("exact filesystem move is a pure rename", async () => {
@@ -424,7 +424,7 @@ describe("PHASE 02 hardening: moves without git mv (OD-034)", () => {
   });
 });
 
-describe("PHASE 02 hardening: coarse diff never widens eligibility", () => {
+describe("Hardening: coarse diff never widens eligibility", () => {
   it("a file whose ranges cannot be resolved exactly is excluded RANGES_UNRESOLVED, never eligible", async () => {
     const before = Array.from({ length: 300 }, (_, i) => `<p>eski ${i}</p>\n`).join("");
     const r = repo({ "big.html": before, "small.html": BASE });
@@ -438,7 +438,7 @@ describe("PHASE 02 hardening: coarse diff never widens eligibility", () => {
   });
 });
 
-describe("PHASE 02 hardening: EOL normalization", () => {
+describe("Hardening: EOL normalization", () => {
   it("with core.autocrlf, a CRLF working copy is never omitted; it appears as raw changed ranges", async () => {
     const r = repo({ "a.html": "<p>a</p>\n<p>b</p>\n" });
     r.git("config", "core.autocrlf", "true");

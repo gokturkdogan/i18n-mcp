@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { addTagsFromInput, removeTag } from "../../src/payload/tags.js";
-import { PAYLOAD_DEMO_HELPERS } from "../../src/ui/payload-demo-logic.js";
-import { selectAllState, toggleAll, toggleBrand } from "../../src/ui/probe-logic.js";
+import { REVIEW_PAGE_HELPERS, selectAllState, toggleAll, toggleBrand } from "../../src/ui/page-shared.js";
 import { buildReviewHtml } from "../../src/ui/review-html.js";
 import { apiResultHeadline, displayedSelection, entryProblem, exportableJson, extractReviewSessionId, initialReviewState, nextReviewArguments, operationLines, reduceReview, REVIEW_FUNCTIONS, sendBlockedReason, visibleReplacement, type ReviewViewState } from "../../src/ui/review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "../../src/ui/review-view.js";
@@ -25,7 +24,7 @@ function serverState(over: Record<string, unknown> = {}) {
     reviewSessionId: SID,
     serverRevision: 1,
     appliedRequestRevision: 0,
-    build: { version: "0.7.0", phase: "PHASE 07", buildId: "x" },
+    build: { version: "0.7.0", buildId: "x" },
     repository: { name: "lumen-nuxt-shop", branch: "main" },
     scope: { eligibleFiles: 2 },
     extraction: { boundaryOccurrences: 3, selectedOccurrences: 3, coverage: "COMPLETE", partial: false },
@@ -43,7 +42,7 @@ function serverState(over: Record<string, unknown> = {}) {
     confirmationHistory: [],
     separation: { reviewConfirmation: "NOT_CONFIRMED" },
     directSubmission: { enabled: false, reasons: ["blocked"] },
-    sourceReplacement: { enabled: false, reason: "PHASE 08" },
+    sourceReplacement: { enabled: false, reason: "disabled" },
     ...over,
   };
 }
@@ -228,7 +227,7 @@ describe("REQ-UI-016 compact everyday review (AC-141)", () => {
     expect(entryProblem({ status: "UNRESOLVED", reasons: [{ code: "DYNAMIC_KEY_OVERLAP", detail: "x" }] })).toMatch(/may collide/);
     const st = (over: Record<string, unknown>) => ({ stale: null, plan: plan(["beymen"]), directSubmissionEnabled: false, directSubmissionReasons: [], selection: { brandIds: ["beymen"], tags: ["atlas"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: "" }, ...over }) as Parameters<typeof sendBlockedReason>[0];
     expect(sendBlockedReason(st({ directSubmissionEnabled: true }))).toBeNull();
-    expect(sendBlockedReason(st({ directSubmissionReasons: ["P7 Durable operation records and cross-process lock (owner storage policy, OD-016 / BLK-009): activation.stateDirectory is not ENABLED"] }))).toBe("Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.");
+    expect(sendBlockedReason(st({ directSubmissionReasons: ["P7 Durable operation records and cross-process lock (owner storage policy): activation.stateDirectory is not ENABLED"] }))).toBe("Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.");
     expect(sendBlockedReason(st({ directSubmissionReasons: ["P6 Direct mode with an allowlisted destination and authorized transport: not allowlisted"] }))).toMatch(/not authorized/);
     expect(sendBlockedReason(st({ plan: null, selection: { brandIds: [], tags: ["atlas"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: "" } }))).toBe("Select at least one store.");
     expect(sendBlockedReason(st({ stale: ["x"] }))).toMatch(/out of date/);
@@ -275,7 +274,7 @@ describe("REQ-UI-016 compact everyday review (AC-141)", () => {
   });
 });
 
-describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", () => {
+describe("REQ-UI-011 review page (construction, inert untrusted data)", () => {
   const html = buildReviewHtml();
 
   it("contains every section and control, embeds no repository data, loads nothing external, renders data as text only", () => {
@@ -294,7 +293,7 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
     expect(html).not.toMatch(/beymen\.com|Keşfet/);
     expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|<iframe/i);
     expect(html.match(/<script/gi)).toHaveLength(1);
-    const own = [REVIEW_VIEW_SCRIPT, ...[...PAYLOAD_DEMO_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString())].join("\n");
+    const own = [REVIEW_VIEW_SCRIPT, ...[...REVIEW_PAGE_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString())].join("\n");
     expect(own).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|import\(|window\.open|location\.(href|assign)/);
     // Repository-derived values are only ever assigned as text, never as markup.
     expect(own).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
@@ -312,7 +311,7 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
   });
 
   it("the inlined functions are self-contained and run in an isolated context exactly as in the page", () => {
-    const code = [...PAYLOAD_DEMO_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString()).join("\n");
+    const code = [...REVIEW_PAGE_HELPERS, ...REVIEW_FUNCTIONS].map((f) => f.toString()).join("\n");
     const out = runInNewContext(
       `${code}
       let s = reduceReview(initialReviewState(), { type: "native-result", params: { structuredContent: input } });
@@ -325,7 +324,7 @@ describe("REQ-UI-011 review page (ADR-024 construction; inert untrusted data)", 
   });
 });
 
-describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 08)", () => {
+describe("REQ-UI-013 source diff preview and stale handling in the view", () => {
   const replacement = { replacementPlanId: "r1", fingerprint: "a".repeat(64), eligibility: "ELIGIBLE", counts: { selected: 3, files: 1, replacements: 3, bindingAdditions: 0, blocked: 0 }, files: [{ path: "app/X.vue", replacements: 3, additions: 0, binding: "t (EXISTING_COMPOSER)", diff: "--- a/app/X.vue\n+++ b/app/X.vue\n-<p>x</p>\n+<p>{{ t('a.b.c') }}</p>\n<img src=x onerror=alert(1)>\n", diffTruncated: false }], blocked: [], coverageRestrictions: [], execution: { status: "DISABLED", blockers: ["R7 Production source replacement enabled: DISABLED"] } };
 
   it("shows the server's source diff only for the settled state and withdraws it while any change is pending", () => {
@@ -365,7 +364,7 @@ describe("REQ-UI-013 source diff preview and stale handling in the view (PHASE 0
   });
 });
 
-describe("REQ-UI-014 operation status and recovery section (PHASE 09)", () => {
+describe("REQ-UI-014 operation status and recovery section", () => {
   const op = (state: string, over: Record<string, unknown> = {}) => ({ operationId: "op-1", state, terminal: ["COMPLETED", "RECOVERY_REQUIRED", "BLOCKED", "STALE", "CANCELLED"].includes(state), workflowMode: "MANUAL_EXPORT", currentPlan: true, payloadSha256: "a".repeat(64), replacementPlanId: "rp-1", replacementFingerprint: "f".repeat(64), remote: { outcome: "INCOMPLETE", origin: "DIRECT_RESPONSE", expected: 6, confirmed: 4, missingOrMismatched: 2, unresolved: 0 }, replacement: { status: "PARTIAL", affectedFiles: 2, written: 1, failed: 1, notAttempted: 0 }, recoveryRequired: state === "RECOVERY_REQUIRED", blockers: [], ...over });
 
   it("never presents unknown, partial, in-progress or recovery states as a success; confirmed responses never claim creation; pasted evidence and historical payloads are labelled", () => {

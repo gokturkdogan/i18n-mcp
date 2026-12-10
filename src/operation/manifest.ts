@@ -4,11 +4,11 @@ import { sha256 } from "../scope/source-text.js";
 import { OPERATION_STATES } from "./model.js";
 
 /**
- * Recovery manifest (PHASE 09 §13) — minimal, strict, bounded, checksummed.
+ * Recovery manifest — minimal, strict, bounded, checksummed.
  *
  * Contains identities, hashes, relative paths and outcome summaries only: no localization values, no JSON body, no
  * source contents, no environment, no credentials. It is NEVER an authorization and its paths are never executed or
- * used outside the path guard. Storage: in memory unless the OWNER enables `activation.stateDirectory` (OD-016), in
+ * used outside the path guard. Storage: in memory unless the OWNER enables `activation.stateDirectory`, in
  * which case the same codec is written to the private state directory (`state-dir.ts`) and every execution saves its
  * in-progress record BEFORE mutating (write-ahead). Version 2: the remote summary reflects bulkupsert responses.
  */

@@ -68,7 +68,7 @@ export async function connectHarness(options: HarnessOptions = {}) {
     client,
     server,
     observations,
-    /** In-process tool context (stores) for synthetic PHASE 08 writer tests only. */
+    /** In-process tool context (stores) for synthetic writer tests only. */
     context,
     logLines,
     close: async (): Promise<void> => {

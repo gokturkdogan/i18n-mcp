@@ -8,7 +8,7 @@ import { connectHarness, PROJECT_ROOT } from "../helpers/harness.js";
 import { createTempRepo, makeTempDir, snapshotRepo } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 12.2 — the single native MCP prompt `localization` (REQ-PRM-001, AC-142). Protocol-level evidence only (official
+ * The single native MCP prompt `localization` (REQ-PRM-001, AC-142). Protocol-level evidence only (official
  * SDK client in process; raw JSON-RPC against the compiled server): it proves discovery and retrieval, not that any IDE
  * shows a slash command or that an agent follows the text.
  */
@@ -30,7 +30,7 @@ describe("Native MCP prompt `localization` (AC-142)", { timeout: 60_000 }, () =>
     expect(got.description).toBe(LOCALIZATION_PROMPT.description);
     expect(got.messages).toEqual([{ role: "user", content: { type: "text", text: localizationPromptText() } }]);
     await expect(h.client.getPrompt({ name: "localize" })).rejects.toThrow();
-    // Still exactly the 41 tools; the prompt is not a tool.
+    // The tool count is unchanged; the prompt is not a tool.
     expect((await h.client.listTools()).tools).toHaveLength(TOOL_INFO.length);
   });
 

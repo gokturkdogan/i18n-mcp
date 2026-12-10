@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { devNull } from "node:os";
 
 /**
- * Hardened, read-only Git runner (GIT_SCOPE_POLICY.md §4, ADR-033).
+ * Hardened, read-only Git runner (GIT_SCOPE_POLICY.md §4).
  *
  * - execFile with an argument array; never a shell (REQ-SEC-002).
  * - Narrow subcommand allowlist; `config`, `ls-files` and `version` are
@@ -17,12 +17,12 @@ import { devNull } from "node:os";
  *   in-tree attribute source and (b) explicit neutralization of every filter
  *   driver configured for the repository, so no attribute source (in-tree,
  *   .git/info/attributes, core.attributesFile, system) can run a clean/smudge/
- *   process filter (PHASE 02 hardening evidence, GIT_SCOPE_POLICY §4.3).
+ *   process filter (GIT_SCOPE_POLICY §4.3).
  * - Sanitized environment; bounded output and execution time.
  * - Minimum version + feature probe before the first call (fail closed).
  */
 
-// `diff-index` (plumbing) is used instead of porcelain `diff`: in PHASE 02 testing, `git diff HEAD`
+// `diff-index` (plumbing) is used instead of porcelain `diff`: testing, `git diff HEAD`
 // rewrote .git/index (same bytes, new mtime) even with --no-optional-locks; diff-index did not.
 export const ALLOWED_SUBCOMMANDS = new Set(["rev-parse", "symbolic-ref", "status", "diff-index", "cat-file", "check-ignore", "ls-files", "config", "version"]);
 const ATTRIBUTE_SENSITIVE = new Set(["status", "diff-index"]);
@@ -35,7 +35,7 @@ const EXACT_ARGS: Record<string, readonly string[]> = {
 const FORBIDDEN_OPTION = /^(--output|--ext-diff|--textconv|--exec-path|--upload-pack|--receive-pack|--open-files-in-pager|--paginate|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|-c$|-C$|-O)/;
 const FILTER_OVERRIDE = /^filter\.[^=\n\0]+\.(clean|smudge|process)=$|^filter\.[^=\n\0]+\.required=false$/;
 
-/** Lowest Git version on which the engine has been verified (OD-032). */
+/** Lowest Git version on which the engine has been verified. */
 export const MINIMUM_GIT_VERSION = "2.54.0";
 
 const ENV_ALLOWLIST = ["PATH", "Path", "HOME", "USERPROFILE", "SystemRoot", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP", "PATHEXT"];

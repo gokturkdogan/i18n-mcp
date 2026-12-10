@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { WorkflowMode } from "../payload/plan-identity.js";
 
 /**
- * Server-owned review sessions (PHASE 07, UI_SPECIFICATION §2a). A session correlates ONE MCP Apps review view with
+ * Server-owned review sessions (UI_SPECIFICATION). A session correlates ONE MCP Apps review view with
  * authoritative server state: the eligibility boundary (candidate IDs at opening), the current extraction / draft /
  * payload plan, the developer's brand, tag, mode and endpoint selection, the last proposals per candidate and the
  * review confirmation. The view is presentation only; every change goes through validated server operations.
@@ -26,7 +26,7 @@ export interface ReviewConfirmation {
   expiresAt: string;
   status: "CONFIRMED" | "INVALIDATED" | "EXPIRED";
   invalidatedReason: string | null;
-  /** Replacement plan (source diff) fingerprint bound by this confirmation (PHASE 08), null when no diff existed. */
+  /** Replacement plan (source diff) fingerprint bound by this confirmation, null when no diff existed. */
   replacementFingerprint: string | null;
 }
 
@@ -51,7 +51,7 @@ export interface ReviewSession {
   confirmation: ReviewConfirmation | null;
   confirmationHistory: ReviewConfirmation[];
   pendingConfirmation: boolean;
-  /** Set permanently when the review's evidence became stale (PHASE 08 hardening): the review then only reports. */
+  /** Set permanently when the review's evidence became stale: the review then only reports. */
   stale: string[] | null;
 }
 

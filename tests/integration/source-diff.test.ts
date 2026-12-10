@@ -10,7 +10,7 @@ import { isolatedGitHome, snapshotRepo, type FixtureRepo } from "../helpers/temp
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
- * PHASE 08 over MCP: exact replacement plans (source diffs) from current payload plans on SYNTHETIC Nuxt repositories.
+ * Over MCP: exact replacement plans (source diffs) from current payload plans on SYNTHETIC Nuxt repositories.
  * Production tools only prepare, show and validate; nothing is written (the repository snapshot proves it).
  */
 
@@ -35,7 +35,7 @@ const PD = "app/components/product/ProductDetail.vue";
 const BRIEF_KEYS: Record<string, [string, string]> = { "Ücretsiz Kargo": ["productDetail.delivery.freeShipping", "Free Shipping"], Keşfet: ["productDetail.actions.discover", "Discover"], "Ürün Ara": ["productDetail.search.placeholder", "Search products"] };
 const briefChange = (repo: FixtureRepo): void => repo.write(PD, (REPLACE_BASELINE[PD] as string).replace("    <p>Ürün Açıklaması</p>\n", '    <p>Ürün Açıklaması</p>\n    <p>Ücretsiz Kargo</p>\n    <button>Keşfet</button>\n    <input placeholder="Ürün Ara">\n'));
 
-describe("PHASE 08 source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => {
+describe("Source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => {
   it("AC-076 exact localization-only diff: two text nodes and one attribute replaced, existing expressions byte-identical, existing binding reused, nothing written", async () => {
     const h = await harness();
     const repo = track(replaceRepo());
@@ -304,7 +304,7 @@ describe("PHASE 08 source diffs (AC-076…AC-082)", { timeout: 120_000 }, () => 
   });
 });
 
-describe("AC-139 approved OD-059 WARN_ONLY end to end (production default)", { timeout: 120_000 }, () => {
+describe("AC-139 approved WARN_ONLY end to end (production default)", { timeout: 120_000 }, () => {
   it("AC-139 an unbounded dynamic key expression alone no longer blocks: keys are LOCALLY_VALIDATED with a visible warning; JSON, export and the source diff are prepared; the review confirmation names the residual collision risk", async () => {
     expect(UNBOUNDED_DYNAMIC_KEY_POLICY).toBe("WARN_ONLY");
     const h = await harness();

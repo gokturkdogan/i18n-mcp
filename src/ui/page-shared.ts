@@ -1,28 +1,16 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { DIAGNOSTIC_NOTICE } from "../diagnostics/brand-fixture.js";
-import { STARTUP_BUILD } from "../build-info.js";
-import { CURRENT_PHASE, SERVER_VERSION } from "../version.js";
-import { PROBE_LOGIC_FUNCTIONS } from "./probe-logic.js";
-import { VIEW_SCRIPT } from "./app-probe-view.js";
+import { addTagsFromInput, removeTag, tagLimits, tagProblem } from "../payload/tags.js";
 
 /**
- * Assembles the self-contained HTML for the PHASE 01 MCP Apps compatibility
- * probe (ADR-024).
- *
- * - The official `App` class from @modelcontextprotocol/ext-apps
- *   (`app-with-deps`, a self-contained ES module) is inlined. Its single
- *   trailing `export{…}` statement is rewritten into a local binding, so no
- *   CDN, bundler or hand-written protocol code is needed.
- * - View logic is inlined from probe-logic.ts via toString(), so the
- *   unit-tested functions are the functions the view runs.
- * - The page embeds NO brand or translation data (FIX-001): the view must
- *   obtain server-held state, natively from the tool result or through the
- *   session-correlated state fetch, and reports which mechanism worked.
- * - No external scripts, styles, fonts or network access.
+ * Shared building blocks of the self-contained review page (MCP Apps, no external resources):
+ * - the official `App` class from @modelcontextprotocol/ext-apps (`app-with-deps`) is inlined; its trailing
+ *   `export{…}` statement is rewritten into a local binding, so no CDN, bundler or hand-written protocol code is needed;
+ * - the base stylesheet (light/dark via CSS variables, overridable by the host theme);
+ * - small pure helpers that are inlined into the page via Function.prototype.toString() (they must not reference
+ *   imports other than the functions listed in REVIEW_PAGE_HELPERS).
  */
 
-export const APP_PROBE_URI = "ui://localization-mcp/compatibility-probe";
 const APP_BINDING = "__LocalizationMcpApp";
 
 export function transformAppBundle(source: string): string {
@@ -85,54 +73,27 @@ ul.checks li { padding: 1px 0; }
 .pending { color: var(--muted); font-weight: 600; }
 `;
 
-export function buildAppProbeHtml(): string {
-  const logic = PROBE_LOGIC_FUNCTIONS.map((fn) => fn.toString()).join("\n");
+// ---------- store selection (inlined into the page)
+export type SelectAllState = "none" | "partial" | "all";
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Localization MCP — Compatibility Test</title>
-<style>${STYLES}</style>
-</head>
-<body>
-<h1>Localization MCP — Compatibility Test</h1>
-<p class="notice" role="note">${escapeHtml(DIAGNOSTIC_NOTICE)}</p>
-<p class="muted">Host capability probe with synthetic data. This is not the localization review interface.</p>
-<p class="mono" id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
-<p class="mono" id="state-build">Server state build: not loaded</p>
-<p id="status" class="mono" aria-live="polite"></p>
-
-<h2>Host checks</h2>
-<ul class="checks" id="checks" aria-live="polite"></ul>
-
-<h2>Target brands (synthetic)</h2>
-<label><input type="checkbox" id="select-all" aria-describedby="brand-summary" disabled> <strong>Select All</strong></label>
-<div class="brands" id="brands"></div>
-<p id="brand-summary" class="mono"></p>
-
-<h2>Synthetic translation</h2>
-<table><thead><tr><th>Key (synthetic)</th><th>tr</th><th>en</th></tr></thead>
-<tbody><tr><td class="mono" id="t-key">—</td><td id="t-tr">—</td><td id="t-en">—</td></tr></tbody></table>
-
-<h2>Synthetic request body preview (never sent)</h2>
-<pre id="payload" aria-label="Synthetic request body preview"></pre>
-
-<h2>Action</h2>
-<label><input type="checkbox" id="request-confirmation"> Also ask the host to show a harmless confirmation dialog</label>
-<p><button id="run" type="button" disabled>Run Compatibility Test</button> <span id="run-hint" class="muted"></span></p>
-
-<h2>Result</h2>
-<p id="result-note" class="muted"></p>
-<pre id="result" aria-live="polite">No test run yet.</pre>
-
-<script type="module">
-${loadInlinedAppBundle()}
-${logic}
-${VIEW_SCRIPT}
-</script>
-</body>
-</html>
-`;
+export function selectAllState(selectedCount: number, total: number): SelectAllState {
+  if (selectedCount <= 0) return "none";
+  if (selectedCount >= total) return "all";
+  return "partial";
 }
+
+/** Toggles one brand. Result is always in registry order and contains only known IDs. */
+export function toggleBrand(selected: readonly string[], id: string, allIds: readonly string[]): string[] {
+  if (!allIds.includes(id)) return allIds.filter((x) => selected.includes(x));
+  const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+  return allIds.filter((x) => next.includes(x));
+}
+
+/** Select All: from none or partial selects all; from all clears all. */
+export function toggleAll(selected: readonly string[], allIds: readonly string[]): string[] {
+  const allSelected = allIds.every((x) => selected.includes(x));
+  return allSelected ? [] : [...allIds];
+}
+
+/** Pure helpers inlined into the review page (store selection and tag editing). */
+export const REVIEW_PAGE_HELPERS = [selectAllState, toggleBrand, toggleAll, tagLimits, tagProblem, addTagsFromInput, removeTag];

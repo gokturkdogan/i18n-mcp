@@ -1,5 +1,5 @@
 /**
- * Parser for the ACTUAL bulkupsert success response (owner-supplied contract, activation milestone; API_CONTRACT §2.3).
+ * Parser for the ACTUAL bulkupsert success response (owner-supplied contract, API_CONTRACT).
  *
  *   { "data": { "upsertedDataList": [ { "key", "storeId", "tenantId", "createTime", "lastModifiedId", "tags": [..],
  *                                        "values": [ { "value", "languageCode", "id" } ], "id" } ] },

@@ -25,7 +25,7 @@ describe("Static capability guards (activation: exactly the authorized execution
       else expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
       expect(text, file).not.toMatch(/from\s+["']node:(tls|dgram|http2)["']/);
       expect(text, file).not.toMatch(/XMLHttpRequest|WebSocket|EventSource/);
-      // PHASE 03.1 (owner requirement): the owner-provided default TEST endpoint is displayed as an editable
+      // (owner requirement): the owner-provided default TEST endpoint is displayed as an editable
       // default. It may appear exactly once, as this exact constant, in src/payload/endpoint.ts only — a file
       // that itself contains no network code (checked above). Every other source file stays free of Beymen hosts.
       const occurrences = text.match(/beymen\.com/gi) ?? [];
@@ -48,7 +48,7 @@ describe("Static capability guards (activation: exactly the authorized execution
     expect("restrict it to the current user (chmod 600)").not.toMatch(writeApis);
     expect(SOURCES.length).toBeGreaterThan(10);
     // The guarded writer is the ONLY module allowed write primitives for target repositories (CLAUDE.md: "writes only
-    // through the replacement engine"); the state-directory module (OD-016) may write ONLY inside its private state
+    // through the replacement engine"); the state-directory module may write ONLY inside its private state
     // directory. Write-capable open flags count as write primitives.
     const WRITER = join("src", "replace", "writer.ts");
     const STATE_DIR = join("src", "operation", "state-dir.ts");
@@ -100,7 +100,7 @@ describe("Static capability guards (activation: exactly the authorized execution
   it("allowlists only read-only Git subcommands", () => {
     const runner = SOURCES.find((s) => s.file.endsWith(join("git", "git-runner.ts")))?.text ?? "";
     const allowlist = /ALLOWED_SUBCOMMANDS = new Set\(\[([^\]]*)\]\)/.exec(runner)?.[1];
-    // PHASE 02 extended the allowlist with read-only subcommands only (GIT_SCOPE_POLICY §4).
+    // Extended the allowlist with read-only subcommands only (GIT_SCOPE_POLICY §4).
     expect(allowlist?.replace(/\s/g, "")).toBe('"rev-parse","symbolic-ref","status","diff-index","cat-file","check-ignore","ls-files","config","version"');
     for (const mutating of ["add", "commit", "push", "pull", "fetch", "stash", "reset", "restore", "checkout", "switch", "clean", "rebase", "merge", "gc", "update-index", "apply", "rm", "mv", "hash-object", "write-tree"]) {
       expect(checkGitArgs([mutating])).toMatch(/not allowlisted/);
@@ -136,13 +136,12 @@ describe("runtime side effects", () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
 
-  it("a full probe session, including an ACCEPTED confirmation, changes nothing in the target repository or its index", async () => {
+  it("diagnostics and read-only workflow tools change nothing in the target repository or its index", async () => {
     repo = createTempRepo();
     const before = snapshotRepo(repo.root);
     const h = await connectHarness({
       clientCapabilities: { elicitation: { form: {} }, roots: {} },
       setup: (client) => {
-        client.setRequestHandler("elicitation/create", () => Promise.resolve({ action: "accept", content: { confirmDiagnostic: true } } as never));
         client.setRequestHandler("roots/list", () => Promise.resolve({ roots: [] }));
       },
     });
@@ -151,18 +150,9 @@ describe("runtime side effects", () => {
       await h.client.callTool({ name: "localization_get_capabilities", arguments: {} });
       const ws = structured(await h.client.callTool({ name: "localization_probe_workspace", arguments: { workspacePath: repo.root } }));
       expect(ws).toMatchObject({ resolution: { status: "resolved" } });
-      const approval = structured(await h.client.callTool({ name: "localization_probe_approval", arguments: {} }));
-      expect(approval).toMatchObject({ outcome: "accepted", authorization: "none", mutationPathExists: false });
-      const { probeSessionId } = structured(await h.client.callTool({ name: "localization_probe_app", arguments: {} }));
-      await h.client.callTool({ name: "localization_probe_app_state", arguments: { probeSessionId } });
-      const action = structured(
-        await h.client.callTool({
-          name: "localization_probe_app_action",
-          arguments: { probeSessionId, selectedBrandIds: ["beymen", "beymen-club", "beymen-beauty", "network", "divarese"], requestConfirmation: true },
-        }),
-      );
-      expect(action).toMatchObject({ apiRequestSent: false, repositoryModified: false, confirmation: { outcome: "accepted" } });
-      // Accepted confirmations leave the server's mutation status unchanged.
+      await h.client.callTool({ name: "localization_scan_git_scope", arguments: { workspacePath: repo.root, useRoots: false } });
+      await h.client.listPrompts();
+      await h.client.getPrompt({ name: "localization" });
       expect(structured(await h.client.callTool({ name: "localization_health", arguments: {} }))).toMatchObject({
         mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" },
       });

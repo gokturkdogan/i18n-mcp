@@ -17,7 +17,7 @@ import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "..
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
- * PHASE 10 §5–§14 — complete synthetic end-to-end workflow over the MCP protocol, with the official MCP Apps AppBridge
+ * Complete synthetic end-to-end workflow over the MCP protocol, with the official MCP Apps AppBridge
  * playing the host of the real review application and form elicitation playing the host dialog. The repository is the
  * synthetic "Atelier Nuxt" fixture; expected results are hand-written (tests/helpers/e2e-fixture.ts). Remote submission,
  * read-back and the source write run ONLY through the test-only synthetic harness with test-granted single-use
@@ -140,7 +140,7 @@ const proposalsFor = (candidates: Array<{ candidateId: string; tr: string; conte
     return { candidateId: c.candidateId, key, en };
   });
 
-describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { timeout: 600_000 }, () => {
+describe("Complete synthetic end-to-end workflow (AC-111…AC-114)", { timeout: 600_000 }, () => {
   it("AC-111 happy path: scope → profile → extraction → draft → Agent proposals → real review app (edit, narrow, brands, tags) → exact JSON → source diff → host confirmation → synthetic direct submission → per-record verification → guarded write → exact final source, Git untouched → historical JSON", async () => {
     let n = 0;
     const answers = [() => ({ action: "decline" }), () => ({ action: "cancel" }), acceptAll];
@@ -245,7 +245,7 @@ describe("PHASE 10 complete synthetic end-to-end workflow (AC-111…AC-114)", { 
     expect(plan.counts).toMatchObject({ logicalKeys: 10, brands: 2, records: 20, languageValues: 40 });
 
     // 15 The review's own source diff (server-prepared for the current plan): every selected occurrence has an exact edit;
-    // the rule-driven binding (OD-053) adds `t` in PromoBanner. Read-only retrieval — preparing another diff would supersede it.
+    // the rule-driven binding adds `t` in PromoBanner. Read-only retrieval — preparing another diff would supersede it.
     expect(st.replacement?.eligibility).toBe("ELIGIBLE");
     expect(st.replacement?.files.find((f) => f.path === "app/components/promo/PromoBanner.vue")?.binding).toBe("t (ADDED_COMPOSER)");
     const diff = await call<DiffResult>(h, "localization_get_source_diff", { replacementPlanId: st.replacement?.replacementPlanId });

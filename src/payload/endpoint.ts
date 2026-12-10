@@ -1,17 +1,15 @@
 /**
- * Localization API endpoint model (PHASE 03.1, API_CONTRACT.md §6).
+ * Localization API endpoint model (API_CONTRACT.md).
  *
  * Four separate questions, never conflated:
  *   1. editable input  — any text the user typed (may be empty in Manual Export Mode);
  *   2. syntax          — a well-formed absolute http(s) URL without credentials or fragment;
- *   3. local allowlist — the canonical URL is on the COMPILED-IN allowlist (API_CONTRACT §6):
- *                        in PHASE 03.1 only the owner-provided default. Tool input, repository
- *                        content, configuration files and the agent cannot extend it (how further
- *                        destinations get authorized is OD-041, PHASE 06);
- *   4. execution       — only via the host-confirmed execution tool under the owner activation policy (activation milestone).
+ *   3. local allowlist — the canonical URL is the compiled-in owner default or listed in the owner-controlled
+ *                        destinations file (API_CONTRACT); tool input, repository content and the agent cannot extend it;
+ *   4. execution       — only via the host-confirmed execution tool under the owner activation policy.
  *
- * Pure parsing only (WHATWG URL): no DNS lookup, connection, HEAD request or
- * any other network activity. There is no HTTP client in this code base.
+ * Pure parsing only (WHATWG URL): no DNS lookup, connection, HEAD request or any other network activity. Network
+ * access lives only in `src/api/http-transport.ts`.
  */
 
 /**
@@ -19,9 +17,6 @@
  * This file is the only place in src/ allowed to name this host (static test in side-effects.test.ts).
  */
 export const DEFAULT_LOCALIZATION_ENDPOINT = "http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert";
-
-/** Future request contract (not implemented): method and headers. */
-export const FUTURE_REQUEST_CONTRACT = Object.freeze({ method: "POST", headers: Object.freeze({ accept: "*/*", "Content-Type": "application/json" }), body: "the exported JSON array" });
 
 export const MAX_ENDPOINT_LENGTH = 2048;
 
@@ -54,43 +49,7 @@ export function validateEndpointSyntax(input: string): EndpointSyntax {
   if (url.hostname === "") reasons.push("missing host");
   if (reasons.length > 0) return { status: "INVALID", reasons };
   const warnings: string[] = [];
-  if (url.protocol === "http:") warnings.push("plain HTTP: transport safety policy unresolved (BLK-005, OD-010)");
+  if (url.protocol === "http:") warnings.push("plain HTTP: allowed only for an authorized destination");
   if (url.search !== "") warnings.push("query string present");
   return { status: "VALID_SYNTAX", canonical: url.href, scheme: url.protocol === "https:" ? "https" : "http", host: url.hostname, canonicalDiffersFromInput: url.href !== input, warnings };
-}
-
-export interface EndpointAssessment {
-  input: string;
-  syntax: EndpointSyntax;
-  isDefault: boolean;
-  locallyAllowlisted: boolean;
-  approvedForLiveExecution: false;
-  liveExecutionBlockers: string[];
-  networkActivity: "none";
-}
-
-/** Compiled-in allowlist (canonical URLs). `additional` exists for tests and a future owner-approved mechanism (OD-041); production code passes none. */
-export function effectiveAllowlist(additional: readonly string[] = []): string[] {
-  const out = new Set<string>();
-  for (const u of [DEFAULT_LOCALIZATION_ENDPOINT, ...additional]) {
-    const s = validateEndpointSyntax(u);
-    if (s.status === "VALID_SYNTAX") out.add(s.canonical);
-  }
-  return [...out];
-}
-
-export function assessEndpoint(input: string, allowlist: readonly string[]): EndpointAssessment {
-  const syntax = validateEndpointSyntax(input);
-  const canonical = syntax.status === "VALID_SYNTAX" ? syntax.canonical : null;
-  return {
-    input,
-    syntax,
-    isDefault: input === DEFAULT_LOCALIZATION_ENDPOINT,
-    locallyAllowlisted: canonical !== null && allowlist.includes(canonical),
-    approvedForLiveExecution: false,
-    liveExecutionBlockers: [
-      "this synthetic demo never sends anything: execution exists only for a prepared localization operation (localization_execute_api_submission) with a host-confirmed, single-use authorization",
-    ],
-    networkActivity: "none",
-  };
 }

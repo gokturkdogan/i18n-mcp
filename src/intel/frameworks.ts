@@ -7,7 +7,7 @@ import { sanitizeExcerpt } from "./rules.js";
  * (REPOSITORY_INTELLIGENCE §5–§6): package.json parsed as JSON data, framework
  * configuration file NAMES (never loaded or executed), source extensions and
  * import specifiers. Declared versions are ranges from manifests, not verified
- * installed versions. Detection never implies extraction support (PHASE 04).
+ * installed versions. Detection never implies extraction support.
  */
 
 export type FrameworkId = "react" | "next" | "angular" | "vue" | "nuxt" | "svelte" | "sveltekit" | "solid" | "preact" | "astro" | "lit" | "plain-html-js";
@@ -245,7 +245,7 @@ export function detectFrameworks(manifests: readonly ManifestInput[], configPath
     applications,
     configFiles,
     installedVersionsVerified: false,
-    extractionSupport: "html@1 (.html, .htm); vue-sfc@1 (.vue templates). Other detected frameworks have no extraction adapter (BLK-008).",
+    extractionSupport: "html@1 (.html, .htm); vue-sfc@1 (.vue templates). Other detected frameworks have no extraction adapter.",
     nuxt: [],
     mechanisms: [...mechanisms.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.id < b.id ? -1 : 1)),
   };

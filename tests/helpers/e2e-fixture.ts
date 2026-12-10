@@ -1,13 +1,13 @@
 import { fixtureRepo, type FixtureRepo } from "./temp-repo.js";
 
 /**
- * PHASE 10 end-to-end fixture "Atelier Nuxt" — a SYNTHETIC Vue 3 / Nuxt 4 / @nuxtjs/i18n project written from scratch
+ * End-to-end fixture "Atelier Nuxt" — a SYNTHETIC Vue 3 / Nuxt 4 / @nuxtjs/i18n project written from scratch
  * (no company code, endpoints or credentials). One bounded repository covering every §5 case. The EXPECTED inventory and
  * EXPECTED final sources below are written by hand from EXTRACTION_POLICY §7 and REPLACEMENT_POLICY — not captured from
  * the implementation.
  *
  * Case map (path → what it demonstrates):
- * - .cursor/rules/i18n.mdc: dot-separated camelCase keys (repository-wide) + "use t from useI18n() instead of $t" (OD-053).
+ * - .cursor/rules/i18n.mdc: dot-separated camelCase keys (repository-wide) + "use t from useI18n() instead of $t".
  * - .cursor/rules/checkout.mdc: component-specific rule — checkout keys start with `checkout`.
  * - checkout/CheckoutSummary.vue (STAGED): existing ALIASED binding `translate`; new text identical to new text elsewhere
  *   ("Kargo Bedava"); COPIED text whose original survives in ProductCard ("Stokta Var").
@@ -209,7 +209,7 @@ export const E2E_ROWS: Array<[string, string, string]> = [
   ["promoBanner.info.limitedTime", "Sınırlı Süre", "Limited Time"],
 ];
 
-/** Owner brand contract (PHASE 10 §10) as [brandId, tenantId, storeId]. */
+/** Owner brand contract as [brandId, tenantId, storeId]. */
 export const BRAND_CONTRACT: Array<[string, number, number]> = [
   ["beymen", 1, 1],
   ["beymen-club", 1, 2],

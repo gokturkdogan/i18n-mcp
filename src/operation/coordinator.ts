@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 /**
- * Repository-level operation coordination (PHASE 09 §12).
+ * Repository-level operation coordination.
  *
  * In-process only: one holder per canonical repository identity (Git common directory), explicit acquisition with a
  * random owner token and explicit release by that token; no expiry, no stealing, no caller-supplied lock paths, no files
  * anywhere (in particular none in the target repository and no Git lock files). A crash releases everything because the
  * state dies with the process. Cross-process coordination (two MCP server processes on the same repository) is NOT
- * established: it would need owner-local lock files in an approved state directory (OD-016) — recorded as BLK-009.
+ * established: it would need owner-local lock files in an approved state directory — recorded as.
  * A lock never prevents editors or other processes from changing files: write-boundary identity checks stay mandatory.
  */
 

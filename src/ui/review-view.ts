@@ -1,5 +1,5 @@
 /**
- * Browser-side script of the compact localization review (PHASE 07, activation, PHASE 12.1). Plain JavaScript; every
+ * Browser-side script of the compact localization review. Plain JavaScript; every
  * state transition goes through the unit-tested `reduceReview`. Server calls: localization_update_review (validated
  * changes, correlated by review session ID and strictly increasing request revisions; key/English edits are validated
  * automatically after a short pause or when the field loses focus), localization_confirm_review (host dialog), and the

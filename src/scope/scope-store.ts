@@ -9,7 +9,7 @@ import { sha256 } from "./source-text.js";
  * fingerprint — deterministic SHA-256 over the canonical JSON of the scope
  *               evidence (no IDs, no timestamps): identical evidence ⇒
  *               identical fingerprint. Protects scope identity only; it is not
- *               the PHASE 06 execution-plan hash.
+ *               the payload plans execution-plan hash.
  *
  * Snapshots are deep-frozen, held in bounded memory, expire after a TTL and
  * are never updated: a changed repository requires a NEW scan.

@@ -4,20 +4,19 @@ import { validateTags, type TagRejection } from "./tags.js";
 
 /**
  * Deterministic, side-effect-free `bulkupsert` payload builder
- * (API_CONTRACT.md §2, BRAND_REGISTRY.md §4). The ONLY payload generator:
- * the payload demo, the compatibility probe's server action and the future
- * PHASE 06 client all use it.
+ * (API_CONTRACT.md, BRAND_REGISTRY.md). The ONLY payload generator: payload
+ * plans, the review and the API client all use its output.
  *
  * - one record per (logical entry × selected brand); entries in input order,
  *   brands in registry order (independent of selection order);
  * - exact field names and order: key, storeId, tenantId, lastModifiedId, tag, values[tr, en];
  * - keys and values are never normalized or rewritten; invalid input is
  *   rejected with reasons, never truncated or repaired;
- * - schema validity only: repository collisions (PHASE 03/05) are NOT established here; the remote API upserts
- *   (existing remote records may be updated — owner decision, activation brief §4.1).
+ * - schema validity only: repository collisions are NOT established here; the remote API upserts
+ *   (existing remote records may be updated).
  */
 
-/** Owner-confirmed default (activation brief §4.4, resolves BLK-006/OD-005): lastModifiedId 0. */
+/** Owner-confirmed default: lastModifiedId 0. */
 export const DEFAULT_LAST_MODIFIED_ID = 0;
 
 export const PAYLOAD_LIMITS = Object.freeze({ maxEntries: 1_000, maxKeyLength: 512, maxValueLength: 4_000, maxPayloadBytes: 4 * 1024 * 1024 });

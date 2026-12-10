@@ -6,7 +6,7 @@ import { fixtureRepo, isolatedGitHome, snapshotRepo, type FixtureRepo } from "..
 import { applyDraftChangeSet, applyNuxtChangeSet, nuxtDraftRepo, nuxtRepo } from "../helpers/vue-fixture.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
-/** PHASE 05 over MCP: translation drafts, Agent proposals (synthetic), key validation and reservations. */
+/** Over MCP: translation drafts, Agent proposals (synthetic), key validation and reservations. */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -107,7 +107,7 @@ async function draftFixture(config: Record<string, unknown> = {}) {
 }
 
 // Multi-step workflows: every step fully revalidates Git scope, profile and extraction; allow for parallel-suite load.
-describe("PHASE 05 translation drafts — synthetic Nuxt project (AC-050…AC-055)", { timeout: 90_000 }, () => {
+describe("Translation drafts — synthetic Nuxt project (AC-050…AC-055)", { timeout: 90_000 }, () => {
   it("AC-050 prepare: only eligible extraction candidates, authoritative Turkish values, bounded context, rules, no Agent-side data", async () => {
     const f = await draftFixture();
     expect(f.prepared.sc.draftStatus).toBe("CREATED");

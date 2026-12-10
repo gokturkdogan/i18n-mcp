@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { LOCALIZATION_PROMPT, localizationPromptText } from "../workflow/localization-workflow.js";
 
 /**
- * Registers the single native MCP prompt `localization` (PHASE 12.2): no arguments; prompts/list and prompts/get only
+ * Registers the single native MCP prompt `localization`: no arguments; prompts/list and prompts/get only
  * return the canonical workflow text — retrieval reads no repository, calls no tool, changes no state and authorizes
  * nothing. Running the workflow is the host agent's job, through the existing tools and their unchanged safeguards.
  */

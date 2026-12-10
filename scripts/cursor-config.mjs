@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints the Cursor MCP configuration ENTRY for this installation (PHASE 11). It writes NOTHING: no Cursor
+// Prints the Cursor MCP configuration ENTRY for this installation. It writes NOTHING: no Cursor
 // configuration, no repository, no state. Merge the printed "localization-mcp" entry into ~/.cursor/mcp.json by hand,
 // keeping every other server (e.g. Figma) unchanged. Diagnostics go to stderr; stdout carries only the JSON fragment.
 //

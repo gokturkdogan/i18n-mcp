@@ -12,14 +12,14 @@ import type { PayloadPlan } from "../payload/plan-store.js";
 import { evaluateReplacementGate } from "../replace/prerequisites.js";
 import type { ReplacementPlan } from "../replace/store.js";
 import { runHostConfirmation, unboundedDynamicKeyRisk, type HostConfirmationField } from "../review/confirmation.js";
-import { elicitFromContext } from "./approval-probe.js";
+import { elicitFromContext } from "../diagnostics/elicitation.js";
 import { activationPolicy, guarded, requireValidConfig, textAndStructured, type ToolContext } from "./context.js";
 import { withSlot } from "./git-scope.js";
 import { configDir, validatePlanFully } from "./payload-plan.js";
 import { validateReplacementFully } from "./source-diff.js";
 
 /**
- * The three narrowly scoped EXECUTION tools (activation milestone). Inputs are identifiers and expected hashes only —
+ * The three narrowly scoped EXECUTION tools. Inputs are identifiers and expected hashes only —
  * never a URL, body, state, success flag, authorization, path or command. Every tool asks the HOST to show the
  * developer a dialog describing exactly what will happen; only that answer counts (never an agent statement, app
  * button or argument). There is no generic HTTP, shell, file-write or patch capability anywhere.

@@ -15,7 +15,7 @@ import { withSlot } from "./git-scope.js";
 import { validatePlanFully } from "./payload-plan.js";
 
 /**
- * Source diff (replacement plan) tools — PHASE 08, REPLACEMENT_POLICY, MCP_TOOL_CONTRACTS §0h.
+ * Source diff (replacement plan) tools — replacement, REPLACEMENT_POLICY, MCP_TOOL_CONTRACTS
  *
  * Read-only: they derive the exact localization-only source change from a CURRENT, fully revalidated payload plan and
  * report it as an immutable, fingerprinted replacement plan with a unified diff. Inputs are authoritative identifiers

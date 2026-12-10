@@ -7,7 +7,5 @@
     "sourceMap": true,
     "declaration": false
   },
-  "include": ["src/**/*.ts"],
-  // PHASE 11: the TEST-ONLY synthetic execution harness is not part of the production build or the package.
-  "exclude": ["src/operation/synthetic-executor.ts"]
+  "include": ["src/**/*.ts"]
 }

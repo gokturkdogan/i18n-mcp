@@ -9,7 +9,7 @@ import { createLogger, redirectConsoleToLogger } from "./logging/logger.js";
 import { createLocalizationServer } from "./server/create-server.js";
 import { STARTUP_BUILD } from "./build-info.js";
 import { nodePrerequisite } from "./diagnostics/prerequisites.js";
-import { CURRENT_PHASE, SERVER_NAME, SERVER_VERSION } from "./version.js";
+import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 /**
  * stdio entry point. stdout carries only MCP protocol messages (via the SDK
@@ -84,7 +84,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 try {
   await server.connect(transport);
-  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, phase: CURRENT_PHASE, buildId: STARTUP_BUILD.buildId, pid: process.pid, transport: "stdio", installDir, node: node.version, nodeExecutable: process.execPath, cwdUsedForResolution: false });
+  logger.info("server started", { name: SERVER_NAME, version: SERVER_VERSION, buildId: STARTUP_BUILD.buildId, pid: process.pid, transport: "stdio", installDir, node: node.version, nodeExecutable: process.execPath, cwdUsedForResolution: false });
 } catch (error) {
   logger.error("failed to start stdio transport", { error });
   exit(1);

@@ -43,7 +43,7 @@ describe("line diff and coordinates (GIT_SCOPE_POLICY §7)", () => {
     expect(a.hunks).toHaveLength(1);
   });
 
-  it("formatting-only and moved lines produce raw changed ranges (semantic filtering is PHASE 04)", () => {
+  it("formatting-only and moved lines produce raw changed ranges (semantic filtering is extraction)", () => {
     expect(diffLines(L("<p>a</p>\n"), L("  <p>a</p>\n")).hunks).toHaveLength(1);
     expect(diffLines(L("a\nb\nc\n"), L("b\nc\na\n")).hunks.length).toBeGreaterThan(0);
   });

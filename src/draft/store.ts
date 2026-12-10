@@ -6,7 +6,7 @@ import { DRAFT_SCHEMA_VERSION, NOT_MEANING, type DraftEntry, type DraftEvidence,
 import { draftStatusOf, emptyEntry, type ReservationHolder, type ValidationOutput } from "./validate.js";
 
 /**
- * In-memory, bounded store of translation drafts and same-session key reservations (PHASE 05).
+ * In-memory, bounded store of translation drafts and same-session key reservations.
  * One authoritative current revision per draft; every revision is deep-frozen. All mutations are
  * synchronous (atomic within this process). Invalidation is sticky and releases the draft's
  * reservations. Reservations protect only against other drafts of THIS MCP process; they are not
@@ -119,7 +119,7 @@ export function createDraftStore(options: { maxDrafts: number; ttlMs: number; ma
         createdAt: new Date(t).toISOString(),
         expiresAt: new Date(t + options.ttlMs).toISOString(),
         entries: evidence.candidates.map((c) => emptyEntry(c.candidateId)),
-        remote: { status: "NOT_CHECKED", messageSources: { ...evidence.keyIndex.messageSources }, note: "Remote key existence is never checked in PHASE 05; it is a PHASE 06 verification responsibility (BLK-001/BLK-002)." },
+        remote: { status: "NOT_CHECKED", messageSources: { ...evidence.keyIndex.messageSources }, note: "Remote key existence is never checked: bulkupsert upserts. Repository-local key protection still applies." },
         notMeaning: [...NOT_MEANING],
       });
       drafts.set(draftId, d);

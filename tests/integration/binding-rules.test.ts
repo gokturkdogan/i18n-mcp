@@ -6,7 +6,7 @@ import { pipeline, prepareDiff, replaceRepo, REPLACE_BASELINE } from "../helpers
 import { isolatedGitHome, snapshotRepo } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 10 OD-053 through the real tools: repositories whose rules prefer DIFFERENT localization bindings. The rule text
+ *  Through the real tools: repositories whose rules prefer DIFFERENT localization bindings. The rule text
  * is repository data; it only selects among safe bindings or blocks. (The COMPOSER_T case — a minimal `t` addition next
  * to existing `$t` expressions — is exercised by the end-to-end workflow test.)
  */
@@ -35,7 +35,7 @@ async function diffFor(files: Record<string, string>, changes: Record<string, st
 }
 const PD_CHANGED = (REPLACE_BASELINE[PD] as string).replace("    <p>Ürün Açıklaması</p>\n", "    <p>Ürün Açıklaması</p>\n    <p>Ücretsiz Kargo</p>\n");
 
-describe("PHASE 10 OD-053 rule-driven binding selection through the tools (AC-110)", { timeout: 150_000 }, () => {
+describe("Rule-driven binding selection through the tools (AC-110)", { timeout: 150_000 }, () => {
   it("AC-110 a `$t` rule: $t is reused where the template proves it; a component with only `t` and one with no binding are BLOCKED (no composer added against the rule)", async () => {
     const sc = await diffFor(
       { ".cursor/rules/i18n.mdc": rule(["- Şablonlarda `$t` kullanın; bileşenlerde `useI18n` kullanmayın."]), "app/components/promo/PromoGlobal.vue": GLOBAL_ONLY.replace("  <p>Haftanın Fırsatı</p>\n", ""), "app/components/promo/PromoPlain.vue": C.PROMO_NO_BINDING.replace("  <p>Ücretsiz İade</p>\n", "") },
@@ -51,7 +51,7 @@ describe("PHASE 10 OD-053 rule-driven binding selection through the tools (AC-11
     expect(sc.files.map((f) => f.path)).toEqual(["app/components/promo/PromoGlobal.vue"]);
   });
 
-  it("AC-110 conflicting applicable rules (`t` repository-wide vs `$t` for components) block every binding; no rule → the PHASE 08 order is unchanged", async () => {
+  it("AC-110 conflicting applicable rules (`t` repository-wide vs `$t` for components) block every binding; no rule → the replacement order is unchanged", async () => {
     const conflict = await diffFor(
       { ".cursor/rules/i18n.mdc": rule(["- Şablonlarda `$t` yerine `useI18n()` içindeki `t` kullanın."]), ".cursor/rules/components.mdc": rule(["- Use the global `$t` in templates; do not use `useI18n` in components."], "app/components/**") },
       { [PD]: PD_CHANGED },

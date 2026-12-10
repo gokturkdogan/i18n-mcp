@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { DEFAULT_LOCALIZATION_ENDPOINT, validateEndpointSyntax, type EndpointSyntax } from "../payload/endpoint.js";
 
 /**
- * Destination authorization (PHASE 06, resolves OD-041 at the foundation level; API_CONTRACT.md §6).
+ * Destination authorization (API_CONTRACT.md).
  *
  * Four levels, never conflated:
  *   1. entered            — text supplied by the developer (tool input / future UI field);
- *   2. syntax-valid       — PHASE 03.1 URL validation (no credentials, no fragment, http/https only);
+ *   2. syntax-valid — the payload builder URL validation (no credentials, no fragment, http/https only);
  *   3. allowlisted        — the canonical URL is the compiled-in owner default OR is listed in the OWNER-CONTROLLED
  *                           local destinations file `<user config dir>/localization-mcp/authorized-destinations.json`
  *                           (outside every repository; regular file, not a symlink, owned by the current user, not
@@ -16,7 +16,7 @@ import { DEFAULT_LOCALIZATION_ENDPOINT, validateEndpointSyntax, type EndpointSyn
  *   4. approved for live  — only per execution: the host-confirmed, single-use API_SUBMISSION authorization displays
  *                           and binds the exact destination. The file is a NARROWING filter, not an authorization: the
  *                           agent can run terminal commands, so a mutable file can never by itself be trusted approval.
- * Plain HTTP (activation, owner decision; resolves BLK-005): authorized for the compiled-in owner default destination,
+ * Plain HTTP: authorized for the compiled-in owner default destination,
  * and for a destinations-file entry only with an explicit `allowInsecureHttp: true`. Never for any other URL. Pure file
  * reading and URL parsing only here — the connection-boundary checks live in `http-transport.ts`.
  */

@@ -55,7 +55,7 @@ export function registerCapabilitiesTool(ctx: ToolContext): void {
           `MCP Apps: ${c.mcpApps.status}${c.mcpApps.observed ? ` — ${c.mcpApps.observed}` : ""}`,
           `Roots: ${c.roots.status}${c.roots.observed ? ` — ${c.roots.observed}` : ""}`,
           `Workspace env ${WORKSPACE_ENV}: ${report.workspaceContext.environmentVariable.present ? (report.workspaceContext.environmentVariable.uninterpolatedPlaceholder ? "present but NOT interpolated" : "present") : "absent"}`,
-          "No capability is marked verified by the server; see docs/CURSOR_COMPATIBILITY.md.",
+          "No capability is marked verified by the server; verification is a manual test in Cursor (docs/MANUAL_SMOKE_TEST.md).",
         ].join("\n");
         return Promise.resolve(textAndStructured(text, report as unknown as Record<string, unknown>));
       }),

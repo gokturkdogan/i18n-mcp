@@ -7,7 +7,7 @@ import { isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "..
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
- * PHASE 09 operation tools over MCP (production surface): records only — nothing is sent, written or authorized.
+ * Operation tools over MCP (production surface): records only — nothing is sent, written or authorized.
  */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
@@ -39,7 +39,7 @@ async function setup(homedir?: string) {
 const status = (h: H, operationId: string, refresh = false) => call<Op & { records: Array<{ state: string }>; history: Array<{ to: string; evidence: string }> }>(h, "localization_get_operation_status", { operationId, refresh });
 const payloadOf = (h: H, operationId: string) => call<Op & { json: string; payloadSha256: string; historical: boolean; historicalReason: string | null; authorization: string }>(h, "localization_get_operation_payload", { operationId });
 
-describe("PHASE 09 operation tools (AC-096…AC-101)", { timeout: 150_000 }, () => {
+describe("Operation tools (AC-096…AC-101)", { timeout: 150_000 }, () => {
   it("AC-096 an operation is prepared only from a CURRENT payload plan and its own current source diff, once per plan; identity is server-owned", async () => {
     const f = await setup();
     const before = snapshotRepo(f.repo.root);

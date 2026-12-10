@@ -28,7 +28,7 @@ describe("REQ-GIT-006 / REQ-GIT-011 occurrence-aware matching (EXTRACTION_POLICY
     expect(m.deleted.map((d) => d.display)).toEqual(["Silinecek"]);
   });
 
-  it("brief §4 workflow: only the two new texts are new; existing texts and classes are untouched", () => {
+  it("owner workflow: only the two new texts are new; existing texts and classes are untouched", () => {
     const m = match(
       '<div class="product-card">\n  <h2>Ürün Detayları</h2>\n  <button>Sepete Ekle</button>\n</div>\n',
       '<div class="product-card">\n  <h2>Ürün Detayları</h2>\n  <button>Sepete Ekle</button>\n  <span>Ücretsiz Kargo</span>\n  <button>Keşfet</button>\n</div>\n',
@@ -90,7 +90,7 @@ describe("REQ-GIT-006 / REQ-GIT-011 occurrence-aware matching (EXTRACTION_POLICY
     expect(view(fresh)).toEqual(["Eski Sayfa:MOVED_UNCHANGED", "Yepyeni:ADDED"]);
   });
 
-  it("ADR-059 a weak positional MODIFIED whose new value equals an unchanged identical sibling is AMBIGUOUS (PHASE 04.1)", () => {
+  it("a weak positional MODIFIED whose new value equals an unchanged identical sibling is AMBIGUOUS", () => {
     const m = match("<ul>\n<li>Aynı</li>\n<li>Başka</li>\n</ul>\n", "<ul>\n<li>Aynı</li>\n<li>Aynı</li>\n</ul>\n");
     resolved(["a.html", m]);
     expect(m.current.filter((c) => c.occurrence.status === "CANDIDATE_CONTEXT").map((c) => `${c.classification}:${c.reason ?? ""}`)).toEqual(["UNCHANGED:", "AMBIGUOUS:REPEATED_IDENTICAL_SIBLINGS"]);

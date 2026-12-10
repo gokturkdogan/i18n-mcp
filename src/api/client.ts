@@ -5,7 +5,7 @@ import { analyzeBulkUpsertResponse, type ExpectedUpsertRecord, type UpsertRespon
 const CONNECTIVITY = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT", "CONNECT_TIMEOUT"]);
 
 /**
- * Localization API client (PHASE 06 foundation, activation milestone; API_CONTRACT.md §9–§10).
+ * Localization API client (API_CONTRACT.md).
  *
  * Builds the exact bulkupsert request from an immutable plan, sends it ONCE through an injected transport (production:
  * `http-transport.ts`, the only module with network primitives) and classifies the outcome conservatively against the

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { currentBuildStatus } from "../build-info.js";
 import { gitPrerequisite, nodePrerequisite } from "../diagnostics/prerequisites.js";
-import { CURRENT_PHASE, GIT_MUTATION, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
+import { GIT_MUTATION, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
 import { writerPolicyUsable } from "../replace/prerequisites.js";
 import { activationPolicy, guarded, textAndStructured, type ToolContext } from "./context.js";
 
@@ -11,7 +11,6 @@ const HealthOutput = z.object({
   server: z.object({ name: z.string(), title: z.string(), version: z.string() }),
   transport: z.literal("stdio"),
   runtime: z.object({ node: z.string(), platform: z.string(), arch: z.string() }),
-  phase: z.string(),
   readiness: z.enum(["ready", "degraded"]),
   configuration: z.object({
     status: z.enum(["valid", "invalid"]),
@@ -34,7 +33,6 @@ const HealthOutput = z.object({
   }),
   build: z.object({
     version: z.string(),
-    phase: z.string(),
     buildId: z.string(),
     onDiskBuildId: z.string(),
     staleProcess: z.boolean(),
@@ -53,7 +51,7 @@ export function registerHealthTool(ctx: ToolContext): void {
     {
       title: "Localization MCP health",
       description:
-        "Read-only. Reports server identity, runtime, phase, configuration status and whether execution is available under the owner activation policy. Makes no network request.",
+        "Read-only. Reports server identity, build, runtime, configuration status and whether execution is available under the owner activation policy. Makes no network request.",
       inputSchema: z.strictObject({}),
       outputSchema: HealthOutput,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -73,7 +71,6 @@ export function registerHealthTool(ctx: ToolContext): void {
           server: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
           transport: "stdio",
           runtime: { node: process.version, platform: process.platform, arch: process.arch },
-          phase: CURRENT_PHASE,
           readiness: cfg.ok && prerequisitesOk ? "ready" : "degraded",
           configuration: cfg.ok
             ? { status: "valid", path: cfg.configPath, fileFound: cfg.fileFound, warnings: cfg.warnings }
@@ -85,10 +82,10 @@ export function registerHealthTool(ctx: ToolContext): void {
             reason: "Health never contacts the API. The endpoint is reached only by localization_execute_api_submission after a host-confirmed dialog (VPN required for the internal endpoint).",
           },
           prerequisites: { node, git },
-          build: { version: SERVER_VERSION, phase: CURRENT_PHASE, ...build, registeredToolCount: ctx.registeredTools.length },
+          build: { version: SERVER_VERSION, ...build, registeredToolCount: ctx.registeredTools.length },
         };
         const text = [
-          `${SERVER_TITLE} ${SERVER_VERSION} (${CURRENT_PHASE}) — ${structured.readiness}`,
+          `${SERVER_TITLE} ${SERVER_VERSION} — ${structured.readiness}`,
           `Build: ${build.buildId} (${build.mode}) · entry ${build.entryPoint} in ${build.installDirName} · pid ${build.pid} started ${build.startedAt} · ${ctx.registeredTools.length} tools registered`,
           ...(build.staleProcess
             ? [`WARNING: STALE PROCESS — the build on disk (${build.onDiskBuildId}) differs from the code this process loaded (${build.buildId}). Restart the MCP server.`]

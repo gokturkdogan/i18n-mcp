@@ -5,7 +5,7 @@ import { createNodeHttpTransport, refusedAddress } from "../../src/api/http-tran
 import { startTestApiServer, type TestApiServer } from "../helpers/bulkupsert-server.js";
 
 /**
- * The REAL Node.js transport (activation milestone, OD-051) against ISOLATED loopback servers only. Loopback is
+ * The REAL Node.js transport against ISOLATED loopback servers only. Loopback is
  * permitted solely through the TEST-ONLY `allowLoopback` option, which production code never sets (reachability test).
  */
 

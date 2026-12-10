@@ -21,7 +21,7 @@ import {
 } from "../vue/sfc.js";
 
 /**
- * Vue 3 Single-File Component extraction adapter `vue-sfc@1` (EXTRACTION_POLICY §3a, ADR-055).
+ * Vue 3 Single-File Component extraction adapter `vue-sfc@1` (EXTRACTION_POLICY §3a).
  *
  * Candidate contexts (template only): static text, static user-facing
  * attributes (the HTML allowlist), and provably static bound attribute values

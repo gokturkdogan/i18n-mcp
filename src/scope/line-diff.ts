@@ -4,7 +4,7 @@
  * Coordinates: zero-based, half-open line ranges [start, end). Lines include
  * their terminator ("\n" or "\r\n"); a final line without terminator is its
  * own line. Comparing WITH terminators means a line-ending-only change is a
- * change (raw evidence; semantic judgement is PHASE 04's job).
+ * change (raw evidence, semantic judgement is extraction's job).
  *
  * Algorithm: common prefix/suffix trimming, then Myers O((N+M)·D) shortest
  * edit script. If D exceeds `maxEditDistance`, the result is reported as

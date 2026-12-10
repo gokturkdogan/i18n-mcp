@@ -36,7 +36,7 @@ describe("REQ-EXT-003 user-facing HTML contexts (EXTRACTION_POLICY §4)", () => 
   });
 
   it("classifies URLs, e-mail addresses, non-linguistic text, code and translate=no as technical; identifier-looking visible text is only flagged", () => {
-    // Changed in the PHASE 04 final review (§4): visible text that merely looks like an identifier stays a candidate with a review hint.
+    // Changed in the extraction final review (§4): visible text that merely looks like an identifier stays a candidate with a review hint.
     const r = run('<p>https://shop.example/x</p><p>destek@example.invalid</p><p>product_card</p><p>×</p><p>1.299,90</p><code>npm run build</code><span translate="no">Beymen Club</span>');
     expect(r.occurrences.map((o) => `${o.status}:${o.reason}:${o.hints.join(",")}`)).toEqual([
       "TECHNICAL:URL:",

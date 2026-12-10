@@ -15,7 +15,7 @@ import { decodeSource, sha256 } from "../scope/source-text.js";
 import { DRAFT_RULES, type CandidateContext, type DraftCandidate, type DraftEvidence, type DraftRule } from "./model.js";
 
 /**
- * Draft evidence (PHASE 05): bounded candidate context for the Cursor Agent, applicable rules, and key evidence
+ * Draft evidence: bounded candidate context for the Cursor Agent, applicable rules, and key evidence
  * from the HEAD versions of changed files. Everything comes from server-owned snapshots and hardened reads;
  * nothing is executed; no caller-supplied path, value or range is used.
  */
@@ -180,7 +180,7 @@ export async function buildDraftEvidence(e: ExtractionSnapshot, profile: Reposit
     restrictions: {
       partialExtraction: partial,
       acknowledgementRequired: partial,
-      rules: [...DRAFT_RULES, ...(partial ? ["The extraction is PARTIAL: the draft stays PARTIAL; listed limitations need explicit acknowledgement in the future trusted review (PHASE 07); no tool argument or Agent statement counts as that acknowledgement."] : [])],
+      rules: [...DRAFT_RULES, ...(partial ? ["The extraction is PARTIAL: the draft stays PARTIAL; listed limitations need explicit acknowledgement in the review; no tool argument or Agent statement counts as that acknowledgement."] : [])],
     },
   };
 }

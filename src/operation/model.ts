@@ -1,5 +1,5 @@
 /**
- * Localization operation lifecycle (PHASE 09, revised for activation; ARCHITECTURE §7a).
+ * Localization operation lifecycle (revised for activation, ARCHITECTURE).
  *
  * One operation ties together the EXISTING server-owned artifacts (draft, payload plan, replacement plan) with the
  * execution evidence collected for them. States change exclusively through `transition()` with typed server-produced

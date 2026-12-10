@@ -1,6 +1,6 @@
 import { ProtocolError, ProtocolErrorCode, SdkError, SdkErrorCode } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
-import type { ElicitFn } from "../../src/diagnostics/elicitation-probe.js";
+import type { ElicitFn } from "../../src/diagnostics/elicitation.js";
 import { createExecutionAuthorizationStore, type ExecutionBinding } from "../../src/review/authorization.js";
 import { FIELD_PARTIAL, FIELD_REVIEWED, FIELD_TRANSLATIONS, reviewCodeOf, runReviewElicitation } from "../../src/review/confirmation.js";
 import { createReviewSessionStore, type ReviewConfirmation } from "../../src/review/session-store.js";

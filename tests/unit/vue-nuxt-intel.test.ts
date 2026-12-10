@@ -54,7 +54,7 @@ describe("REQ-KEY-017 vue-i18n script recognition (useI18n, Nuxt auto-import onl
     const idx = index([loader, use]);
     expect(idx.runtimeLoaders).toEqual([{ path: "app/plugins/i18n.ts", line: 3, method: "setLocaleMessage" }]);
     expect(idx.coverage.messageSources).toEqual({ repositoryLocal: "NONE_FOUND", runtimeLoading: "DETECTED_NOT_INDEXED", remoteApiChecked: false, remote: "NOT_CHECKED" });
-    // ADR-061 (PHASE 05): runtime/remote loading is the REMOTE dimension; it does not lower repository-local coverage.
+    // Runtime/remote loading is the REMOTE dimension; it does not lower repository-local coverage.
     expect(idx.coverage.status).toBe("COMPLETE_FOR_SUPPORTED_PATTERNS");
     const fresh = checkKey({ index: idx, rules: [], stale: false }, "brand.new.key", null);
     // Local: no evidence in a complete local index. Remote: explicitly NOT_CHECKED with the runtime-loading reason. Availability never established.
@@ -181,7 +181,7 @@ async function rules(files: Array<[string, string, DiscoveredFile["category"]]>)
   );
 }
 
-describe("REQ-RULE-013 / AC-049 rule interpretation corrections (PHASE 04.1)", () => {
+describe("REQ-RULE-013 / AC-049 rule interpretation corrections", () => {
   it("sharing a feature namespace is naming guidance, not an invariant override; real key reuse is still flagged", async () => {
     const lines = [
       "Keys of the same feature share the feature namespace as their first segment.",

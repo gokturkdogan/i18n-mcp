@@ -7,7 +7,7 @@ import { BINDING_CONSTRAINT_KINDS, effectiveApplicability, type CaseStyle, type 
  * Evidence is repository-level only. NOT_FOUND_IN_REPOSITORY_INDEX means "no
  * evidence of this key in the supported, fully processed repository index" —
  * never "globally unique", never "available in the localization API" (remote
- * state is NOT_CHECKED; same-session reservations are PHASE 05).
+ * state is NOT_CHECKED; same-session reservations are translation drafts).
  */
 
 export type KeyCheckStatus = "CONFLICT" | "INVALID_RULE" | "UNCERTAIN" | "NOT_FOUND_IN_REPOSITORY_INDEX" | "INDEX_STALE" | "INDEX_UNAVAILABLE";
@@ -39,7 +39,7 @@ export interface KeyCheckResult {
     boundedOverlapping: number;
     /** Patterns with no static text at all (they match every key). */
     unboundedOverlapping: number;
-    /** How unbounded patterns were treated (UNBOUNDED_DYNAMIC_KEY_POLICY; OD-059). */
+    /** How unbounded patterns were treated (UNBOUNDED_DYNAMIC_KEY_POLICY). */
     unboundedPolicy: UnboundedDynamicKeyPolicy;
     unboundedStatus: "BLOCKING" | "WARNING" | "NONE";
     examples: Array<Pick<DynamicPattern, "path" | "line" | "prefix" | "suffix" | "infix" | "namespace" | "reason">>;
@@ -49,10 +49,10 @@ export interface KeyCheckResult {
   messageSources: { repositoryLocal: "INDEXED" | "NONE_FOUND" | "UNKNOWN"; runtimeLoading: "NOT_DETECTED" | "DETECTED_NOT_INDEXED" | "UNKNOWN"; remoteApiChecked: false; remote: "NOT_CHECKED" };
   /** Availability for a new record is never established by this check (local NOT_FOUND ≠ available remotely). */
   availability: "NOT_ESTABLISHED";
-  /** Remote verification dimension (ADR-061): never performed; does NOT by itself make the local result uncertain. */
+  /** Remote verification dimension: never performed; does NOT by itself make the local result uncertain. */
   remoteVerification: { status: "NOT_CHECKED"; reasons: Reason[] };
   remoteApi: "NOT_CHECKED";
-  sessionReservations: "NOT_CHECKED (PHASE 05)";
+  sessionReservations: "NOT_CHECKED (checked by translation drafts)";
 }
 
 const CASE_RE: Record<CaseStyle, RegExp> = {
@@ -109,15 +109,15 @@ export function violates(c: Pick<RuleConstraint, "kind" | "value">, key: string,
     }
     case "BINDING_STYLE":
     case "I18N_IMPORT_STYLE":
-      return null; // binding preferences (OD-053) are not key constraints
+      return null; // binding preferences are not key constraints
   }
 }
 
 /**
  * Treatment of UNBOUNDED dynamic key expressions — no static prefix, suffix or middle text (e.g. `t(key)` with a
  * parameter, `t(getKey())`), which could produce ANY key:
- *   BLOCK      — every proposed key overlaps them and stays UNCERTAIN / UNRESOLVED (the behaviour before OD-059);
- *   WARN_ONLY  — ACTIVE (owner-approved OD-059, ADR-096, 2026-12-10): they no longer block on their own; every affected
+ *   BLOCK — every proposed key overlaps them and stays UNCERTAIN / UNRESOLVED (the behaviour before);
+ *   WARN_ONLY — ACTIVE: they no longer block on their own; every affected
  *                key carries the visible review item UNBOUNDED_DYNAMIC_KEY_USAGE and the review confirmation names the
  *                residual collision risk. Repository-local validation is never global uniqueness.
  * Bounded overlaps, existing keys, finite values, duplicates, naming violations and pattern overflow stay blocking under
@@ -148,7 +148,7 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     availability: "NOT_ESTABLISHED",
     remoteVerification: { status: "NOT_CHECKED", reasons: [{ code: "REMOTE_VERIFICATION_NOT_PERFORMED", detail: "remote key existence is never checked (no remote lookup; bulkupsert upserts an existing remote record)" }] },
     remoteApi: "NOT_CHECKED",
-    sessionReservations: "NOT_CHECKED (PHASE 05)",
+    sessionReservations: "NOT_CHECKED (checked by translation drafts)",
   };
   if (ctx.stale) return { ...base, status: "INDEX_STALE" };
   const idx = ctx.index;
@@ -215,7 +215,7 @@ export function checkKey(ctx: CheckContext, key: string, sourcePath: string | nu
     base.existingKey.reasons.push({ code: "POSSIBLE_KEY_USAGE_HEURISTIC", detail: `passed to ${h[0]?.name ?? "a function"} from ${h[0]?.source ?? "?"} (not a confirmed localization helper)`, locations: h.slice(0, 5).map((x) => ({ path: x.path, line: x.line, kind: "heuristic" })) });
   }
   // 5b. Messages loaded at runtime (e.g. from a remote API) are not in the repository index: a REMOTE uncertainty,
-  // reported separately; it never turns a local result into a local conflict or local uncertainty (ADR-061).
+  // reported separately; it never turns a local result into a local conflict or local uncertainty.
   if (idx.coverage.messageSources.runtimeLoading === "DETECTED_NOT_INDEXED") {
     base.remoteVerification.reasons.push({ code: "RUNTIME_MESSAGES_NOT_INDEXED", detail: `${idx.coverage.counts.runtimeMessageLoaders} runtime message-loading call(s) detected (never executed); those messages are not in the repository index and the remote source was NOT_CHECKED` });
   }

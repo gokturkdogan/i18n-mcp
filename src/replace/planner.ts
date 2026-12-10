@@ -9,7 +9,7 @@ import type { BindingRulePolicy } from "./binding-rules.js";
 import { resolveVueBinding, type BindingResolution, type BindingSource } from "./vue-binding.js";
 
 /**
- * Exact replacement planning (PHASE 08, REPLACEMENT_POLICY §3–§8).
+ * Exact replacement planning (REPLACEMENT_POLICY §3–§8).
  *
  * Input is server-owned evidence only: the decoded current bytes of an eligible file, its Git scope ranges and the
  * extraction candidates selected by the payload plan with their validated keys. Every edit is an exact span of the
@@ -65,7 +65,7 @@ export interface PlannerOptions {
   ts: typeof TS;
   nuxtAutoImport: boolean;
   vueI18nEvidenced: boolean;
-  /** PHASE 10 (OD-053): applicable repository binding rules for this file. */
+  /** Applicable repository binding rules for this file. */
   bindingRules?: BindingRulePolicy;
 }
 

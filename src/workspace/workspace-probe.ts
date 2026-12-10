@@ -6,8 +6,8 @@ import type { ErrorCode } from "../errors.js";
 import { containsControlCharacters } from "../security/paths.js";
 
 /**
- * Diagnostic-level workspace identification and validation (OD-004,
- * ARCHITECTURE.md §4.1). Read-only: it runs only `git rev-parse` and
+ * Diagnostic-level workspace identification and validation (
+ * ARCHITECTURE.md). Read-only: it runs only `git rev-parse` and
  * `git symbolic-ref`, never scans source files and never writes anything.
  *
  * process.cwd() is reported but never used as a resolution source.
@@ -167,7 +167,7 @@ export async function validateCandidate(
     const head = await ctx.git(["rev-parse", "--verify", "-q", "HEAD"], repositoryRoot);
     headOid = head.exitCode === 0 ? head.stdout.trim() || null : null;
   } catch {
-    // Branch/HEAD details are informational in PHASE 01.
+    // Branch/HEAD details are informational.
   }
 
   return { ...withRoot, status: "valid", branch, headOid, headState: headOid ? "valid" : "unborn" };

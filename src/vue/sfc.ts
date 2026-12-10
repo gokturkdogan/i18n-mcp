@@ -1,7 +1,7 @@
 import { ElementTypes, Namespaces, NodeTypes, parse, type AttributeNode, type DirectiveNode, type ElementNode, type ExpressionNode, type RootNode } from "@vue/compiler-dom";
 
 /**
- * Vue Single-File Component parsing (PHASE 04.1, ADR-055).
+ * Vue Single-File Component parsing.
  *
  * Uses ONLY the official Vue template parser (`@vue/compiler-dom` `parse`,
  * `parseMode: "sfc"`). Nothing is compiled, transformed, bundled, executed or
@@ -10,7 +10,7 @@ import { ElementTypes, Namespaces, NodeTypes, parse, type AttributeNode, type Di
  *
  * Coordinates: Vue reports zero-based UTF-16 offsets into the exact string it
  * was given. Callers pass the decoded source text with the BOM already removed
- * (the PHASE 02 convention), so every offset is directly a full-file offset.
+ *  (the Git scope engine convention), so every offset is directly a full-file offset.
  */
 
 export const NODE = Object.freeze({

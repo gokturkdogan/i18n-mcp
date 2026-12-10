@@ -196,7 +196,7 @@ export async function collectInventory(git: GitRunner, root: string, excludedDir
   const state = await readRepoState(git, root);
   if (!state.headOid) throw new DiscoveryBlocked("NO_HEAD", "The repository has no valid HEAD commit.");
   if (state.inProgress.length > 0) throw new DiscoveryBlocked("OPERATION_IN_PROGRESS", `Git operation in progress: ${state.inProgress.join(", ")}.`);
-  if (state.sparseCheckout) throw new DiscoveryBlocked("SPARSE_CHECKOUT_UNSUPPORTED", "Sparse checkout is not supported (OD-035).");
+  if (state.sparseCheckout) throw new DiscoveryBlocked("SPARSE_CHECKOUT_UNSUPPORTED", "Sparse checkout is not supported.");
   const tracked = await readTrackedEntries(git, root);
   const status = await readStatus(git, root, state.hardening, state.headOid);
   const hidden = new Map(hiddenFlagsOf(tracked).map((h) => [h.path, h]));
@@ -220,7 +220,7 @@ export async function collectInventory(git: GitRunner, root: string, excludedDir
     throw new DiscoveryBlocked("LIMIT_EXCEEDED", `${candidates.length} relevant files exceed intel.maxRelevantFiles (${limits.maxRelevantFiles}); no partial profile is produced.`);
   }
   const untracked = new Set(status.entries.filter((e) => e.kind === "untracked").map((e) => e.path));
-  // Retained PHASE 02 policy (OD-033): tracked files matching ignore rules are excluded — and reported, because they may hold keys.
+  // Retained the Git scope engine policy: tracked files matching ignore rules are excluded — and reported, because they may hold keys.
   const ignored = await trackedIgnored(git, root, candidates.filter((c) => !untracked.has(c.path)).map((c) => c.path));
 
   const statusByPath = new Map(status.entries.map((e) => [e.path, e]));

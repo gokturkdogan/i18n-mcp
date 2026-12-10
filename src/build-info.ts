@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 
 /**
- * Deterministic runtime build identification (PHASE 01.1 runtime mismatch fix).
+ * Deterministic runtime build identification.
  *
  * buildId = first 12 hex chars of SHA-256 over the running code tree
  * (relative path + content of every .js/.ts file, sorted; source maps and

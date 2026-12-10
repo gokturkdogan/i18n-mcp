@@ -7,9 +7,9 @@ import type { BulkUpsertRecord, LocalizationEntry } from "./builder.js";
 import type { WorkflowMode } from "./plan-identity.js";
 
 /**
- * Server-owned, immutable payload plans (PHASE 06, API_CONTRACT.md §11). In memory and bounded; a plan is never
+ * Server-owned, immutable payload plans (API_CONTRACT.md). In memory and bounded; a plan is never
  * edited (any change of brands, tags, endpoint, mode, keys, translations or evidence means a new plan); a newer plan
- * of the same draft supersedes older ones; invalidation is sticky. The fingerprint is the PHASE 03.1 execution-plan
+ * of the same draft supersedes older ones; invalidation is sticky. The fingerprint is the payload builder execution-plan
  * identity — an identity, never an authorization token.
  */
 

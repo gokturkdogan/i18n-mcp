@@ -1,8 +1,8 @@
 import { compareVersions, GitExecutionError, GitUnavailableError, MINIMUM_GIT_VERSION, type GitRunner } from "../git/git-runner.js";
 
 /**
- * Runtime prerequisite diagnostics (PHASE 11 §6). Read-only: reports the running Node.js version against the declared
- * engine minimum and the Git found by the hardened runner against the minimum VERIFIED version (OD-032). It never
+ * Runtime prerequisite diagnostics. Read-only: reports the running Node.js version against the declared
+ * engine minimum and the Git found by the hardened runner against the minimum VERIFIED version. It never
  * weakens a check to accept an older installation: an unsupported or missing Git keeps every Git-based tool failing
  * closed (`GIT_UNSUPPORTED` / `GIT_UNAVAILABLE`), and this report only explains why.
  */

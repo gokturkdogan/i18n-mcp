@@ -1,7 +1,7 @@
 import { fixtureRepo, type FixtureRepo } from "./temp-repo.js";
 
 /**
- * "Lumen Nuxt Shop" — a SYNTHETIC Vue 3 / Nuxt 4 / @nuxtjs/i18n project (PHASE 04.1).
+ * "Lumen Nuxt Shop" — a SYNTHETIC Vue 3 / Nuxt 4 / @nuxtjs/i18n project.
  * Written from scratch for tests: no company source code, no real endpoints, no credentials.
  * Messages are loaded at runtime by a plugin (setLocaleMessage) like an API-driven project; the
  * loader is never executed by the MCP. Also used by docs/MANUAL_SMOKE_TEST.md (scripted copy).
@@ -86,7 +86,7 @@ export function nuxtRepo(): FixtureRepo {
 }
 
 /**
- * PHASE 05 drafting fixture: the PHASE 04.1 project without the legacy HTML page, plus a campaign banner whose
+ * Drafting fixture: the Vue/Nuxt support project without the legacy HTML page, plus a campaign banner whose
  * heading uses a DYNAMIC key (`campaign.banner.${variant}`). Demonstrates: unchanged static text, an existing
  * localized expression, a new label, the same new Turkish text in two UI contexts, an existing key a proposal can
  * collide with (productDetail.info.title), naming rules, and dynamic-key uncertainty.

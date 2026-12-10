@@ -1,14 +1,12 @@
 import { STARTUP_BUILD } from "../build-info.js";
-import { CURRENT_PHASE, SERVER_VERSION } from "../version.js";
-import { escapeHtml, loadInlinedAppBundle, STYLES } from "./app-probe-html.js";
-import { PAYLOAD_DEMO_HELPERS } from "./payload-demo-logic.js";
+import { SERVER_VERSION } from "../version.js";
+import { escapeHtml, loadInlinedAppBundle, REVIEW_PAGE_HELPERS, STYLES } from "./page-shared.js";
 import { REVIEW_FUNCTIONS } from "./review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "./review-view.js";
 
 /**
- * Self-contained HTML of the interactive localization review (PHASE 07). Same construction as the compatibility probe
- * and the payload demo (ADR-024): inlined official ext-apps `App` bundle, inlined unit-tested pure functions, no external
- * resources, no network access. The page embeds NO repository data: everything comes from the server for THIS review
+ * Self-contained HTML of the interactive localization review: inlined official ext-apps `App` bundle
+ * (page-shared.ts), inlined unit-tested pure functions, no external resources, no network access. The page embeds NO repository data: everything comes from the server for THIS review
  * session and is rendered as text.
  */
 
@@ -16,7 +14,7 @@ export const REVIEW_URI = "ui://localization-mcp/review";
 export const REVIEW_NOTICE = "Send opens confirmation dialogs in Cursor. Existing remote keys are updated (upsert).";
 
 const EXTRA_STYLES = `
-/* Compact everyday review (PHASE 12.1): one column, tight spacing; technical detail lives in the server, the tools and
+/* Compact everyday review: one column, tight spacing; technical detail lives in the server, the tools and
    collapsed secondary sections. Bounded areas scroll internally with max-height; nothing is truncated. */
 body { padding: 8px; overflow-wrap: anywhere; }
 h1 { font-size: 14px; margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -76,7 +74,7 @@ ul.plain { margin: 4px 0; padding-left: 18px; }
 `;
 
 export function buildReviewHtml(): string {
-  const logic = [...PAYLOAD_DEMO_HELPERS, ...REVIEW_FUNCTIONS].map((fn) => fn.toString()).join("\n");
+  const logic = [...REVIEW_PAGE_HELPERS, ...REVIEW_FUNCTIONS].map((fn) => fn.toString()).join("\n");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -154,7 +152,7 @@ export function buildReviewHtml(): string {
 </details>
 
 <div hidden id="diagnostics">
-<p id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · ${escapeHtml(CURRENT_PHASE)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
+<p id="page-build">Page served by: Localization MCP ${escapeHtml(SERVER_VERSION)} · build ${escapeHtml(STARTUP_BUILD.buildId)}</p>
 <p id="state-build">Server state build: not loaded</p>
 <p id="review-code"></p>
 <p id="confirm-status"></p>

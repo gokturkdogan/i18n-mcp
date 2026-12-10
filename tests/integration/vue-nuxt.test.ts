@@ -5,7 +5,7 @@ import { fixtureRepo, isolatedGitHome, snapshotRepo, type FixtureRepo } from "..
 import { applyNuxtChangeSet, nuxtRepo } from "../helpers/vue-fixture.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
-/** PHASE 04.1 end to end over MCP: Vue 3 / Nuxt 4 / @nuxtjs/i18n compatibility on a SYNTHETIC project. */
+/** End to end over MCP: Vue 3 / Nuxt 4 / @nuxtjs/i18n compatibility on a SYNTHETIC project. */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -72,7 +72,7 @@ async function pipeline(h: H, repo: FixtureRepo) {
   return { scopeId, profileId, discover: d, extract: x };
 }
 
-describe("PHASE 04.1 Vue/Nuxt compatibility (synthetic Lumen Nuxt Shop)", () => {
+describe("Vue/Nuxt compatibility (synthetic Lumen Nuxt Shop)", () => {
   it("AC-044 REQ-EXT-015 extraction: Vue template candidates only; localized, moved (HTML→Vue), mixed and script text never candidates; PARTIAL is explicit", async () => {
     const h = await harness();
     const repo = track(nuxtRepo());
@@ -186,7 +186,7 @@ describe("PHASE 04.1 Vue/Nuxt compatibility (synthetic Lumen Nuxt Shop)", () => 
     expect(extract.sc.candidatePreview).toEqual([]);
   });
 
-  it("AC-047 PHASE 04 matching protections apply to Vue: moves, id-anchored modification, script→template moves, identical siblings", async () => {
+  it("AC-047 extraction matching protections apply to Vue: moves, id-anchored modification, script→template moves, identical siblings", async () => {
     const h = await harness();
     const A = (body: string, script: string) => `<template>\n  <div>\n${body}  </div>\n</template>\n<script setup>\n${script}</script>\n`;
     const repo = track(

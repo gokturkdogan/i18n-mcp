@@ -4,7 +4,7 @@ import { LOG_LEVELS } from "../logging/logger.js";
 import { ConfigSchema, type Config } from "./schema.js";
 
 /**
- * Configuration loading (OD-020).
+ * Configuration loading.
  *
  * Precedence, lowest to highest:
  *   1. built-in safe defaults (ConfigSchema defaults)

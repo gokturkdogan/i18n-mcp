@@ -13,7 +13,7 @@ import { acquireStateLock, releaseStateLock, type StateDirectory } from "./state
 import type { LocalizationOperation, OperationStore } from "./store.js";
 
 /**
- * PRODUCTION EXECUTOR (activation milestone). The only importer of the writer and the only caller of `sendBulkUpsert`
+ * PRODUCTION EXECUTOR. The only importer of the writer and the only caller of `sendBulkUpsert`
  * (static tests). Reached only through the three execution tools. Every mutation path requires, in this order:
  * current evidence (full revalidation), the owner's policy (durable records / writer strategy, from the owner config),
  * repository locks (in-process + cross-process in the private state directory), a HOST-confirmed dialog for the exact
@@ -25,7 +25,7 @@ export interface ExecutionEnv {
   store: OperationStore;
   coordinator: RepositoryCoordinator;
   manifests: ManifestStore;
-  /** Owner-enabled private state directory (OD-016); null = durable records/locks unavailable → execution refused. */
+  /** Owner-enabled private state directory; null = durable records/locks unavailable → execution refused. */
   stateDir: StateDirectory | null;
   authorizations: ReturnType<typeof createExecutionAuthorizationStore>;
 }
@@ -47,7 +47,7 @@ function saveOrReason(env: ExecutionEnv, op: LocalizationOperation, inProgress: 
   }
 }
 
-/** A failed save after a transition is reported on the operation, never thrown over it (ADR-081). */
+/** A failed save after a transition is reported on the operation, never thrown over it. */
 function finalSave(env: ExecutionEnv, op: LocalizationOperation): void {
   const failed = saveOrReason(env, op, null);
   if (failed !== null) env.store.record(op.operationId, (o) => void (o.blockers = [...o.blockers, `operation record could not be updated after the transition (${failed}); a durable record may still show the operation in progress`].slice(0, 20)));
@@ -55,7 +55,7 @@ function finalSave(env: ExecutionEnv, op: LocalizationOperation): void {
 
 /** In-process + cross-process repository lock. Never stolen, never expired; released only by its owner. */
 function lock(env: ExecutionEnv, op: LocalizationOperation, purpose: "API_SUBMISSION" | "SOURCE_REPLACEMENT"): { ok: true; release: () => void } | Refusal {
-  if (!env.stateDir) return { ok: false, reason: "durable operation records and cross-process locks are not enabled (owner policy activation.stateDirectory, OD-016 / BLK-009)" };
+  if (!env.stateDir) return { ok: false, reason: "durable operation records and cross-process locks are not enabled (owner policy activation.stateDirectory)" };
   const key = op.identity.repository.commonDir;
   const local = env.coordinator.acquire(key, op.operationId, purpose);
   if (!local.ok) return { ok: false, reason: `repository busy in this server: operation ${local.heldBy.operationId} holds ${local.heldBy.purpose}` };
@@ -185,7 +185,7 @@ export async function replaceSource(env: ExecutionEnv, operationId: string, a: R
   const bound = op.identity.replacementPlan;
   if (!bound || bound.replacementPlanId !== a.replacementPlan.replacementPlanId || bound.fingerprint !== a.replacementPlan.fingerprint) return { ok: false, reason: "the source diff is not the operation's bound source diff (prepare the operation with its current source diff)" };
   if (a.replacementPlan.eligibility !== "ELIGIBLE") return { ok: false, reason: `the source diff is ${a.replacementPlan.eligibility}: every selected occurrence needs an exact edit` };
-  if (a.writerMode === "DISABLED") return { ok: false, reason: "production source writes are DISABLED by the owner policy (activation.sourceWriter, OD-052)" };
+  if (a.writerMode === "DISABLED") return { ok: false, reason: "production source writes are DISABLED by the owner policy (activation.sourceWriter)" };
   if (a.writerMode === "ATOMIC_SAME_DIRECTORY") return { ok: false, reason: ATOMIC_WRITER_METADATA_REFUSAL };
   const held = lock(env, op, "SOURCE_REPLACEMENT");
   if (!held.ok) return held;

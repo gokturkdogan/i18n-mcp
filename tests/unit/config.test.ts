@@ -19,7 +19,7 @@ function ctxWithFile(content: string | null, env: Record<string, string> = {}): 
   return { env: { LOCALIZATION_MCP_CONFIG: path, ...env }, platform: process.platform, homedir: dir, path };
 }
 
-describe("configuration (OD-020)", () => {
+describe("configuration", () => {
   it("uses safe defaults when no config file exists at the default location", () => {
     const home = makeTempDir("lmcp-home-");
     dirs.push(home);

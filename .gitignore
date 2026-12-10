@@ -1,4 +1,4 @@
-# Localization MCP — Node.js / TypeScript project ignores (OD-018, PHASE 01).
+# Localization MCP — Node.js / TypeScript project ignores.
 # Root-anchored patterns (leading "/") are deliberate so source folders such as
 # src/diagnostics/ are never ignored by accident.
 

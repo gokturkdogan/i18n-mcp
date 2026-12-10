@@ -2,7 +2,6 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import type { Env, LoadedConfig } from "../config/load-config.js";
 import type { Config } from "../config/schema.js";
 import type { Observations } from "../diagnostics/observations.js";
-import type { ProbeSessionStore } from "../diagnostics/probe-sessions.js";
 import type { ScopeStore } from "../scope/scope-store.js";
 import type { ProfileStore } from "../intel/profile.js";
 import type { ExtractionStore } from "../extract/store.js";
@@ -25,25 +24,24 @@ export interface ToolContext {
   logger: Logger;
   loadedConfig: LoadedConfig;
   observations: Observations;
-  probeSessions: ProbeSessionStore;
   scopeStore: ScopeStore;
-  /** Server-owned repository intelligence profiles (PHASE 03). */
+  /** Server-owned repository intelligence profiles. */
   profileStore: ProfileStore;
-  /** Server-owned static text extraction snapshots (PHASE 04). */
+  /** Server-owned static text extraction snapshots. */
   extractionStore: ExtractionStore;
-  /** Server-owned translation drafts and same-session key reservations (PHASE 05). */
+  /** Server-owned translation drafts and same-session key reservations. */
   draftStore: DraftStore;
-  /** Server-owned payload plans (PHASE 06). */
+  /** Server-owned payload plans. */
   planStore: PlanStore;
-  /** Interactive review sessions (PHASE 07). */
+  /** Interactive review sessions. */
   reviewSessions: ReviewSessionStore;
-  /** Immutable source replacement plans (PHASE 08; preview only, never written by production code). */
+  /** Immutable source replacement plans (preview only, never written by production code). */
   replacementStore: ReplacementStore;
-  /** Localization operations with retained exact payloads (PHASE 09; in memory, bounded). */
+  /** Localization operations with retained exact payloads (in memory, bounded). */
   operationStore: OperationStore;
-  /** In-process repository coordination for future mutations (PHASE 09). */
+  /** In-process repository coordination for future mutations. */
   coordinator: RepositoryCoordinator;
-  /** Operation records: durable in the private state directory when the owner enabled it (OD-016), else in memory. */
+  /** Operation records: durable in the private state directory when the owner enabled it, else in memory. */
   manifestStore: ManifestStore;
   /** Owner-enabled private state directory (durable records + cross-process locks), or null with the reason. */
   stateDir: StateDirectory | null;
@@ -90,7 +88,7 @@ export async function guarded(ctx: ToolContext, toolName: string, body: () => Pr
 
 /**
  * Every tool returns a concise human-readable text AND machine-readable
- * structuredContent (FIX-003). The final text line names the structured
+ * structuredContent. The final text line names the structured
  * fields (keys only, no values) so an observer who only sees the text can
  * tell that structuredContent was sent separately.
  */

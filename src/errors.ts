@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { Logger } from "./logging/logger.js";
 
-/** Typed error codes shared by all tools (MCP_TOOL_CONTRACTS.md §5). */
+/** Typed error codes shared by all tools (MCP_TOOL_CONTRACTS.md). */
 export const ERROR_CODES = [
   "CONFIG_INVALID",
   "INVALID_INPUT",
@@ -14,7 +14,6 @@ export const ERROR_CODES = [
   "PATH_ESCAPE",
   "GIT_UNAVAILABLE",
   "DIAGNOSTIC_TIMEOUT",
-  "PROBE_SESSION_NOT_FOUND",
   "SCOPE_NOT_FOUND",
   "SCOPE_STALE",
   "SCOPE_BUSY",

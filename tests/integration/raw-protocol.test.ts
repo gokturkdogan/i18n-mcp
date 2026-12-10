@@ -9,7 +9,7 @@ import { lumenRepo } from "../helpers/intel-fixture.js";
 import { applyDraftChangeSet, applyNuxtChangeSet, nuxtDraftRepo, nuxtRepo } from "../helpers/vue-fixture.js";
 
 /**
- * FIX-002 / FIX-003: inspect the ACTUAL JSON-RPC bytes the compiled server
+ * Inspect the ACTUAL JSON-RPC bytes the compiled server
  * writes to stdout (not TypeScript objects before serialization).
  */
 
@@ -70,30 +70,28 @@ afterAll(() => {
   repo.cleanup();
 });
 
-describe("raw tools/list serialization (FIX-002)", () => {
+describe("raw tools/list serialization", () => {
   it("emits spec-conformant MCP Apps metadata for app-only tools", () => {
     const meta = (name: string) => tools.find((t) => t.name === name)?._meta as Json | undefined;
-    for (const name of ["localization_probe_app_action", "localization_probe_app_state"]) {
-      expect(meta(name)).toEqual({
-        ui: { resourceUri: "ui://localization-mcp/compatibility-probe", visibility: ["app"] },
-        // Deprecated flat key added by the official registerAppTool helper for older hosts.
-        "ui/resourceUri": "ui://localization-mcp/compatibility-probe",
-      });
-    }
-    expect((meta("localization_probe_app")?.ui as Json).visibility).toEqual(["model", "app"]);
-    for (const name of ["localization_health", "localization_get_capabilities", "localization_probe_workspace", "localization_probe_approval"]) {
+    expect(meta("localization_update_review")).toEqual({
+      ui: { resourceUri: "ui://localization-mcp/review", visibility: ["app"] },
+      // Deprecated flat key added by the official registerAppTool helper for older hosts.
+      "ui/resourceUri": "ui://localization-mcp/review",
+    });
+    expect((meta("localization_open_review")?.ui as Json).visibility).toEqual(["model", "app"]);
+    for (const name of ["localization_health", "localization_get_capabilities", "localization_probe_workspace", "localization_scan_git_scope"]) {
       expect(meta(name)?.ui).toBeUndefined();
     }
   });
 
-  it("declares an outputSchema for every tool (FIX-003)", () => {
+  it("declares an outputSchema for every tool", () => {
     expect(tools).toHaveLength(TOOL_INFO.length);
     for (const tool of tools) expect(tool.outputSchema, String(tool.name)).toMatchObject({ type: "object" });
   });
 });
 
 // Multi-step workflows over one compiled server process: allow for parallel-suite load (assertions unchanged).
-describe("raw tools/call results carry structuredContent plus concise text (FIX-003)", { timeout: 90_000 }, () => {
+describe("raw tools/call results carry structuredContent plus concise text", { timeout: 90_000 }, () => {
   async function call(name: string, args: Json = {}) {
     const msg = await server.request("tools/call", { name, arguments: args });
     expect(msg.error, JSON.stringify(msg.error)).toBeUndefined();
@@ -103,8 +101,6 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
   it.each([
     ["localization_health", {}],
     ["localization_get_capabilities", {}],
-    ["localization_probe_approval", {}],
-    ["localization_probe_app", {}],
   ])("%s", async (name, args) => {
     const r = await call(name, args);
     expect(r.isError ?? false).toBe(false);
@@ -121,17 +117,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     expect(r.structuredContent).toMatchObject({ resolution: { status: "resolved", repositoryRoot: repo.root }, authorization: "none" });
   });
 
-  it("app state and action over raw protocol, with the session marker in the text", async () => {
-    const open = await call("localization_probe_app");
-    const id = open.structuredContent?.probeSessionId as string;
-    expect(open.content[0]?.text).toContain(`[localization-mcp probe-session ${id}]`);
-    const state = await call("localization_probe_app_state", { probeSessionId: id });
-    expect(state.structuredContent).toMatchObject({ probeSessionId: id, kind: "localization-mcp/app-probe" });
-    const action = await call("localization_probe_app_action", { probeSessionId: id, selectedBrandIds: ["beymen", "divarese"] });
-    expect(action.structuredContent).toMatchObject({ probeSessionId: id, counts: { records: 2, languageValues: 4 }, apiRequestSent: false });
-  });
-
-  it("PHASE 02: Git scope scan, get and validate through the compiled server", async () => {
+  it("Git scope scan, get and validate through the compiled server", async () => {
     const scanned = await call("localization_scan_git_scope", { workspacePath: repo.root, useRoots: false });
     const scope = (scanned.structuredContent as { snapshotStatus: string; scope: { scopeId: string; counts: { eligibleFiles: number } } });
     expect(scope.snapshotStatus).toBe("CREATED");
@@ -142,7 +128,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     expect(valid.structuredContent).toMatchObject({ status: "VALID" });
   });
 
-  it("PHASE 03: repository discovery, profile section, key check and validation through the compiled server (AC-026, AC-029)", async () => {
+  it("Repository discovery, profile section, key check and validation through the compiled server (AC-026, AC-029)", async () => {
     const lumen = lumenRepo();
     try {
       const scanned = await call("localization_scan_git_scope", { workspacePath: lumen.root, useRoots: false });
@@ -166,25 +152,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 03.1: synthetic payload export demo through the compiled server (exact JSON array, endpoint never contacted)", async () => {
-    const opened = await call("localization_open_payload_demo", { selectedBrandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
-    const sc = opened.structuredContent as { demoSessionId: string; preview: { json: string; counts: { records: number } } };
-    expect(sc.preview.counts.records).toBe(4);
-    expect((JSON.parse(sc.preview.json) as unknown[])[1]).toEqual({ key: "diagnosticDiscoverKey", storeId: 3, tenantId: 2, lastModifiedId: 0, tag: ["atlas", "cop_locales"], values: [{ value: "Keşfet", languageCode: "tr" }, { value: "Discover", languageCode: "en" }] });
-    expect(opened.content[0]?.text).toContain(sc.preview.json);
-    const updated = await call("localization_payload_demo_update", {
-      demoSessionId: sc.demoSessionId,
-      revision: 1,
-      selectedBrandIds: ["divarese"],
-      selectedEntryKeys: ["diagnosticFreeShippingKey"],
-      tags: ["atlas"],
-      endpoint: "http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert",
-      workflowMode: "DIRECT_API_SUBMISSION",
-    });
-    expect(updated.structuredContent).toMatchObject({ preview: { ready: true, counts: { records: 1 } }, endpoint: { locallyAllowlisted: true, approvedForLiveExecution: false, networkActivity: "none" }, directSubmission: { enabled: false }, apiRequestSent: false });
-  });
-
-  it("PHASE 04: scan, discovery and static text extraction through the compiled server", async () => {
+  it("Scan, discovery and static text extraction through the compiled server", async () => {
     const page = fixtureRepo({ "page.html": "<main>\n  <h2>Ürün Detayları</h2>\n</main>\n" });
     try {
       page.write("page.html", "<main>\n  <h2>Ürün Detayları</h2>\n  <button>Keşfet</button>\n</main>\n");
@@ -201,7 +169,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 04.1: Vue/Nuxt extraction, Nuxt facts and vue-i18n key checks through the compiled server (AC-044, AC-045)", async () => {
+  it("Vue/Nuxt extraction, Nuxt facts and vue-i18n key checks through the compiled server (AC-044, AC-045)", async () => {
     const repo = nuxtRepo();
     try {
       applyNuxtChangeSet(repo);
@@ -224,7 +192,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 05: translation draft, Agent proposals (synthetic) and draft validation through the compiled server (AC-051)", async () => {
+  it("Translation draft, Agent proposals (synthetic) and draft validation through the compiled server (AC-051)", async () => {
     const repo = nuxtDraftRepo();
     try {
       applyDraftChangeSet(repo);
@@ -249,7 +217,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 06: payload plan and exact JSON export through the compiled server (AC-057)", async () => {
+  it("Payload plan and exact JSON export through the compiled server (AC-057)", async () => {
     const repo = nuxtDraftRepo();
     try {
       applyDraftChangeSet(repo);
@@ -278,7 +246,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 07: interactive review open/update/confirm through the compiled server; no elicitation capability → unsupported (AC-064, AC-068)", async () => {
+  it("Interactive review open/update/confirm through the compiled server; no elicitation capability → unsupported (AC-064, AC-068)", async () => {
     const repo = nuxtDraftRepo();
     try {
       applyDraftChangeSet(repo);
@@ -313,7 +281,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 08: exact source diff preview through the compiled server; production replacement DISABLED; nothing written (AC-076)", async () => {
+  it("Exact source diff preview through the compiled server; production replacement DISABLED; nothing written (AC-076)", async () => {
     const repo = nuxtDraftRepo();
     try {
       applyDraftChangeSet(repo);
@@ -345,7 +313,7 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
     }
   });
 
-  it("PHASE 09: operation record, exact retained JSON, status and read-only recovery inspection through the compiled server (AC-096, AC-098)", async () => {
+  it("Operation record, exact retained JSON, status and read-only recovery inspection through the compiled server (AC-096, AC-098)", async () => {
     const repo = nuxtDraftRepo();
     try {
       applyDraftChangeSet(repo);
@@ -380,9 +348,9 @@ describe("raw tools/call results carry structuredContent plus concise text (FIX-
   });
 
   it("errors are structured too", async () => {
-    const r = await call("localization_probe_app_state", { probeSessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
+    const r = await call("localization_get_git_scope", { scopeId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
     expect(r.isError).toBe(true);
-    expect(r.structuredContent).toMatchObject({ code: "PROBE_SESSION_NOT_FOUND", retryable: false });
+    expect(r.structuredContent).toMatchObject({ code: expect.any(String) as unknown, retryable: false });
   });
 
   it("stdout contained only JSON-RPC 2.0 messages", () => {

@@ -8,17 +8,17 @@ import { computeBuildId } from "../../src/build-info.js";
 import { MINIMUM_NODE_VERSION, nodePrerequisite } from "../../src/diagnostics/prerequisites.js";
 import { MINIMUM_GIT_VERSION } from "../../src/git/git-runner.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
-import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
+import { SERVER_VERSION } from "../../src/version.js";
 import { e2eRepo } from "../helpers/e2e-fixture.js";
 import { PROJECT_ROOT } from "../helpers/harness.js";
 import { makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 11 — local distribution and installation (AC-115…AC-120).
+ * Local distribution and installation (AC-115…AC-120).
  *
  * Packs the REAL local package (`pnpm pack`, nothing published), extracts it into an installation directory whose path
  * contains spaces, links the already-installed runtime dependencies (no registry access in tests; the registry install
- * with `pnpm install --prod --frozen-lockfile` is verified manually and recorded in PHASE_STATUS §16), and drives the
+ * with `pnpm install --prod --frozen-lockfile` is verified manually), and drives the
  * packaged server with the official MCP SDK client from a foreign working directory. Synthetic repositories only.
  */
 
@@ -68,10 +68,10 @@ beforeAll(() => {
 }, 120_000);
 afterAll(() => repo.cleanup());
 
-describe("PHASE 11 local package and installation (AC-115…AC-120)", { timeout: 120_000 }, () => {
+describe("Local package and installation (AC-115…AC-120)", { timeout: 120_000 }, () => {
   it("AC-115 the package contains only the compiled runtime, the config helper, examples, install/activation docs, notices, metadata and the lockfile — no sources, tests, maps, synthetic harness, secrets or user paths", () => {
     expect(files.filter((f) => !PACK_ALLOW.test(f))).toEqual([]);
-    for (const f of ["dist/index.js", "dist/build-info.js", "dist/ui/review-html.js", "dist/ui/review-view.js", "dist/ui/app-probe-html.js", "dist/tools/review.js", "package.json", "pnpm-lock.yaml", "scripts/cursor-config.mjs", "THIRD_PARTY_NOTICES.md", "docs/PRODUCTION_ACTIVATION.md"]) expect(files, f).toContain(f);
+    for (const f of ["dist/index.js", "dist/build-info.js", "dist/ui/review-html.js", "dist/ui/review-view.js", "dist/ui/page-shared.js", "dist/tools/review.js", "package.json", "pnpm-lock.yaml", "scripts/cursor-config.mjs", "THIRD_PARTY_NOTICES.md", "docs/PRODUCTION_ACTIVATION.md"]) expect(files, f).toContain(f);
     expect(files.some((f) => /synthetic-executor|\.map$|\.ts$|^src\/|^tests\/|\.env|config\.json$/.test(f))).toBe(false);
     const all = execFileSync("tar", ["-xzOf", tarball], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     for (const marker of [process.env.HOME ?? "/nonexistent", PROJECT_ROOT, "/Users/", "BEGIN PRIVATE KEY"]) expect(all.includes(marker), marker).toBe(false);
@@ -100,10 +100,10 @@ describe("PHASE 11 local package and installation (AC-115…AC-120)", { timeout:
     expect(tree(installDir)).toEqual(before);
   });
 
-  it("AC-117 the packaged server (path with spaces, foreign cwd): exact version, phase and build identity, all tools strict, prerequisites, execution disabled without an owner policy", async () => {
+  it("AC-117 the packaged server (path with spaces, foreign cwd): exact version and build identity, all tools strict, prerequisites, execution disabled without an owner policy", async () => {
     await packaged({ PATH: process.env.PATH ?? "" }, repo.root, async (c) => {
       const h = await call(c, "localization_health", {});
-      expect(h.sc).toMatchObject({ server: { version: SERVER_VERSION }, phase: CURRENT_PHASE, readiness: "ready", mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" } });
+      expect(h.sc).toMatchObject({ server: { version: SERVER_VERSION }, readiness: "ready", mutations: { localizationApi: "disabled", sourceReplacement: "disabled", gitMutation: "disabled" } });
       const build = h.sc.build as { buildId: string; staleProcess: boolean; mode: string; entryPoint: string; registeredToolCount: number };
       expect(build).toMatchObject({ buildId: computeBuildId(join(PROJECT_ROOT, "dist")), staleProcess: false, mode: "compiled", entryPoint: "dist/index.js", registeredToolCount: TOOL_INFO.length });
       expect(h.sc.prerequisites).toMatchObject({ node: { status: "SUPPORTED", minimum: MINIMUM_NODE_VERSION }, git: { status: "SUPPORTED", minimum: MINIMUM_GIT_VERSION } });

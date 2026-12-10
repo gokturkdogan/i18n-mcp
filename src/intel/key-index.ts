@@ -1543,7 +1543,7 @@ export function buildKeyIndex(ts: TSModule, input: IndexInputs): KeyIndex {
   if (!confirmedSomething) addReason("NO_LOCALIZATION_MECHANISM_RECOGNIZED", "no resource definitions or recognized localization calls");
   if (overflow) addReason("KEY_LIMIT_EXCEEDED", `more than ${input.limits.maxIndexedKeys} keys`);
 
-  // Runtime/remote message loading is a REMOTE dimension (messageSources), not a gap in repository-local coverage (ADR-061).
+  // Runtime/remote message loading is a REMOTE dimension (messageSources), not a gap in repository-local coverage.
   const runtimeLoaders = all.flatMap((a) => a.runtimeLoaders ?? []);
   const processingReasons: CoverageReason[] = ["PARSE_ERRORS", "ANALYSIS_FAILED", "MALFORMED_RESOURCES", "UNRESOLVED_RESOURCE_ENTRIES", "UNSUPPORTED_RESOURCE_FORMATS", "EXCLUDED_RELEVANT_FILES", "UNANALYZED_SOURCE_FORMATS", "UNSUPPORTED_SFC_CONTENT", "SFC_I18N_CUSTOM_BLOCKS"];
   const status: CoverageStatus = overflow ? "FAILED" : !confirmedSomething ? "UNSUPPORTED" : reasons.size > 0 ? "PARTIAL" : "COMPLETE_FOR_SUPPORTED_PATTERNS";

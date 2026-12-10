@@ -8,7 +8,7 @@ import { json, scriptedTransport } from "../helpers/synthetic-api.js";
 
 /**
  * API client with an injected in-memory transport. Responses follow the OWNER-SUPPLIED bulkupsert success contract
- * (activation milestone); two-language responses are synthetic (the owner example returned one language).
+ *; two-language responses are synthetic (the owner example returned one language).
  */
 
 const built = buildBulkUpsertPayload({

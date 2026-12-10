@@ -31,8 +31,3 @@ export const BRAND_IDS = BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]];
 export function isBrandId(value: string): value is BrandId {
   return (BRAND_IDS as readonly string[]).includes(value);
 }
-
-/** Composite API identity of a brand. */
-export function brandPairKey(b: Pick<Brand, "tenantId" | "storeId">): string {
-  return `${b.tenantId}/${b.storeId}`;
-}

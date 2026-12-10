@@ -404,7 +404,7 @@ describe("REQ-KEY-013 coverage states (absence of a key is not proof it is unuse
     ["PARSE_ERRORS", [ok, file("src/broken.ts", "const = ;")], {}],
     ["MALFORMED_RESOURCES", [ok, file("locales/tr.json", "{", "resource")], {}],
     ["UNSUPPORTED_RESOURCE_FORMATS", [ok, file("locales/tr.yaml", "a: b", "unsupported-resource")], {}],
-    // PHASE 04.1: .vue is analysed by the vue-sfc key analysis; Svelte remains an unanalysed source format.
+    // .vue is analysed by the vue-sfc key analysis; Svelte remains an unanalysed source format.
     ["UNANALYZED_SOURCE_FORMATS", [ok, file("src/App.svelte", "<p>{$_('x')}</p>", "template-source")], {}],
     ["EXCLUDED_RELEVANT_FILES", [ok], { excludedRelevant: [{ path: "locales/big.json", reason: "FILE_TOO_LARGE" }] }],
     ["UNSUPPORTED_LOCALIZATION_MECHANISMS", [ok], { unsupportedMechanisms: () => ["react-intl"] }],
@@ -451,7 +451,7 @@ describe("REQ-KEY-014 / AC-007 conflict checker semantics (repository level only
   it("is case-sensitive and Unicode-exact for identity; NOT_FOUND never claims API availability", () => {
     expect(check("başlık").status).toBe("CONFLICT");
     const nf = check("profile.editButton");
-    expect(nf).toMatchObject({ status: "NOT_FOUND_IN_REPOSITORY_INDEX", remoteApi: "NOT_CHECKED", sessionReservations: "NOT_CHECKED (PHASE 05)" });
+    expect(nf).toMatchObject({ status: "NOT_FOUND_IN_REPOSITORY_INDEX", remoteApi: "NOT_CHECKED", sessionReservations: "NOT_CHECKED (checked by translation drafts)" });
   });
 
   it("INDEX_STALE and INDEX_UNAVAILABLE fail closed; PARTIAL coverage turns NOT_FOUND into UNCERTAIN", () => {

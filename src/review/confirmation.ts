@@ -1,11 +1,11 @@
 import { ProtocolError, ProtocolErrorCode, SdkError, SdkErrorCode, type ClientCapabilities } from "@modelcontextprotocol/server";
-import { elicitationFormSupported, type ElicitFn } from "../diagnostics/elicitation-probe.js";
+import { elicitationFormSupported, type ElicitFn } from "../diagnostics/elicitation.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import { canonicalJson } from "../scope/scope-store.js";
 import { sha256 } from "../scope/source-text.js";
 
 /**
- * Trusted host-mediated review confirmation (PHASE 07, ARCHITECTURE §6.2/§6.6, UI_SPECIFICATION §2a).
+ * Trusted host-mediated review confirmation (ARCHITECTURE, UI_SPECIFICATION).
  *
  * The server asks the HOST to show a form-mode elicitation dialog describing the exact frozen review; only an
  * `accept` whose required booleans are all `true` confirms it. Any other outcome — unsupported, decline, cancel,
@@ -52,7 +52,7 @@ export function reviewCodeOf(digest: string): string {
   return `${digest.slice(0, 4)}-${digest.slice(4, 8)}`.toUpperCase();
 }
 
-/** Residual collision risk of the owner-approved WARN_ONLY policy (OD-059), taken from the plan's review requirements. */
+/** Residual collision risk of the owner-approved WARN_ONLY policy, taken from the plan's review requirements. */
 export function unboundedDynamicKeyRisk(p: Pick<PayloadPlan, "reviewRequirements">): string[] {
   const marker = ": UNBOUNDED_DYNAMIC_KEY_USAGE";
   const keys = [...new Set(p.reviewRequirements.filter((r) => r.includes(marker)).map((r) => r.slice(0, r.indexOf(marker))))];

@@ -5,7 +5,7 @@ import { containsControlCharacters } from "../security/paths.js";
 
 /**
  * File eligibility policy and safe reading for the Git scope engine
- * (GIT_SCOPE_POLICY §5–§6, SECURITY_POLICY §4.1).
+ * (GIT_SCOPE_POLICY §5–§6, SECURITY_POLICY).
  *
  * Path-based exclusions are evaluated BEFORE any file is opened, so secret
  * and credential files are never read.

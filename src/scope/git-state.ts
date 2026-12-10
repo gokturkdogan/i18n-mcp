@@ -284,7 +284,7 @@ export async function readBlob(git: GitRunner, root: string, oid: string, maxByt
 }
 
 /**
- * Reads `<commit>:<path>` (no filters, no textconv; `cat-file` is allowlisted). Used by PHASE 04 for baseline
+ * Reads `<commit>:<path>` (no filters, no textconv; `cat-file` is allowlisted). Used for baseline
  * evidence of files that are not eligible scope files (deleted or narrowed-out files). "MISSING" when the path
  * does not exist in that commit; null when larger than maxBytes.
  */

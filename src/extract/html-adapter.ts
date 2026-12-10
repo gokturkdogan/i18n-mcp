@@ -8,7 +8,7 @@ import { classifyLanguage, looksLikeIdentifier, technicalTokenReason, type Langu
  * Parses with parse5 (WHATWG tokenizer/tree builder, source locations on)
  * WITHOUT executing anything: no scripts, no templates, no DOM. Offsets are
  * zero-based, half-open UTF-16 code-unit offsets into the decoded source text
- * (BOM excluded) — the PHASE 02 convention — and always refer to the original
+ * (BOM excluded) — the Git scope engine convention — and always refer to the original
  * text (CRLF and entities untouched).
  *
  * Framework templates (Angular, Vue, Svelte…) are NOT supported: framework

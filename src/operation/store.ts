@@ -11,11 +11,11 @@ export interface ExpectedRecord {
 }
 
 /**
- * Server-owned localization operations (PHASE 09). In memory and bounded: operations expire after `ttlMs`; when the
+ * Server-owned localization operations. In memory and bounded: operations expire after `ttlMs`; when the
  * store is full the oldest TERMINAL operation is evicted — a non-terminal operation is never evicted (creation is
  * refused instead). The identity and the exact historical payload are frozen at preparation; only the lifecycle
  * state, remote verification and execution evidence change, and only through server code. Nothing is persisted:
- * the historical JSON lives as long as the operation record (OD-042: bounded memory; never on disk).
+ * the historical JSON lives as long as the operation record (bounded memory, never on disk).
  */
 
 export interface OperationIdentity {
@@ -84,11 +84,11 @@ const describe = (e: TransitionEvidence): string => {
 };
 
 /**
- * Payload ledger (PHASE 10): which exact payload bodies (SHA-256) were EXPORTED or SUBMITTED by any operation of this
+ * Payload ledger: which exact payload bodies (SHA-256) were EXPORTED or SUBMITTED by any operation of this
  * server process. It outlives operation expiry and eviction, so a new operation or a superseding plan with identical
  * body bytes can never be submitted directly after the JSON was exported (it may have been submitted manually) or
  * submitted. Bounded: when full, every further submission is refused (fail closed). Memory-only like the rest of the
- * store — it does not survive a restart (BLK-009).
+ * store — it does not survive a restart.
  */
 export interface PayloadUse {
   exportedBy: string[];

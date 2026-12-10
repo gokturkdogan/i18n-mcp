@@ -1,7 +1,7 @@
 import { effectiveApplicability, type RuleRecord } from "../intel/rules.js";
 
 /**
- * Rule-driven localization binding policy (PHASE 10, OD-053 accepted).
+ * Rule-driven localization binding policy.
  *
  * Collects the BINDING_STYLE / I18N_IMPORT_STYLE preferences that repository rule documents state for ONE file. Rule
  * text is untrusted data: it can only narrow what the replacement planner does (choose among already-safe bindings, or

@@ -7,7 +7,7 @@ import { PROJECT_ROOT } from "../helpers/harness.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 10 §17 — production reachability audit of the COMPILED server (dist/, built by the global test setup).
+ * Production reachability audit of the COMPILED server (dist/, built by the global test setup).
  *
  * Builds the static and dynamic relative import graph from dist/index.js and checks every reachable module: the
  * internal writer, the synthetic execution harness and the state-directory foundation are compiled but UNREACHABLE; no
@@ -45,7 +45,7 @@ function allJs(dir = DIST): string[] {
   });
 }
 
-describe("PHASE 10 §17 production reachability of the compiled server", { timeout: 60_000 }, () => {
+describe("Production reachability of the compiled server", { timeout: 60_000 }, () => {
   it("AC-114 (SEC-REACH-001) activation: the authorized execution modules are reachable only through the executor and the transport; the synthetic harness is not compiled at all", () => {
     const reachable = new Set([...importGraph(ENTRY)].map(rel));
     const compiled = new Set(allJs().map(rel));
@@ -96,14 +96,14 @@ describe("PHASE 10 §17 production reachability of the compiled server", { timeo
     expect([...envNames].filter((n) => !documented.has(n)).sort()).toEqual([]);
   });
 
-  it("AC-114 (SEC-REACH-003) compiled server: 41 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
+  it("AC-114 (SEC-REACH-003) compiled server: 35 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
     const home = makeTempDir("lmcp-reach-home-");
     const transport = new StdioClientTransport({ command: process.execPath, args: [ENTRY], env: { PATH: process.env.PATH ?? "", HOME: home, XDG_CONFIG_HOME: join(home, ".config"), APPDATA: join(home, "AppData") }, stderr: "pipe" });
     const client = new Client({ name: "reachability-audit", version: "0.0.0" });
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(41);
+      expect(tools).toHaveLength(35);
       const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
       const forbiddenInput = /approv|confirm(ed)?$|force|authori[sz]|^state$|success|verified|^command|^cmd$|^shell|^patch|^diff$|^script|^headers?$|^method$|^body$|^content$|^bytes$|^filePath$|^ranges?$|^snippet/i;
       for (const t of tools) {

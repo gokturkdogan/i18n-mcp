@@ -6,7 +6,7 @@ import type { Transport, TransportResult } from "./client.js";
 import { forbiddenResolvedAddress } from "./destination.js";
 
 /**
- * The ONLY module with network primitives (activation milestone, OD-051; static guard). Built-in Node.js http/https —
+ * The ONLY module with network primitives (static guard). Built-in Node.js http/https —
  * no dependency. It sends exactly what the client prepared (POST, the owner headers, the exact immutable body) to the
  * exact URL the operation authorized, once:
  *

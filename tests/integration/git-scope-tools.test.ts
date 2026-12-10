@@ -6,7 +6,7 @@ import { connectHarness, PROJECT_ROOT, structured } from "../helpers/harness.js"
 import { fixtureRepo, isolatedGitHome, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
-/** MCP-level tests of the read-only Git scope tools (MCP_TOOL_CONTRACTS §0a). */
+/** MCP-level tests of the read-only Git scope tools (MCP_TOOL_CONTRACTS). */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -192,7 +192,7 @@ describe("localization_validate_git_scope", () => {
   });
 });
 
-describe("PHASE 02 hardening: snapshot and response integrity", () => {
+describe("Hardening: snapshot and response integrity", () => {
   it("a STALE scope never becomes VALID again, even after the repository is reverted; narrowed relatives are stale too", async () => {
     const { repo, h } = await setup();
     change(repo);

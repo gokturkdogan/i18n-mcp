@@ -1,17 +1,17 @@
 /**
- * EXECUTION authorization with single-use semantics (ARCHITECTURE §6.5). Granted ONLY by the operation executor right
+ * EXECUTION authorization with single-use semantics (ARCHITECTURE). Granted ONLY by the operation executor right
  * after an accepted host dialog for that exact operation and purpose, and consumed immediately; a review confirmation
  * never becomes an execution authorization. Distinct purposes: an API_SUBMISSION authorization can never be consumed
  * as a SOURCE_REPLACEMENT and vice versa. Nothing here is ever returned to the agent or the view as a token.
  */
 
 export interface ExecutionBinding {
-  /** Distinct purposes (PHASE 08): an API submission authorization can never be consumed as a source write and vice versa. */
+  /** Distinct purposes: an API submission authorization can never be consumed as a source write and vice versa. */
   purpose: "API_SUBMISSION" | "SOURCE_REPLACEMENT";
   sessionId: string;
   planFingerprint: string;
   bindingDigest: string;
-  /** Exact source patch identity (PHASE 08). A missing patch can never be authorized. */
+  /** Exact source patch identity. A missing patch can never be authorized. */
   sourcePatchId: string;
   apiContractEvidenceDigest: string;
 }

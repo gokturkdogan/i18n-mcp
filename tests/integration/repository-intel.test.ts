@@ -7,7 +7,7 @@ import { LUMEN_BASELINE, applyLumenChanges, lumenRepo } from "../helpers/intel-f
 import { fixtureRepo, isolatedGitHome, makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-repo.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
-/** MCP-level tests of the read-only Repository Intelligence tools (PHASE 03, MCP_TOOL_CONTRACTS §0b). */
+/** MCP-level tests of the read-only Repository Intelligence tools (MCP_TOOL_CONTRACTS). */
 
 const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } });
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -75,7 +75,7 @@ async function lumen(h: H): Promise<{ repo: FixtureRepo; scopeId: string; profil
   return { repo, scopeId, profile: await discover(h, scopeId) };
 }
 
-describe("AC-026 representative end-to-end fixture (brief §26)", () => {
+describe("AC-026 representative end-to-end fixture", () => {
   it("discovers rules, frameworks and existing keys without extracting new static text, reading secrets or touching the repository", async () => {
     const h = await harness();
     const repo = track(lumenRepo());
@@ -96,7 +96,7 @@ describe("AC-026 representative end-to-end fixture (brief §26)", () => {
     expect(byKey.get("nav.home")).toMatchObject({ languages: ["en", "tr"], namespaces: ["common"], gitStates: ["committed"] }); // unchanged component + resources
     expect(byKey.get("summary.total")?.gitStates).toEqual(["committed", "unstaged"]); // usage in the CHANGED component
     expect(byKey.get("actions.buyNow")?.gitStates).toEqual(["committed", "untracked"]); // usage in the UNTRACKED component
-    expect(JSON.stringify(keys)).not.toContain("Kargo"); // new static text is not a key (PHASE 04 territory)
+    expect(JSON.stringify(keys)).not.toContain("Kargo"); // new static text is not a key
 
     const rules = (await section(h, p.profileId, "applicability")).applicability as { perScopeFile: Array<{ path: string; rules: Array<{ ruleId: string; status: string }> }> };
     expect(rules.perScopeFile.map((f) => [f.path, f.rules.map((x) => `${x.ruleId}=${x.status}`)])).toEqual([
@@ -408,7 +408,7 @@ describe("REQ-RULE-012 framework and mechanism discovery from static evidence", 
     const p = await discover(h, await scan(h, repo));
     const byRoot = new Map(p.applications.map((a) => [a.root, a]));
     expect(byRoot.get("apps/web")).toMatchObject({ frameworks: [{ id: "react", confidence: "DECLARED" }], localization: [{ id: "react-intl", support: "DETECTED_ONLY" }] });
-    // PHASE 04.1: vue-i18n keys are recognized (partial support level); the .vue template $t() call is a confirmed usage.
+    // Vue-i18n keys are recognized (partial support level); the .vue template $t() call is a confirmed usage.
     expect(byRoot.get("apps/admin")).toMatchObject({ frameworks: [{ id: "vue", confidence: "DECLARED" }], localization: [{ id: "vue-i18n", support: "KEY_RECOGNITION_PARTIAL" }] });
     expect((p as unknown as { localization: { mechanismsUsed: string[] } }).localization.mechanismsUsed).toContain("vue-i18n");
     expect(byRoot.get("apps/broken")).toMatchObject({ manifestStatus: "MALFORMED", frameworks: [] });
@@ -421,7 +421,7 @@ describe("REQ-RULE-012 framework and mechanism discovery from static evidence", 
   });
 });
 
-describe("Security and boundary tests (brief §25.7)", () => {
+describe("Security and boundary tests", () => {
   it.skipIf(process.platform === "win32")("unsafe symlinks (outside the repository), nested repositories, submodule-like directories and tracked-but-ignored resources are excluded and reported", async () => {
     const h = await harness();
     const repo = track(lumenRepo());

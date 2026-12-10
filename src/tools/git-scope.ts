@@ -8,7 +8,7 @@ import { guarded, requireValidConfig, textAndStructured, type ToolContext } from
 import { fetchRoots } from "./workspace-probe.js";
 
 /**
- * Read-only Git scope tools (PHASE 02, MCP_TOOL_CONTRACTS §0a).
+ * Read-only Git scope tools (MCP_TOOL_CONTRACTS).
  * None of them modifies the repository, the index or any reference; none
  * creates authorization for future mutations.
  */
@@ -19,7 +19,7 @@ export const VALIDATE_TOOL = "localization_validate_git_scope";
 export const NARROW_TOOL = "localization_narrow_git_scope";
 
 const SEMANTIC_NOTE =
-  "Changed ranges are raw Git-scope evidence (file and line level). They are NOT localization candidates: occurrence-level eligibility (new vs moved/copied/reformatted text) is decided in PHASE 04.";
+  "Changed ranges are raw Git-scope evidence (file and line level). They are NOT localization candidates: occurrence-level eligibility (new vs moved/copied/reformatted text) is decided by extraction.";
 
 const ScopeId = z.string().min(1).max(64).describe("Server-generated scopeId returned by localization_scan_git_scope or localization_narrow_git_scope.");
 

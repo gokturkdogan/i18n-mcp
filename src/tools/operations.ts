@@ -13,7 +13,7 @@ import { validateReplacementFully } from "./source-diff.js";
 import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js";
 
 /**
- * Localization operation tools (PHASE 09, MCP_TOOL_CONTRACTS §0i). Read-only for the repository and the API:
+ * Localization operation tools (MCP_TOOL_CONTRACTS). Read-only for the repository and the API:
  * they prepare an operation record from CURRENT server-owned plans, report its lifecycle and per-record verification,
  * return the exact retained (historical) JSON and inspect recovery from fresh file evidence. No tool accepts a state,
  * a success claim, remote results, an authorization, a path or a command; none sends a request or writes a file.

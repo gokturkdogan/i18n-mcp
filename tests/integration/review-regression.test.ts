@@ -8,7 +8,7 @@ import { applyDraftChangeSet, nuxtDraftRepo } from "../helpers/vue-fixture.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
- * PHASE 08 §5 — completes the PHASE 07 security coverage: abort/disconnect during the host dialog, late host answers,
+ * Completes the security coverage: abort/disconnect during the host dialog, late host answers,
  * invalidation of an already-recorded confirmation by changed source evidence, the content of the host dialog, and the
  * review inventory boundary for an extraction that was narrowed before the review was opened. Test host only — not
  * Cursor GUI evidence.
@@ -101,7 +101,7 @@ async function setup(answer: (d: Dialog) => Promise<Answer>, extra: Partial<Harn
 }
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
-describe("PHASE 07 security regression (PHASE 08 §5)", { timeout: 90_000 }, () => {
+describe("Security regression", { timeout: 90_000 }, () => {
   it("AC-072 abort during the host dialog confirms nothing; the late host answer is discarded; the review is not left pending", async () => {
     let release: ((a: Answer) => void) | null = null;
     let first = true;

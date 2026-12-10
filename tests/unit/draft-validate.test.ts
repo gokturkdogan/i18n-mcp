@@ -62,7 +62,7 @@ async function run(proposals: Proposal[], opts: { candidates?: DraftCandidate[];
 const codes = (o: Awaited<ReturnType<typeof run>>, id: string) => [...new Set(o.entries.find((e) => e.candidateId === id)?.reasons.map((r) => r.code))];
 const status = (o: Awaited<ReturnType<typeof run>>, id: string) => o.entries.find((e) => e.candidateId === id)?.status;
 
-describe("REQ-TR-007 key validation (PHASE 05, KEY_TRANSLATION_POLICY §4)", () => {
+describe("REQ-TR-007 key validation (KEY_TRANSLATION_POLICY §4)", () => {
   it("dot-separated camelCase keys that are new are LOCALLY_VALIDATED with a reservation; semantic naming stays a review item", async () => {
     const o = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }]);
     expect(status(o, "c1")).toBe("LOCALLY_VALIDATED");
@@ -225,8 +225,8 @@ const DYNAMIC = [
   file("app/composables/order/useOrderStatus.ts", "export const useOrderStatus = (paid: boolean, code: string) => {\n  const { t } = useI18n()\n  const statusKey = paid ? 'order.status.paid' : 'order.status.unpaid'\n  const errorKey = `error.${code}.title`\n  return [t(statusKey), t(errorKey)]\n}\n"),
 ];
 
-describe("OD-059 dynamic key classification: exact keys, finite values, bounded and unbounded patterns", () => {
-  it("AC-139 (OD-059) the key index classifies patterns: const aliases resolve finite values (indexed as usages) and bounded templates; middle text bounds a pattern; parameters and function results are unbounded", () => {
+describe("dynamic key classification: exact keys, finite values, bounded and unbounded patterns", () => {
+  it("AC-139 the key index classifies patterns: const aliases resolve finite values (indexed as usages) and bounded templates; middle text bounds a pattern; parameters and function results are unbounded", () => {
     const idx = index(DYNAMIC);
     expect(idx.entries.has("order.status.paid") && idx.entries.has("order.status.unpaid")).toBe(true);
     const by = (path: string) => idx.dynamic.filter((d) => d.path === path).map((d) => ({ prefix: d.prefix, suffix: d.suffix, infix: d.infix, reason: d.reason, unbounded: isUnboundedPattern(d) }));
@@ -244,7 +244,7 @@ describe("OD-059 dynamic key classification: exact keys, finite values, bounded 
     expect(isUnboundedPattern({ prefix: "", suffix: "", infix: ["."] })).toBe(true);
   });
 
-  it("AC-139 (OD-059) the production default is the owner-approved WARN_ONLY; the former BLOCK behaviour (every new key UNRESOLVED, counted as unbounded) exists only as an explicit policy value that production never passes", async () => {
+  it("AC-139 the production default is the owner-approved WARN_ONLY; the former BLOCK behaviour (every new key UNRESOLVED, counted as unbounded) exists only as an explicit policy value that production never passes", async () => {
     expect(UNBOUNDED_DYNAMIC_KEY_POLICY).toBe("WARN_ONLY");
     const o = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }], { files: DYNAMIC, policy: "BLOCK" });
     expect(status(o, "c1")).toBe("UNRESOLVED");
@@ -253,7 +253,7 @@ describe("OD-059 dynamic key classification: exact keys, finite values, bounded 
     expect(o.reserve).toEqual([]);
   });
 
-  it("AC-139 (OD-059) approved WARN_ONLY (production default, no override): an unrelated valid new key proceeds with a visible warning, while existing keys, HEAD keys, finite alias values, bounded overlaps (prefix, suffix, middle text), case variants, duplicates, naming violations and pattern overflow stay protected", async () => {
+  it("AC-139 approved WARN_ONLY (production default, no override): an unrelated valid new key proceeds with a visible warning, while existing keys, HEAD keys, finite alias values, bounded overlaps (prefix, suffix, middle text), case variants, duplicates, naming violations and pattern overflow stay protected", async () => {
     const W = { files: DYNAMIC };
     const ok = await run([{ candidateId: "c1", key: "productDetail.shipping.freeShipping", en: "Free Shipping" }], W);
     expect(status(ok, "c1")).toBe("LOCALLY_VALIDATED");

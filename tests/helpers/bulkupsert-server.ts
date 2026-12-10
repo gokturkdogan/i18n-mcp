@@ -7,7 +7,7 @@ import { connectHarness, type HarnessOptions } from "./harness.js";
 import { makeTempDir } from "./temp-repo.js";
 
 /**
- * ISOLATED LOOPBACK test API server (activation milestone). It speaks the OWNER-SUPPLIED bulkupsert success contract
+ * ISOLATED LOOPBACK test API server. It speaks the OWNER-SUPPLIED bulkupsert success contract
  * ({ data: { upsertedDataList: [...] }, isSuccess: true }) and records every request it receives, so tests can prove the
  * exact POST (method, headers, body), that exactly one request was made, and that no lookup or read-back request exists.
  * Two-language responses are SYNTHETIC: the owner example returned one language; the real two-language shape is

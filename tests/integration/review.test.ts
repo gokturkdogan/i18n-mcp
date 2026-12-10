@@ -12,7 +12,7 @@ import { applyDraftChangeSet, applyNuxtChangeSet, nuxtDraftRepo, nuxtRepo } from
 import { blockedAttempts } from "../setup/network-guard.js";
 
 /**
- * PHASE 07 over MCP: the interactive review consumes the authoritative draft, applies validated changes,
+ * Over MCP: the interactive review consumes the authoritative draft, applies validated changes,
  * shows the exact server JSON and records a REVIEW-ONLY confirmation through host elicitation.
  * The test client models a host; it proves protocol behavior, not Cursor GUI behavior.
  */
@@ -145,7 +145,7 @@ const expectedJson = (brands: Array<[number, number]>, tags: string[], rows = [[
   );
 
 // Multi-step workflows: every step fully revalidates Git scope, profile and extraction; allow for parallel-suite load.
-describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, () => {
+describe("Interactive review (AC-064…AC-071)", { timeout: 90_000 }, () => {
   it("AC-064 opens from the current validated draft: read-only Turkish, no brand by default, default tag and endpoint, no absolute paths; fails closed on stale/unknown input", async () => {
     const f = await setup();
     const st = f.open.sc;
@@ -194,7 +194,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     expect((await f.update({ tags: ["bad tag"] })).sc.plan).toBeNull();
     const none = (await f.update({ brandIds: [], tags: ["atlas"] })).sc;
     expect(none).toMatchObject({ plan: null, planIssues: ["Select at least one brand."] });
-    // Identical to the PHASE 06 single-builder output for the same draft and selection; that plan supersedes the
+    // Identical to the payload plans single-builder output for the same draft and selection; that plan supersedes the
     // review's plan (one current plan per draft), so the review rebuilds its own plan on the next update.
     const full = (await f.update({ brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] })).sc;
     const p6 = await call<{ json: string }>(f.h, "localization_prepare_payload_plan", { draftId: full.draft.draftId, draftRevision: full.draft.revision, brandIds: ["beymen", "network"], tags: ["atlas", "cop_locales"] });
@@ -206,7 +206,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     expect(blockedAttempts).toEqual([]);
   });
 
-  it("AC-066 edits use PHASE 05 validation (existing/duplicate keys rejected, Turkish protected); narrowing stays inside the boundary and carries proposals", async () => {
+  it("AC-066 edits use translation drafts validation (existing/duplicate keys rejected, Turkish protected); narrowing stays inside the boundary and carries proposals", async () => {
     const f = await setup();
     const st = (await f.update({ brandIds: ["beymen"] })).sc;
     const banner = st.entries.find((e) => e.component === "CampaignBanner") as Entry;
@@ -264,7 +264,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     expect(t.confirmationHistory.at(-1)).toMatchObject({ status: "INVALIDATED" });
     expect((await f.confirm(st)).sc.outcome).toBe("stale");
     expect((await f.confirm(t)).sc.outcome).toBe("accepted");
-    // A changed draft (English edit through PHASE 05 validation) invalidates; so do brand changes and endpoint-only changes (Direct API mode).
+    // A changed draft (English edit through translation drafts validation) invalidates; so do brand changes and endpoint-only changes (Direct API mode).
     const tc = (await f.update({})).sc;
     expect(tc.confirmation?.status).toBe("CONFIRMED");
     const banner = tc.entries.find((e) => e.component === "CampaignBanner") as Entry;
@@ -345,7 +345,7 @@ describe("PHASE 07 interactive review (AC-064…AC-071)", { timeout: 90_000 }, (
     const { h, dialogs } = await harness(() => Promise.resolve({ action: "accept", content: { reviewedExactPlan: true, translationsReviewed: true, partialCoverageAcknowledged: true } }));
     const repo = track(nuxtRepo());
     applyNuxtChangeSet(repo);
-    // Without the unanalysed legacy page the key index is complete while the extraction stays PARTIAL (PHASE 06 AC-062).
+    // Without the unanalysed legacy page the key index is complete while the extraction stays PARTIAL.
     repo.remove("public/legacy/promo.html");
     repo.git("rm", "-q", "--cached", "public/legacy/promo.html");
     repo.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "remove legacy page");

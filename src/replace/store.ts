@@ -5,7 +5,7 @@ import type { BlockedCandidate, PlannedEdit } from "./planner.js";
 import type { BindingSource } from "./vue-binding.js";
 
 /**
- * Server-owned, immutable replacement plans (PHASE 08, REPLACEMENT_POLICY §7). A plan is the exact, fingerprinted
+ * Server-owned, immutable replacement plans (REPLACEMENT_POLICY §7). A plan is the exact, fingerprinted
  * source change derived from a current payload plan: per-file original and resulting hashes, every exact edit with its
  * expected original slice, binding additions and the localization-only unified diff. Plans are bounded, expire, are
  * superseded by newer plans of the same payload plan, and invalidation is sticky. The fingerprint is an identity,

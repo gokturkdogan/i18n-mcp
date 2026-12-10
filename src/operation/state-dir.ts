@@ -5,7 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MANIFEST_MAX_BYTES, parseManifest, serializeManifest, type ManifestParse, type ManifestStore, type OperationManifest } from "./manifest.js";
 
 /**
- * OWNER-LOCAL STATE DIRECTORY FOUNDATION (PHASE 10, OD-016 / BLK-009) — NOT ACTIVATED IN PRODUCTION.
+ * OWNER-LOCAL STATE DIRECTORY FOUNDATION — NOT ACTIVATED IN PRODUCTION.
  *
  * Durable operation metadata (the strict, value-free manifest codec) and an owner-local cross-process repository lock
  * in a private state directory OUTSIDE every target repository (default `~/.config/localization-mcp/state/`, with

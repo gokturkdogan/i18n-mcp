@@ -5,7 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "../helpers/harness.js";
 import { TOOL_INFO } from "../../src/tools/tool-info.js";
-import { CURRENT_PHASE, SERVER_VERSION } from "../../src/version.js";
+import { SERVER_VERSION } from "../../src/version.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
 const ENTRY = resolve(PROJECT_ROOT, "dist/index.js");
@@ -87,11 +87,11 @@ describe("compiled stdio server (dist/index.js)", () => {
       expect(health.structuredContent).toMatchObject({ transport: "stdio", readiness: "ready", mutations: { localizationApi: "disabled" } });
       // Runtime build identity of the COMPILED server (runtime mismatch investigation).
       expect(health.structuredContent).toMatchObject({
-        build: { version: SERVER_VERSION, phase: CURRENT_PHASE, mode: "compiled", entryPoint: "dist/index.js", staleProcess: false, registeredToolCount: TOOL_INFO.length },
+        build: { version: SERVER_VERSION, mode: "compiled", entryPoint: "dist/index.js", staleProcess: false, registeredToolCount: TOOL_INFO.length },
       });
       const text = (health.content as Array<{ text: string }>)[0]?.text ?? "";
       expect(text).toMatch(/^Build: [0-9a-f]{12} \(compiled\) · entry dist\/index\.js/m);
-      const resource = await client.readResource({ uri: "ui://localization-mcp/compatibility-probe" });
+      const resource = await client.readResource({ uri: "ui://localization-mcp/review" });
       const html = (resource.contents[0] as { text: string }).text;
       const buildId = (health.structuredContent as { build: { buildId: string } }).build.buildId;
       expect(html).toContain(`build ${buildId}`);

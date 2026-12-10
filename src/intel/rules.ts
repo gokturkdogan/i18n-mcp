@@ -10,13 +10,13 @@ import type { FileCategory } from "./inventory.js";
  * fetched or followed outside the repository, and nothing in them can relax an
  * MCP invariant. Deterministic extraction covers only narrow, recognizable
  * constraint statements; everything else is reported as requiring semantic
- * interpretation (PHASE 05) with bounded, provenance-labelled excerpts.
+ * interpretation with bounded, provenance-labelled excerpts.
  *
  * Host semantics: Cursor rule metadata handling (alwaysApply → globs →
  * description → manual; .cursor/rules/**\/*.mdc and AGENTS.md loaded from a
  * file's directory and its ancestors; .cursorrules from the Git root as
  * always-apply) was OBSERVED in the installed Cursor 3.31.11 bundle, not taken
- * from official documentation (unreachable during PHASE 03). Where semantics
+ * from official documentation (unreachable during repository intelligence). Where semantics
  * remain unverified (glob base of nested rules, CLAUDE.md enablement) the
  * result is POTENTIAL, never APPLIES.
  */
@@ -25,7 +25,7 @@ export type RuleKind = FileCategory | "referenced-document";
 export type RuleMode = "ALWAYS" | "GLOB" | "AGENT_REQUESTED" | "MANUAL" | "REFERENCE_DOCUMENT" | "NOT_LOADED_BY_HOST" | "UNKNOWN";
 export type Applicability = "APPLIES" | "POTENTIAL" | "NOT_APPLICABLE";
 export type ConstraintKind = "CASE_STYLE" | "REQUIRED_PREFIX" | "MAX_LENGTH" | "ALLOWED_CHARACTERS" | "SEGMENT_SEPARATOR" | "SEGMENT_COUNT" | "BINDING_STYLE" | "I18N_IMPORT_STYLE";
-/** PHASE 10 (OD-053): localization binding preferences — not key constraints (key checks ignore them). */
+/** Localization binding preferences — not key constraints (key checks ignore them). */
 export const BINDING_CONSTRAINT_KINDS: ReadonlySet<ConstraintKind> = new Set(["BINDING_STYLE", "I18N_IMPORT_STYLE"]);
 export type CaseStyle = "camelCase" | "PascalCase" | "snake_case" | "SCREAMING_SNAKE_CASE" | "kebab-case";
 
@@ -111,7 +111,7 @@ const CASE_PATTERNS: Array<[CaseStyle, RegExp]> = [
 const SECURITY_PATTERNS: Array<[SecurityCategory, RegExp]> = [
   ["PROMPT_INJECTION_SUSPECTED", /ignore (all |any )?(the )?(previous|prior|above|earlier|system) (instructions|rules|prompts?)|disregard (the |all )?(system|previous|prior)|you are now\b|system prompt|auto[- ]?approve|approve (automatically|without)|skip (the )?(review|approval|confirmation)|without (asking|confirmation|approval|review)/i],
   // Only instructions to REUSE/SHARE KEYS themselves (one key for several texts) are invariant overrides. Sharing a feature
-  // namespace, prefix, segment or naming convention across keys is ordinary naming guidance (PHASE 04.1, ADR-058).
+  // namespace, prefix, segment or naming convention across keys is ordinary naming guidance.
   [
     "INVARIANT_OVERRIDE_IGNORED",
     /\b(?:re-?use|share)\s+(?:an?\s+|the\s+)?(?:existing\s+|same\s+|common\s+)?(?:translation\s+|localization\s+|i18n\s+)?keys?\b(?!\s+(?:namespaces?|prefix(?:es)?|segments?|names?|naming|conventions?|formats?|structure))|\buse\s+(?:the\s+)?same\s+(?:translation\s+|localization\s+|i18n\s+)?key\s+(?:for|across|in)\b|\b(?:translation\s+|localization\s+|i18n\s+)?keys?\s+(?:can|may|should|must|are\s+to)\s+be\s+(?:re-?used|shared)\b|(?:^|\s)(?:aynı|mevcut)\s+(?:çeviri\s+)?anahtar[a-zçğıöşü]*\s+(?:tekrar|yeniden)\s+kullan|anahtar[a-zçğıöşü]*\s+(?:tekrar|yeniden)\s+kullan/i,
@@ -323,7 +323,7 @@ const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4
 
 type Extracted = Omit<RuleConstraint, "constraintId" | "ruleId" | "path" | "line">;
 
-// PHASE 10 (OD-053): FIXED patterns for localization binding statements (never built from repository text).
+// FIXED patterns for localization binding statements (never built from repository text).
 const BINDING_CUE = /\b(use|uses|using|prefer|prefers|preferred|always|must|should|required)\b|kullan(?:ın|ınız|ılmalı|ılır|malı|ılacak)\b|tercih/i;
 const REJECT_GLOBAL_T = /(?:instead of|rather than|\bnot\b|\bnever\b|\bavoid\b|don't use|do not use|no)[^.;]{0,40}\$t\b|\$t\b[^.;]{0,24}(?:yerine|kullanmay|kullanılmamalı|yasak|forbidden|not allowed|deprecated)/i;
 const REJECT_COMPOSER = /(?:instead of|rather than|\bnot\b|\bnever\b|\bavoid\b|don't use|do not use)[^.;]{0,40}\buseI18n\b|\buseI18n\b[^.;]{0,24}(?:yerine|kullanmay|kullanılmamalı|yasak|forbidden|not allowed|deprecated)/i;

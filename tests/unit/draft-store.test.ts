@@ -42,7 +42,7 @@ function validated(d: { entries: readonly { candidateId: string }[] }, candidate
   return { entries, reserve: [{ folded: key.toLowerCase(), key, candidateId }], release: [], results: [] };
 }
 
-describe("REQ-TR-009 server-owned drafts and same-session reservations (PHASE 05)", () => {
+describe("REQ-TR-009 server-owned drafts and same-session reservations", () => {
   it("creates frozen revision 1; commits produce new immutable revisions; stale revisions cannot commit", () => {
     const store = createDraftStore({ maxDrafts: 4, ttlMs: 60_000, maxReservations: 10 });
     const d1 = store.create(evidence(), { baselineIndex: null });

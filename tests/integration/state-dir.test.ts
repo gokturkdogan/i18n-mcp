@@ -8,7 +8,7 @@ import { PROJECT_ROOT } from "../helpers/harness.js";
 import { makeTempDir } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 10 §15 (OD-016 synthetic foundation, BLK-009): owner-local state directory with durable value-free manifests and
+ *  (synthetic foundation): owner-local state directory with durable value-free manifests and
  * an owner-local cross-process repository lock. Every directory here is an isolated temporary directory; the production
  * server never imports this module (static + compiled reachability tests). Concurrency is tested with real independent
  * Node.js processes using the compiled module.
@@ -62,7 +62,7 @@ console.log(JSON.stringify(r.ok ? { ok: true } : { ok: false, status: r.inspecti
 if (hold) await new Promise((r) => setTimeout(r, Number(hold)));
 `;
 
-describe("PHASE 10 §15 OD-016 state-directory location and safety (synthetic only)", () => {
+describe("State-directory location and safety (synthetic only)", () => {
   it("AC-102 default location follows the config-file convention (~/.config/localization-mcp/state, XDG_CONFIG_HOME, %APPDATA%)", () => {
     expect(defaultStateDirectory({ platform: "darwin", env: {}, homedir: "/Users/dev" })).toBe("/Users/dev/.config/localization-mcp/state");
     expect(defaultStateDirectory({ platform: "linux", env: { XDG_CONFIG_HOME: "/x/cfg" }, homedir: "/home/dev" })).toBe("/x/cfg/localization-mcp/state");
@@ -85,7 +85,7 @@ describe("PHASE 10 §15 OD-016 state-directory location and safety (synthetic on
   });
 });
 
-describe("PHASE 10 §15 durable value-free manifests (BLK-009 foundation, synthetic only)", () => {
+describe("Durable value-free manifests (foundation, synthetic only)", () => {
   it("AC-103 save → restart → load: owner-only files, strict codec, interrupted operations recognized, never an authorization", () => {
     const d = stateDir();
     createDurableManifestStore(d).save(manifest());
@@ -147,7 +147,7 @@ describe("PHASE 10 §15 durable value-free manifests (BLK-009 foundation, synthe
   });
 });
 
-describe("PHASE 10 §15 owner-local cross-process repository lock (BLK-009 foundation)", { timeout: 60_000 }, () => {
+describe("Owner-local cross-process repository lock (foundation)", { timeout: 60_000 }, () => {
   it("AC-104 independent processes: exactly one acquires; the others see it HELD; nobody steals", async () => {
     const d = stateDir();
     const go = join(d.root, "..", "go");

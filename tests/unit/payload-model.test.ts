@@ -2,10 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BRAND_IDS, BRANDS } from "../../src/brands/registry.js";
-import { DIAGNOSTIC_BRANDS } from "../../src/diagnostics/brand-fixture.js";
 import { buildBulkUpsertPayload, PAYLOAD_LIMITS, DEFAULT_LAST_MODIFIED_ID, type BuiltPayload, type LocalizationEntry } from "../../src/payload/builder.js";
-import { assessEndpoint, DEFAULT_LOCALIZATION_ENDPOINT, effectiveAllowlist, validateEndpointSyntax } from "../../src/payload/endpoint.js";
-import { approvalImpact, computePlanFingerprint, type ExecutionPlanInput } from "../../src/payload/plan-identity.js";
+import { DEFAULT_LOCALIZATION_ENDPOINT, validateEndpointSyntax } from "../../src/payload/endpoint.js";
+import { computePlanFingerprint, type ExecutionPlanInput } from "../../src/payload/plan-identity.js";
 import { addTagsFromInput, removeTag, tagLimits, validateTags } from "../../src/payload/tags.js";
 import { blockedAttempts } from "../setup/network-guard.js";
 import { PROJECT_ROOT } from "../helpers/harness.js";
@@ -19,18 +18,17 @@ function built(input: Parameters<typeof buildBulkUpsertPayload>[0]): BuiltPayloa
 }
 
 describe("REQ-BRAND-001…003 single authoritative brand registry", () => {
-  it("matches BRAND_REGISTRY.md §2 exactly; diagnostics reuse the same object (no duplicate registry)", () => {
+  it("matches BRAND_REGISTRY.md §2 exactly (no duplicate registry)", () => {
     const doc = readFileSync(resolve(PROJECT_ROOT, "docs/BRAND_REGISTRY.md"), "utf8");
     const rows = [...doc.matchAll(/^\| (\d) \| `([a-z-]+)` \| ([^|]+) \| (\d+) \| (\d+) \|$/gm)].map((m) => ({ id: m[2], displayName: (m[3] as string).trim(), tenantId: Number(m[4]), storeId: Number(m[5]) }));
     expect(BRANDS).toEqual(rows);
-    expect(DIAGNOSTIC_BRANDS).toBe(BRANDS);
     expect(Object.isFrozen(BRANDS) && BRANDS.every((b) => Object.isFrozen(b))).toBe(true);
     expect(new Set(BRANDS.map((b) => `${b.tenantId}/${b.storeId}`)).size).toBe(5);
     expect(BRANDS.filter((b) => b.storeId === 1).map((b) => [b.id, b.tenantId])).toEqual([["beymen", 1], ["divarese", 2]]);
   });
 });
 
-describe("PHASE 03.1 dynamic tag model", () => {
+describe("Dynamic tag model", () => {
   it("defaults to atlas; parses whitespace- and comma-separated input; preserves casing, underscores and hyphens", () => {
     expect(tagLimits().defaultTags).toEqual(["atlas"]);
     expect(addTagsFromInput(["atlas"], "cop_locales").tags).toEqual(["atlas", "cop_locales"]);
@@ -71,7 +69,7 @@ describe("PHASE 03.1 dynamic tag model", () => {
   });
 });
 
-describe("PHASE 03.1 pure bulkupsert payload builder (API_CONTRACT §2)", () => {
+describe("Pure bulkupsert payload builder (API_CONTRACT)", () => {
   it("one key × Beymen + Network with two tags produces the owner's example exactly", () => {
     const r = built({ entries: [DISCOVER], brandIds: ["network", "beymen"], tags: ["atlas", "cop_locales"] });
     expect(r.payload).toEqual([
@@ -84,7 +82,7 @@ describe("PHASE 03.1 pure bulkupsert payload builder (API_CONTRACT §2)", () => 
     expect(Object.keys(r.payload[0]?.values[0] as object)).toEqual(["value", "languageCode"]);
     expect(r.json).not.toMatch(/scope|repository|endpoint|http|status|diagnostic/i);
     expect(r.counts).toMatchObject({ logicalKeys: 1, brands: 2, records: 2, languageValues: 4, tags: 2 });
-    expect(DEFAULT_LAST_MODIFIED_ID).toBe(0); // owner decision (activation brief §4.4)
+    expect(DEFAULT_LAST_MODIFIED_ID).toBe(0); // owner decision
   });
 
   it("K × B records and 2 values each; Beymen and Divarese stay distinct; registry order regardless of selection order", () => {
@@ -156,18 +154,16 @@ describe("PHASE 03.1 pure bulkupsert payload builder (API_CONTRACT §2)", () => 
   });
 });
 
-describe("PHASE 03.1 endpoint model: syntax ≠ allowlist ≠ execution approval", () => {
+describe("Endpoint model: syntax ≠ allowlist ≠ execution approval", () => {
   it("keeps the exact owner-provided default (capitalization and path)", () => {
     expect(DEFAULT_LOCALIZATION_ENDPOINT).toBe("http://test.internal.api.beymen.com/localization-api/api/Localization/bulkupsert");
-    const a = assessEndpoint(DEFAULT_LOCALIZATION_ENDPOINT, effectiveAllowlist([]));
-    expect(a).toMatchObject({ isDefault: true, locallyAllowlisted: true, approvedForLiveExecution: false, networkActivity: "none", syntax: { status: "VALID_SYNTAX", canonical: DEFAULT_LOCALIZATION_ENDPOINT, canonicalDiffersFromInput: false } });
-    expect((a.syntax as { warnings: string[] }).warnings[0]).toMatch(/plain HTTP/);
+    const a = validateEndpointSyntax(DEFAULT_LOCALIZATION_ENDPOINT);
+    expect(a).toMatchObject({ status: "VALID_SYNTAX", canonical: DEFAULT_LOCALIZATION_ENDPOINT, canonicalDiffersFromInput: false });
+    expect((a as { warnings: string[] }).warnings[0]).toMatch(/plain HTTP/);
   });
 
-  it("accepts http/https syntax but only allowlists locally configured destinations; nothing is ever approved", () => {
-    const custom = "https://localization.example.invalid/api/Localization/bulkupsert";
-    expect(assessEndpoint(custom, effectiveAllowlist([]))).toMatchObject({ syntax: { status: "VALID_SYNTAX", scheme: "https" }, locallyAllowlisted: false, approvedForLiveExecution: false });
-    expect(assessEndpoint(custom, effectiveAllowlist([custom]))).toMatchObject({ locallyAllowlisted: true, approvedForLiveExecution: false });
+  it("accepts http/https syntax (allowlisting and approval are separate: src/api/destination.ts)", () => {
+    expect(validateEndpointSyntax("https://localization.example.invalid/api/Localization/bulkupsert")).toMatchObject({ status: "VALID_SYNTAX", scheme: "https" });
     expect(validateEndpointSyntax("http://LOCALHOST:8080/x")).toMatchObject({ status: "VALID_SYNTAX", canonical: "http://localhost:8080/x", canonicalDiffersFromInput: true });
     expect(validateEndpointSyntax("")).toEqual({ status: "EMPTY" });
   });
@@ -196,12 +192,12 @@ describe("PHASE 03.1 endpoint model: syntax ≠ allowlist ≠ execution approval
 
   it("performs no network activity (DNS, connection) while validating", () => {
     const before = blockedAttempts.length;
-    for (const u of [DEFAULT_LOCALIZATION_ENDPOINT, "https://example.invalid/x", "http://10.0.0.1/x"]) assessEndpoint(u, effectiveAllowlist([]));
+    for (const u of [DEFAULT_LOCALIZATION_ENDPOINT, "https://example.invalid/x", "http://10.0.0.1/x"]) validateEndpointSyntax(u);
     expect(blockedAttempts.length).toBe(before);
   });
 });
 
-describe("PHASE 03.1 future execution-plan identity (approval invalidation)", () => {
+describe("Execution-plan identity: every execution-relevant change changes the fingerprint", () => {
   const plan: ExecutionPlanInput = { workflowMode: "DIRECT_API_SUBMISSION", scopeId: "s", profileId: "p", entries: [DISCOVER], brandIds: ["beymen"], tags: ["atlas"], payloadSha256: "h", endpoint: DEFAULT_LOCALIZATION_ENDPOINT, sourcePatchId: "patch" };
   const fp = computePlanFingerprint(plan);
 
@@ -216,13 +212,12 @@ describe("PHASE 03.1 future execution-plan identity (approval invalidation)", ()
     ["scope", { scopeId: "s2" }],
     ["profile", { profileId: "p2" }],
     ["source patch", { sourcePatchId: "patch2" }],
-  ])("a change of %s invalidates a plan-bound approval", (_name, patch) => {
-    expect(approvalImpact(fp, computePlanFingerprint({ ...plan, ...patch }))).toBe("INVALIDATED");
+  ])("a change of %s changes the plan fingerprint", (_name, patch) => {
+    expect(computePlanFingerprint({ ...plan, ...patch })).not.toBe(fp);
   });
 
   it("is deterministic; the endpoint is not bound in manual export mode", () => {
-    expect(approvalImpact(fp, computePlanFingerprint({ ...plan }))).toBe("UNCHANGED");
-    expect(approvalImpact(null, fp)).toBe("NO_PRIOR_PLAN");
+    expect(computePlanFingerprint({ ...plan })).toBe(fp);
     const manual = { ...plan, workflowMode: "MANUAL_EXPORT" as const };
     expect(computePlanFingerprint(manual)).toBe(computePlanFingerprint({ ...manual, endpoint: "https://other.example.invalid/x" }));
   });

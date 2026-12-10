@@ -6,8 +6,8 @@ import { resolveVueBinding } from "../../src/replace/vue-binding.js";
 import { parseSfc } from "../../src/vue/sfc.js";
 
 /**
- * PHASE 10 OD-053: rule-driven localization binding selection. Rule lines are matched by FIXED patterns only; the policy
- * refines the PHASE 08 framework-evidence order but never adds bindings against a rule, never assumes `$t`, never
+ * Rule-driven localization binding selection. Rule lines are matched by FIXED patterns only; the policy
+ * refines the replacement framework-evidence order but never adds bindings against a rule, never assumes `$t`, never
  * rewrites existing expressions and keeps every identifier/shadowing/§8.4 check.
  */
 
@@ -29,7 +29,7 @@ async function resolve(text: string, rules: BindingRulePolicy, nuxtAutoImport = 
   return resolveVueBinding(await loadParser(), text, parseSfc(text), { nuxtAutoImport, vueI18nEvidenced: true, rules });
 }
 
-describe("OD-053 rule statements → binding constraints (fixed patterns, Turkish and English)", () => {
+describe("rule statements → binding constraints (fixed patterns, Turkish and English)", () => {
   it("AC-109 recognizes preferences, rejections, import styles and ambiguity; ignores mere mentions", () => {
     const kv = (l: string) => bindingFromLine(l).map((c) => `${c.kind}=${c.value}:${c.status}`);
     expect(kv("Şablonlarda `$t` yerine `useI18n()` içindeki `t` kullanın.")).toEqual(["BINDING_STYLE=COMPOSER_T:EXPLICIT_ENFORCEABLE"]);
@@ -44,8 +44,8 @@ describe("OD-053 rule statements → binding constraints (fixed patterns, Turkis
   });
 });
 
-describe("OD-053 binding resolution with repository rules", () => {
-  it("AC-110 no rule keeps the PHASE 08 order (existing alias → existing $t → minimal addition)", async () => {
+describe("binding resolution with repository rules", () => {
+  it("AC-110 no rule keeps the replacement order (existing alias → existing $t → minimal addition)", async () => {
     expect(await resolve(SFC.composer, NO_BINDING_RULES)).toMatchObject({ ok: true, name: "translate", source: "EXISTING_COMPOSER", insertions: [] });
     expect(await resolve(SFC.globalOnly, NO_BINDING_RULES)).toMatchObject({ ok: true, name: "$t", source: "EXISTING_GLOBAL_T" });
     expect(await resolve(SFC.none, NO_BINDING_RULES)).toMatchObject({ ok: true, name: "t", source: "ADDED_COMPOSER", insertions: [{ kind: "BINDING_ADDITION", text: "const { t } = useI18n()\n" }] });

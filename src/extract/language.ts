@@ -38,7 +38,7 @@ export function technicalTokenReason(display: string): string | null {
 
 /**
  * Visible text that merely LOOKS like an identifier or path ("#YeniSezon", "Kod_A1", "/kampanya").
- * Review hint only: legitimate visible text is never excluded for its shape (PHASE 04 final review §4).
+ * Review hint only: legitimate visible text is never excluded for its shape.
  */
 export function looksLikeIdentifier(display: string): boolean {
   const s = display.trim();

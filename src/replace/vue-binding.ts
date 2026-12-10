@@ -4,7 +4,7 @@ import { declaredTemplateNames, directives, expressionAst, NODE, VUE_I18N_GLOBAL
 import { NO_BINDING_RULES, type BindingRulePolicy } from "./binding-rules.js";
 
 /**
- * Localization binding resolution for Vue SFC replacement (PHASE 08, REPLACEMENT_POLICY §5).
+ * Localization binding resolution for Vue SFC replacement (REPLACEMENT_POLICY §5).
  *
  * Decides which translation function an eligible template occurrence may call, using only static data:
  * the TypeScript parser over the `<script setup>` block (never executed) and the Vue template syntax tree.
@@ -16,7 +16,7 @@ import { NO_BINDING_RULES, type BindingRulePolicy } from "./binding-rules.js";
  * no auto-import is established) inside the existing `<script setup>` block — the GIT_SCOPE_POLICY §8.4 exception —
  * only when no identifier conflict exists. Anything else is blocked with a diagnostic; nothing is guessed.
  *
- * PHASE 10 (OD-053): applicable repository rules (BINDING_STYLE, I18N_IMPORT_STYLE — see binding-rules.ts) refine this
+ * Applicable repository rules (BINDING_STYLE, I18N_IMPORT_STYLE — see binding-rules.ts) refine this
  * order without ever weakening it: a COMPOSER_T rule prefers the existing composer, else a minimal §8.4 addition (existing
  * `$t` expressions are left unchanged); a GLOBAL_T rule uses `$t` only where the template already proves it is available
  * and otherwise BLOCKS (never adds a composer against the rule, never assumes `$t`); EXPLICIT_IMPORT adds an explicit
@@ -188,7 +188,7 @@ function eolOfLineEndingAt(text: string, nlIndexPlusOne: number): string {
 
 /**
  * Resolves the translation binding for a whole .vue file (all occurrences share it).
- * `nuxtAutoImport`: the profile's Nuxt auto-import evidence for this path (ADR-056); `vueI18nEvidenced`: vue-i18n /
+ * `nuxtAutoImport`: the profile's Nuxt auto-import evidence for this path; `vueI18nEvidenced`: vue-i18n /
  * @nuxtjs/i18n is a recognized mechanism of the repository profile.
  */
 export function resolveVueBinding(ts: typeof TS, text: string, sfc: ParsedSfc, options: { nuxtAutoImport: boolean; vueI18nEvidenced: boolean; rules?: BindingRulePolicy }): BindingResolution {

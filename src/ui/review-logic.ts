@@ -1,7 +1,7 @@
 /**
- * Pure view logic of the interactive localization review (PHASE 07, UI_SPECIFICATION §2a).
+ * Pure view logic of the interactive localization review (UI_SPECIFICATION.md).
  *
- * Inlined into the page via Function.prototype.toString() (like the PHASE 03.1 demo): the unit-tested code is the
+ * Inlined into the page via Function.prototype.toString() (see page-shared.ts): the unit-tested code is the
  * code the view runs. NO imports may be referenced by the functions in REVIEW_FUNCTIONS. The page is never
  * authoritative: entries, validation results, payload, counts, destination assessment, review code and confirmation
  * state all come from the server (localization_open_review / localization_update_review), correlated by the review
@@ -47,7 +47,7 @@ export interface ReviewServerState {
   sourceReplacementEnabled: boolean;
   manualResponseEnabled: boolean;
   manualResponseReason: string;
-  /** PHASE 08 source diff preview (server-built, inert text) or null. */
+  /** Source diff preview (server-built, inert text) or null. */
   replacement: null | {
     replacementPlanId: string;
     fingerprint: string;
@@ -61,7 +61,7 @@ export interface ReviewServerState {
   replacementIssues: string[];
   /** Permanent staleness reasons (the review only reports once stale). */
   stale: string[] | null;
-  /** PHASE 09 compact operation status (newest operation prepared from one of this review's plans). */
+  /** Compact operation status (newest operation prepared from one of this review's plans). */
   operation: null | {
     operationId: string;
     state: string;
@@ -152,7 +152,7 @@ export function validateReviewState(value: unknown, expectedSessionId: string | 
       reviewSessionId: v.reviewSessionId,
       serverRevision: v.serverRevision,
       appliedRequestRevision: v.appliedRequestRevision,
-      build: [build.version, build.phase, build.buildId].map(String).join(" · "),
+      build: [build.version, build.buildId].map(String).join(" · "),
       repository: { name: typeof repo.name === "string" ? repo.name : "", branch: typeof repo.branch === "string" ? repo.branch : null },
       eligibleFiles: Number((v.scope as Record<string, unknown> | undefined)?.eligibleFiles ?? 0),
       extraction: { boundaryOccurrences: Number(ex.boundaryOccurrences ?? 0), selectedOccurrences: Number(ex.selectedOccurrences ?? 0), coverage: typeof ex.coverage === "string" ? ex.coverage : "", partial: ex.partial === true, notInReview: typeof ex.notInReview === "number" ? ex.notInReview : null },
