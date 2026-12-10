@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-label="Architecture: Cursor talks to the local Localization MCP server over stdio; the server reads the target repository with read-only Git, and only under the owner policy and a host dialog sends one bulkupsert request and writes exact source spans">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" class="arrowHead"/>
+    </marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .canvas { fill: #ffffff; stroke: #d0d7de; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .cursor { fill: #fbefff; stroke: #d2a8ff; }
+    .mcp { fill: #ddf4ff; stroke: #54aeff; }
+    .card { fill: #ffffff; stroke: #d0d7de; }
+    .h1 { font-size: 15px; font-weight: 800; fill: #1f2328; }
+    .h2 { font-size: 12.5px; font-weight: 700; fill: #1f2328; }
+    .p { font-size: 10.5px; fill: #59636e; }
+    .row { font-size: 10px; font-weight: 800; letter-spacing: 0.9px; }
+    .rowU { fill: #0969da; } .rowP { fill: #1a7f37; } .rowE { fill: #9a6700; }
+    .barU { fill: #0969da; } .barP { fill: #1a7f37; } .barE { fill: #bf8700; }
+    .line { stroke: #8c959f; stroke-width: 2; fill: none; }
+    .flow { stroke: #0969da; stroke-width: 2.5; fill: none; stroke-dasharray: 6 6; animation: flow 1.2s linear infinite; }
+    .flowBack { stroke: #8250df; stroke-width: 2.5; fill: none; stroke-dasharray: 6 6; animation: flow 1.2s linear infinite reverse; }
+    .gated { stroke: #bf8700; stroke-width: 2.5; fill: none; stroke-dasharray: 3 5; }
+    .arrowHead { fill: #8c959f; }
+    .tiny { font-size: 9.5px; font-weight: 700; fill: #59636e; }
+    @keyframes flow { to { stroke-dashoffset: -24; } }
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #0d1117; stroke: #30363d; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .cursor { fill: #271b3d; stroke: #8957e5; }
+      .mcp { fill: #0c2d4f; stroke: #1f6feb; }
+      .card { fill: #0d1117; stroke: #30363d; }
+      .h1, .h2 { fill: #e6edf3; }
+      .p, .tiny { fill: #9198a1; }
+      .rowU { fill: #58a6ff; } .rowP { fill: #3fb950; } .rowE { fill: #e3b341; }
+      .line { stroke: #6e7681; }
+      .arrowHead { fill: #6e7681; }
+      .flow { stroke: #58a6ff; }
+      .flowBack { stroke: #bc8cff; }
+      .gated { stroke: #e3b341; }
+    }
+    @media (prefers-reduced-motion: reduce) { .flow, .flowBack { animation: none; } }
+  </style>
+
+  <rect x="1" y="1" width="958" height="468" rx="14" class="canvas"/>
+
+  <!-- Cursor -->
+  <g class="t">
+    <rect x="20" y="20" width="190" height="390" rx="12" class="cursor"/>
+    <text x="38" y="48" class="h1">Cursor</text>
+    <text x="38" y="66" class="p">your IDE session</text>
+    <rect x="34" y="84" width="162" height="86" rx="9" class="card"/>
+    <text x="48" y="108" class="h2">Agent</text>
+    <text x="48" y="127" class="p"><tspan class="m">localization</tspan> prompt</text>
+    <text x="48" y="143" class="p">calls 35 tools, proposes</text>
+    <text x="48" y="158" class="p">keys + English</text>
+    <rect x="34" y="182" width="162" height="86" rx="9" class="card"/>
+    <text x="48" y="206" class="h2">Review app</text>
+    <text x="48" y="225" class="p">MCP Apps view</text>
+    <text x="48" y="241" class="p">keys · stores · tags</text>
+    <text x="48" y="256" class="p">exact JSON · Copy</text>
+    <rect x="34" y="280" width="162" height="86" rx="9" class="card"/>
+    <text x="48" y="304" class="h2">Host dialogs</text>
+    <text x="48" y="323" class="p">elicitation forms</text>
+    <text x="48" y="339" class="p">your acceptance — the</text>
+    <text x="48" y="354" class="p">only way to execute</text>
+  </g>
+
+  <!-- stdio -->
+  <path d="M 212 210 H 258" class="flow" marker-end="url(#arr)"/>
+  <path d="M 212 232 H 258" class="flowBack" marker-start="url(#arr)"/>
+  <text x="235" y="200" text-anchor="middle" class="t tiny">stdio</text>
+  <text x="235" y="252" text-anchor="middle" class="t tiny">MCP</text>
+
+  <!-- MCP server -->
+  <g class="t">
+    <rect x="262" y="20" width="440" height="390" rx="12" class="mcp"/>
+    <text x="280" y="48" class="h1">Localization MCP server</text>
+    <text x="280" y="66" class="p">local process · Node.js · TypeScript · no cloud, no AI provider</text>
+
+    <text x="280" y="92" class="row rowU">UNDERSTAND · READ-ONLY</text>
+    <g>
+      <rect x="278" y="100" width="130" height="70" rx="9" class="card"/><rect x="278" y="100" width="4" height="70" rx="2" class="barU"/>
+      <text x="292" y="122" class="h2">Git scope</text><text x="292" y="140" class="p">read-only git runner</text><text x="292" y="155" class="p">net changes vs HEAD</text>
+      <rect x="417" y="100" width="130" height="70" rx="9" class="card"/><rect x="417" y="100" width="4" height="70" rx="2" class="barU"/>
+      <text x="431" y="122" class="h2">Repository intel</text><text x="431" y="140" class="p">rules · key index</text><text x="431" y="155" class="p">parsed as data only</text>
+      <rect x="556" y="100" width="130" height="70" rx="9" class="card"/><rect x="556" y="100" width="4" height="70" rx="2" class="barU"/>
+      <text x="570" y="122" class="h2">Extraction</text><text x="570" y="140" class="p">HTML · Vue 3 SFC</text><text x="570" y="155" class="p">exact source spans</text>
+    </g>
+
+    <text x="280" y="196" class="row rowP">PREPARE · VALIDATED BY THE SERVER</text>
+    <g>
+      <rect x="278" y="204" width="130" height="70" rx="9" class="card"/><rect x="278" y="204" width="4" height="70" rx="2" class="barP"/>
+      <text x="292" y="226" class="h2">Drafts</text><text x="292" y="244" class="p">Agent proposals</text><text x="292" y="259" class="p">unique keys · rules</text>
+      <rect x="417" y="204" width="130" height="70" rx="9" class="card"/><rect x="417" y="204" width="4" height="70" rx="2" class="barP"/>
+      <text x="431" y="226" class="h2">Payload builder</text><text x="431" y="244" class="p">the only generator</text><text x="431" y="259" class="p">exact bulkupsert JSON</text>
+      <rect x="556" y="204" width="130" height="70" rx="9" class="card"/><rect x="556" y="204" width="4" height="70" rx="2" class="barP"/>
+      <text x="570" y="226" class="h2">Review state</text><text x="570" y="244" class="p">server-owned</text><text x="570" y="259" class="p">revisioned edits</text>
+    </g>
+
+    <text x="280" y="300" class="row rowE">EXECUTE · OWNER POLICY + HOST DIALOG</text>
+    <g>
+      <rect x="278" y="308" width="130" height="70" rx="9" class="card"/><rect x="278" y="308" width="4" height="70" rx="2" class="barE"/>
+      <text x="292" y="330" class="h2">Operations</text><text x="292" y="348" class="p">single-use authorization</text><text x="292" y="363" class="p">locks · payload ledger</text>
+      <rect x="417" y="308" width="130" height="70" rx="9" class="card"/><rect x="417" y="308" width="4" height="70" rx="2" class="barE"/>
+      <text x="431" y="330" class="h2">HTTP transport</text><text x="431" y="348" class="p">one attempt, no retry</text><text x="431" y="363" class="p">no proxy · no redirect</text>
+      <rect x="556" y="308" width="130" height="70" rx="9" class="card"/><rect x="556" y="308" width="4" height="70" rx="2" class="barE"/>
+      <text x="570" y="330" class="h2">Source writer</text><text x="570" y="348" class="p">in place only</text><text x="570" y="363" class="p">exact original slices</text>
+    </g>
+    <text x="482" y="398" text-anchor="middle" class="p">in-memory stores · optional private state directory for records and locks</text>
+  </g>
+
+  <!-- right column -->
+  <g class="t">
+    <rect x="754" y="84" width="186" height="120" rx="12" class="panel"/>
+    <text x="770" y="110" class="h2">Target repository</text>
+    <text x="770" y="130" class="p">Git: read-only commands</text>
+    <text x="770" y="146" class="p">never executed or installed</text>
+    <text x="770" y="166" class="p">source edits: exact spans,</text>
+    <text x="770" y="182" class="p">after a confirmed response</text>
+
+    <rect x="754" y="220" width="186" height="68" rx="12" class="panel"/>
+    <text x="770" y="244" class="h2">Owner config</text>
+    <text x="770" y="262" class="p m">~/.config/localization-mcp</text>
+    <text x="770" y="278" class="p">activation: off by default</text>
+
+    <rect x="754" y="304" width="186" height="90" rx="12" class="panel"/>
+    <text x="770" y="328" class="h2">Localization API</text>
+    <text x="770" y="347" class="p">bulkupsert (upsert)</text>
+    <text x="770" y="363" class="p">authorized destination</text>
+    <text x="770" y="379" class="p">one host-confirmed POST</text>
+  </g>
+
+  <!-- server ↔ right -->
+  <path d="M 702 135 H 752" class="flow" marker-end="url(#arr)"/>
+  <text x="736" y="126" text-anchor="middle" class="t tiny">git</text>
+  <path d="M 752 254 H 704" class="line" stroke-dasharray="2 4" marker-end="url(#arr)"/>
+  <text x="737" y="246" text-anchor="middle" class="t tiny">policy</text>
+  <path d="M 686 343 H 712 V 190 H 752" class="gated" marker-end="url(#arr)"/>
+  <path d="M 702 370 H 752" class="gated" marker-end="url(#arr)"/>
+  <text x="736" y="362" text-anchor="middle" class="t tiny">once</text>
+
+  <!-- legend -->
+  <g class="t">
+    <path d="M 24 440 H 52" class="flow"/><text x="60" y="444" class="p">read / MCP traffic</text>
+    <path d="M 190 440 H 218" class="gated"/><text x="226" y="444" class="p">only under the owner policy, after your acceptance in a host dialog — never retried</text>
+  </g>
+</svg>

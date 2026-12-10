@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="210" viewBox="0 0 960 210" role="img" aria-label="Workflow: scan, discover, extract, draft, propose, review, then host-confirmed send and replace">
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .bg { fill: #f6f8fa; stroke: #d0d7de; }
+    .label { font-size: 13px; font-weight: 700; fill: #1f2328; }
+    .hint { font-size: 11px; fill: #59636e; }
+    .num { font-size: 15px; font-weight: 800; fill: #ffffff; }
+    .rail { stroke: #d0d7de; }
+    .lane { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; }
+    .ro { fill: #0969da; }
+    .hc { fill: #bf8700; }
+    .roText { fill: #0969da; }
+    .hcText { fill: #9a6700; }
+    .ring { fill: none; stroke-width: 3; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ring 8s ease-out infinite; }
+    .ring.ro { stroke: #0969da; fill: none; }
+    .ring.hc { stroke: #bf8700; fill: none; }
+    @keyframes ring { 0% { opacity: 0.9; transform: scale(1); } 9% { opacity: 0; transform: scale(1.7); } 100% { opacity: 0; transform: scale(1.7); } }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #161b22; stroke: #30363d; }
+      .label { fill: #e6edf3; }
+      .hint { fill: #9198a1; }
+      .rail { stroke: #30363d; }
+      .ro { fill: #2f81f7; }
+      .roText { fill: #58a6ff; }
+      .hc { fill: #d29922; }
+      .hcText { fill: #e3b341; }
+      .ring.ro { stroke: #58a6ff; }
+      .ring.hc { stroke: #e3b341; }
+    }
+    @media (prefers-reduced-motion: reduce) { .ring { animation: none; } .dot { display: none; } }
+  </style>
+  <rect x="1" y="1" width="958" height="208" rx="14" class="bg"/>
+
+  <g class="t">
+    <text x="28" y="32" class="lane roText">READ-ONLY · AGENT + SERVER VALIDATION</text>
+    <text x="932" y="32" text-anchor="end" class="lane hcText">HOST DIALOG · RUNS ONCE · OWNER POLICY</text>
+  </g>
+
+  <path id="track" d="M 72 92 H 888" class="rail" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M 72 92 H 654" stroke="#0969da" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+  <path d="M 654 92 H 888" stroke="#bf8700" stroke-opacity="0.45" stroke-width="4" stroke-dasharray="2 8" stroke-linecap="round"/>
+
+  <circle class="dot" r="6" fill="#ffffff" stroke="#0969da" stroke-width="3">
+    <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.85;1" calcMode="linear">
+      <mpath href="#track"/>
+    </animateMotion>
+  </circle>
+
+  <g class="t" text-anchor="middle">
+    <g transform="translate(72 92)">
+      <circle r="24" class="ring ro" style="animation-delay:0s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">1</text>
+      <text y="48" class="label">Scan</text><text y="65" class="hint">net Git changes</text>
+    </g>
+    <g transform="translate(188.6 92)">
+      <circle r="24" class="ring ro" style="animation-delay:0.97s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">2</text>
+      <text y="48" class="label">Discover</text><text y="65" class="hint">rules &amp; keys</text>
+    </g>
+    <g transform="translate(305.1 92)">
+      <circle r="24" class="ring ro" style="animation-delay:1.94s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">3</text>
+      <text y="48" class="label">Extract</text><text y="65" class="hint">new static text</text>
+    </g>
+    <g transform="translate(421.7 92)">
+      <circle r="24" class="ring ro" style="animation-delay:2.91s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">4</text>
+      <text y="48" class="label">Propose</text><text y="65" class="hint">keys + English</text>
+    </g>
+    <g transform="translate(538.3 92)">
+      <circle r="24" class="ring ro" style="animation-delay:3.88s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">5</text>
+      <text y="48" class="label">Validate</text><text y="65" class="hint">unique · rule-safe</text>
+    </g>
+    <g transform="translate(654.9 92)">
+      <circle r="24" class="ring ro" style="animation-delay:4.85s"/>
+      <circle r="22" class="ro"/><text y="5.5" class="num">6</text>
+      <text y="48" class="label">Review</text><text y="65" class="hint">stores · tags · JSON</text>
+    </g>
+    <g transform="translate(771.4 92)">
+      <circle r="24" class="ring hc" style="animation-delay:5.82s"/>
+      <circle r="22" class="hc"/><text y="5.5" class="num">7</text>
+      <text y="48" class="label">Send</text><text y="65" class="hint">or paste the reply</text>
+    </g>
+    <g transform="translate(888 92)">
+      <circle r="24" class="ring hc" style="animation-delay:6.79s"/>
+      <circle r="22" class="hc"/><text y="5.5" class="num">8</text>
+      <text y="48" class="label">Replace</text><text y="65" class="hint">exact source spans</text>
+    </g>
+  </g>
+
+  <g class="t">
+    <text x="480" y="192" text-anchor="middle" class="hint">The server re-validates the Git scope, repository profile, extraction and draft at every step — stale evidence stops the flow.</text>
+  </g>
+</svg>
