@@ -39,10 +39,10 @@ describe("Native MCP prompt `localization` (AC-142)", { timeout: 60_000 }, () =>
     const named = [...new Set(text.match(/localization_[a-z_]+/g))];
     const modelTools = new Set(TOOL_INFO.filter((t) => t.visibility.includes("model")).map((t) => t.name));
     for (const n of named) expect(modelTools.has(n), n).toBe(true);
-    const order = ["localization_health", "localization_scan_git_scope", "localization_discover_repository", "localization_extract_static_texts", "localization_prepare_translation_draft", "localization_propose_translations", "localization_narrow_extraction", "localization_open_review"].map((n) => text.indexOf(n));
+    const order = ["localization_health", "localization_scan_git_scope", "localization_discover_repository", "localization_extract_static_texts", "localization_prepare_translation_draft", "localization_propose_translations", "localization_narrow_extraction", "localization_open_review", "localization_open_browser_review"].map((n) => text.indexOf(n));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(LOCALIZATION_WORKFLOW_STEPS).toHaveLength(13);
+    expect(LOCALIZATION_WORKFLOW_STEPS).toHaveLength(14);
     expect(MAX_CORRECTION_ROUNDS).toBe(3);
     expect(text).toContain("At most 3 correction rounds");
     // Preparation and review only: no execution tool is even named; stores, sending, replacement and Git are excluded.

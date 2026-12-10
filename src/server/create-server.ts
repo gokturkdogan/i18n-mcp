@@ -1,3 +1,5 @@
+import { createBrowserLauncher, type BrowserLauncher } from "../browser/launch.js";
+import { createBrowserReviewRuntime, registerBrowserReviewTool } from "../tools/browser-review.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import type { Env, LoadedConfig } from "../config/load-config.js";
 import { createObservations, type Observations } from "../diagnostics/observations.js";
@@ -46,6 +48,8 @@ export interface ServerDependencies {
   git?: GitRunner;
   /** Test seam: an isolated transport (e.g. loopback-only test server). Production uses the built-in http/https transport. */
   transport?: Transport;
+  /** Test seam: browser launcher (tests never open a real browser). Production uses the fixed OS default-browser launcher. */
+  browserLauncher?: BrowserLauncher;
 }
 
 export const SERVER_INSTRUCTIONS = [
@@ -116,6 +120,8 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
     homedir: deps.homedir,
     cwd: deps.cwd,
     git: deps.git ?? createGitRunner({ timeoutMs: scopeConfig.gitTimeoutMs, maxOutputBytes: scopeConfig.maxGitOutputBytes }),
+    browserReview: createBrowserReviewRuntime(),
+    browserLauncher: deps.browserLauncher ?? createBrowserLauncher({ platform: process.platform, systemRoot: deps.env.SystemRoot }),
   };
 
   registerHealthTool(ctx);
@@ -132,6 +138,7 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
   // The single native MCP prompt (no tool): the canonical workflow, distributed with the server.
   registerLocalizationPrompt(server);
   registerReviewTools(ctx);
+  registerBrowserReviewTool(ctx);
 
   return { server, observations, context: ctx };
 }

@@ -62,7 +62,7 @@ Never install anything into a frontend (target) repository, and never add MCP fi
 
 1. Open `~/.cursor/mcp.json` in an editor. **Add only the `"localization-mcp"` key** inside the existing `"mcpServers"` object; keep every other entry exactly as it is. Never replace the whole file. (If the file does not exist, the printed JSON is the complete file.)
 2. Fully quit Cursor (**⌘Q**, not just closing the window) and reopen it.
-3. In the Agent: *"Call localization_health."* Expected: `Localization MCP <version> — ready`, `Build: <the ID printed by the script> (compiled) · entry dist/index.js`, `35 tools registered`, `Prerequisites: Node … SUPPORTED · Git … SUPPORTED`, and **no** `STALE PROCESS` line.
+3. In the Agent: *"Call localization_health."* Expected: `Localization MCP <version> — ready`, `Build: <the ID printed by the script> (compiled) · entry dist/index.js`, `36 tools registered`, `Prerequisites: Node … SUPPORTED · Git … SUPPORTED`, and **no** `STALE PROCESS` line.
 
 **Workspace resolution** (never `process.cwd()`): sources are the tool argument `workspacePath` (absolute), `LOCALIZATION_MCP_WORKSPACE`, and MCP roots. An uninterpolated literal `${workspaceFolder}` is ignored (`localization_probe_workspace` shows `uninterpolatedPlaceholder: true`); argument and environment naming different repositories → `WORKSPACE_AMBIGUOUS`; an explicit source outside the host's roots → ambiguous; relative paths, the home directory and `/` are refused; several roots without an explicit source are never resolved by picking one. If health or the workspace probe shows the placeholder, remove the `env` block and let the Agent pass `workspacePath` (the absolute repository path) — the `localization` prompt does that when needed.
 
@@ -77,13 +77,30 @@ Manual JSON export needs neither.
 
 Direct API submission and source replacement are offered only when the owner sets, in `config.json` (owner-only permissions):
 ```json
-{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE", "executionHosts": ["<client name>"] } }
 ```
-`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE` or `DISABLED` (`ATOMIC_SAME_DIRECTORY` is refused before any change to protect file metadata; see `PRODUCTION_ACTIVATION.md`). Keep the file `chmod 600` and owned by you, otherwise the policy is ignored. Every send and every replacement still asks for your confirmation in a Cursor dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports that nothing was sent. No authentication is configured.
+`executionHosts` lists the MCP clients allowed to execute: the exact `client.name` that `localization_get_capabilities` reports in that IDE. It is empty by default, which means nothing can execute. A listed client must also advertise MCP Apps and form elicitation (dialogs). This is why Claude Code is refused even when listed: it renders no MCP Apps, and its elicitation answers can come from hooks. Client names are self-reported, so list only hosts you trust on this machine.
+`stateDirectory` stores value-free operation records and lock files in `~/.config/localization-mcp/state/`; `sourceWriter` is `IN_PLACE` or `DISABLED` (`ATOMIC_SAME_DIRECTORY` is refused before any change to protect file metadata; see `PRODUCTION_ACTIVATION.md`). Keep the file `chmod 600` and owned by you, otherwise the policy is ignored. Every send and every replacement still asks for your confirmation in a host dialog. The internal endpoint needs the VPN; if it is unreachable the tool reports that nothing was sent. No authentication is configured.
+
+## 3a. Configure Claude Code (Cursor, VS Code, JetBrains, terminal)
+
+One user-scope registration serves Claude Code everywhere. It uses no workspace variable, because Claude Code reports the open project through MCP roots.
+
+```bash
+node scripts/claude-code-config.mjs           # prints the command; writes nothing
+# → claude mcp add --scope user localization-mcp -- '/ABSOLUTE/PATH/TO/node' '/ABSOLUTE/PATH/TO/i18n-mcp/dist/index.js'
+```
+
+1. Run the printed command once. Use `--powershell` on Windows, or `--json` for the `claude mcp add-json` form. If `claude` is not on PATH (the IDE extensions bundle their own executable), run the same command with one of the bundled paths the script lists. The JetBrains plugin uses the `claude` CLI in the IDE terminal.
+2. Restart the IDE or Claude Code session. `/mcp` must show `localization-mcp` connected. Claude Code 2.1.341 shows user servers as "Not checked (folder not trusted)" in `claude mcp list` until you have run `claude` once in that folder.
+3. Use the native prompt `/localization-mcp:localization` (also `/mcp__localization-mcp__localization`) or natural language. The review opens in your default browser (Local Browser Review on `127.0.0.1`). If the browser does not open, Claude shows a single-use link to open yourself. The browser review can edit, select and copy the exact JSON. Sending and source replacement are not available from Claude Code.
+4. Remove: `claude mcp remove --scope user localization-mcp`.
+
+Details: `integrations/claude-code/README.md`.
 
 ## 4. First run and daily use
 
-Run the manual verification (`MANUAL_SMOKE_TEST.md`) once on the synthetic fixture. Daily: open the frontend repository in Cursor and use the `localization` prompt or the natural-language prompt from `README.md`.
+Run the manual verification (`MANUAL_SMOKE_TEST.md`) once on the synthetic fixture. Daily: open the frontend repository in your IDE and use the `localization` prompt or the natural-language prompt from `README.md`. In Cursor Agent the review opens inside the chat; with Claude Code it opens in your browser (§3a).
 
 ## 5. Diagnostics (startup problems, stale processes)
 
@@ -117,7 +134,7 @@ Fully restart Cursor and confirm `localization_health` reports the new version a
 
 ## 7. Uninstall
 
-1. Remove the configuration entry: edit `~/.cursor/mcp.json` and delete **only** the `"localization-mcp"` key (keep all other servers); fully restart Cursor.
+1. Remove the configuration entry: edit `~/.cursor/mcp.json` and delete **only** the `"localization-mcp"` key (keep all other servers); fully restart Cursor. For Claude Code: `claude mcp remove --scope user localization-mcp`.
 2. Remove the installation directory (only it): e.g. `rm -rf "$HOME/Applications/Localization MCP"` for a package install, or delete the source checkout you created.
 3. Optional — configuration: `~/.config/localization-mcp/config.json` and `authorized-destinations.json` (remove only if you no longer need them).
 4. Optional — local state: `~/.config/localization-mcp/state/` exists only when `activation.stateDirectory` was enabled. Inspect it first; never delete unresolved operation records or locks without reviewing them (`PRODUCTION_ACTIVATION.md`).
@@ -135,6 +152,7 @@ Never delete the whole `~/.cursor` directory or `mcp.json`, other MCP entries, o
 | `pnpm test` | Builds `dist/` (global setup) and runs all Vitest tests (max 6 workers) |
 | `pnpm check` | typecheck → lint → build → test |
 | `pnpm cursor-config` | Same as `node scripts/cursor-config.mjs` |
+| `pnpm claude-code-config` | Same as `node scripts/claude-code-config.mjs` |
 | `pnpm pack --pack-destination <dir>` | Local package (never published) |
 
 Tests create temporary Git repositories under the OS temp directory and block non-loopback network access. They never touch real repositories or the localization API.

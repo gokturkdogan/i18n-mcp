@@ -19,10 +19,19 @@ describe("Static capability guards (activation: exactly the authorized execution
   it("AC-137 network primitives exist only in the one reviewed transport module; no fetch; no Beymen host outside the owner default constant", () => {
     const TRANSPORT = join("src", "api", "http-transport.ts");
     expect(SOURCES.some((s) => s.file === TRANSPORT)).toBe(true);
+    const REVIEW_LISTENER = join("src", "browser", "review-server.ts");
+    const BROWSER_BRIDGE = join("src", "ui", "browser-bridge.ts");
     for (const { file, text } of SOURCES) {
-      expect(text, file).not.toMatch(/\bfetch\s*\(/);
+      // fetch() exists only in the page-side browser bridge script (it runs in the developer's browser, same-origin).
+      if (file !== BROWSER_BRIDGE) expect(text, file).not.toMatch(/\bfetch\s*\(/);
       if (file === TRANSPORT) expect(text).toMatch(/from "node:http"/);
-      else expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
+      else if (file === REVIEW_LISTENER) {
+        // The Local Browser Review listener: node:http only, IPv4 loopback only, no CORS, no outbound modules.
+        expect(text).toMatch(/from "node:http"/);
+        expect(text).not.toMatch(/from\s+["']node:(https|net|tls|dgram|dns|dns\/promises|http2)["']/);
+        expect(text).toMatch(/host: LOOPBACK_ADDRESS/);
+        expect(text).not.toMatch(/0\.0\.0\.0|::|Access-Control-Allow/);
+      } else expect(text, file).not.toMatch(/from\s+["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
       expect(text, file).not.toMatch(/from\s+["']node:(tls|dgram|http2)["']/);
       expect(text, file).not.toMatch(/XMLHttpRequest|WebSocket|EventSource/);
       // (owner requirement): the owner-provided default TEST endpoint is displayed as an editable
@@ -86,11 +95,11 @@ describe("Static capability guards (activation: exactly the authorized execution
     for (const { file, text } of SOURCES) expect(text, file).not.toMatch(/FORCE_REPLACE|SKIP_VERIFICATION|ALLOW_UNVERIFIED_WRITE/);
   });
 
-  it("spawns processes only from the hardened Git runner, never with a shell", () => {
+  it("spawns processes only from the hardened Git runner and the fixed default-browser launcher, never with a shell", () => {
     for (const { file, text } of SOURCES) {
-      if (file.endsWith(join("git", "git-runner.ts"))) {
+      if (file.endsWith(join("git", "git-runner.ts")) || file.endsWith(join("browser", "launch.ts"))) {
         expect(text).toContain("shell: false");
-        expect(text).not.toMatch(/\bexec\(|execSync|spawn\(/);
+        expect(text).not.toMatch(/\bexec\(|execSync|spawn\(|spawnSync/);
         continue;
       }
       expect(text, file).not.toMatch(/node:child_process/);

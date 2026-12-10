@@ -10,7 +10,10 @@
     "dist/**/*.js",
     "pnpm-lock.yaml",
     "scripts/cursor-config.mjs",
+    "scripts/claude-code-config.mjs",
+    "scripts/mcp-entry.mjs",
     "integrations/cursor/mcp.example.json",
+    "integrations/claude-code/README.md",
     "localization-mcp.config.example.json",
     "docs/INSTALLATION.md",
     "docs/PRODUCTION_ACTIVATION.md",
@@ -30,7 +33,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test",
-    "cursor-config": "node scripts/cursor-config.mjs"
+    "cursor-config": "node scripts/cursor-config.mjs",
+    "claude-code-config": "node scripts/claude-code-config.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4",

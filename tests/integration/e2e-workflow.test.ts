@@ -93,7 +93,7 @@ async function host(answers: Array<(required: string[]) => Answer>, api: TestApi
   }
   const h = await connectHarness({
     git,
-    config: api ? { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" } } : {},
+    config: api ? { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", executionHosts: ["test-client"] } } : {},
     ...(api ? { env: { XDG_CONFIG_HOME: join(home, ".config") }, homedir: home, transport: createNodeHttpTransport({ allowLoopback: true }) } : {}),
     clientCapabilities: { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } },
     setup: (client) =>

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { BRANDS, BRAND_IDS } from "../brands/registry.js";
 import { STARTUP_BUILD } from "../build-info.js";
@@ -26,7 +27,7 @@ import { withSlot } from "./git-scope.js";
 import { createPlanForDraft, validatePlanFully } from "./payload-plan.js";
 import { computeReplacementFingerprint, type ReplacementPlan } from "../replace/store.js";
 import { buildReplacementEvidence, validateReplacementFully } from "./source-diff.js";
-import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js";
+import { directSubmissionGate, executionHost, sourceReplacementBlockers } from "./execution.js";
 import { operationSummary } from "../operation/lifecycle.js";
 
 /**
@@ -167,7 +168,8 @@ const StateOut = z.object({
   apiRequestSent: z.literal(false),
   repositoryModified: z.literal(false),
 });
-type State = z.infer<typeof StateOut>;
+export type ReviewState = z.infer<typeof StateOut>;
+type State = ReviewState;
 
 interface Meta {
   repoName: string;
@@ -182,6 +184,21 @@ interface Meta {
   /** Every payload plan this review created (operations prepared from any of them are shown, newest first). */
   planHistory: Set<string>;
 }
+
+/** Input of localization_update_review (the browser adapter uses the same schema with the bound session). */
+export const UpdateReviewInput = z.strictObject({
+  reviewSessionId: Id,
+  requestRevision: z.int().min(1).max(1_000_000_000),
+  expectedDraftRevision: z.int().min(1).max(1_000_000).optional(),
+  edits: z.array(z.strictObject({ candidateId: z.string().min(1).max(64), key: z.string().min(1).max(512), en: z.string().max(4_000) })).max(1_000).optional(),
+  keepCandidateIds: z.array(z.string().min(1).max(64)).min(1).max(5_000).optional(),
+  brandIds: z.array(z.enum(BRAND_IDS)).max(BRAND_IDS.length).optional(),
+  tags: z.array(z.string().max(256)).max(50).optional(),
+  workflowMode: z.enum(["MANUAL_EXPORT", "DIRECT_API_SUBMISSION"]).optional(),
+  endpoint: z.string().max(4096).optional(),
+});
+export type UpdateReviewArgs = z.infer<typeof UpdateReviewInput>;
+
 const metas = new WeakMap<ReviewSession, Meta>();
 
 function requireSession(ctx: ToolContext, id: string): ReviewSession {
@@ -265,7 +282,8 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
         : currentOp && currentOp.state !== "PREPARED"
           ? [`the operation for this payload is ${currentOp.state}: a payload is sent at most once`]
           : directSubmissionGate(ctx, plan, { planCurrent: true, evidenceValid: true }).blockers;
-  const manualEnabled = !s.stale && !!currentOp && (currentOp.state === "EXPORTED" || currentOp.state === "REMOTE_OUTCOME_UNKNOWN" || currentOp.state === "REMOTE_PARTIAL");
+  const host = executionHost(ctx);
+  const manualEnabled = host.allowed && !s.stale && !!currentOp && (currentOp.state === "EXPORTED" || currentOp.state === "REMOTE_OUTCOME_UNKNOWN" || currentOp.state === "REMOTE_PARTIAL");
   const warnings = [
     ...(draft.restrictions.partialExtraction ? ["PARTIAL extraction: some changed text could not be processed automatically and is not in this review (explicit acknowledgement required)."] : []),
     ...(draft.keyIndex.coverage !== "COMPLETE_FOR_SUPPORTED_PATTERNS" ? [`Repository key index coverage ${draft.keyIndex.coverage}: local key availability cannot be fully established.`] : []),
@@ -349,7 +367,7 @@ function snapshot(ctx: ToolContext, config: Config, s: ReviewSession): State {
     },
     directSubmission: { enabled: directReasons.length === 0, reasons: directReasons },
     sourceReplacement: { enabled: replacementBlockers.length === 0 && rp !== null, reason: replacementBlockers.length ? replacementBlockers.join("; ") : rp ? "Ready: the developer confirms the exact diff in a host dialog." : "No current source diff." },
-    manualResponse: { enabled: manualEnabled, reason: manualEnabled ? "Paste the API's response to the exported JSON; it is validated against the exact payload and confirmed in a host dialog." : "Available after the current payload was exported (Copy JSON + operation) and before a confirmed response." },
+    manualResponse: { enabled: manualEnabled, reason: manualEnabled ? "Paste the API's response to the exported JSON; it is validated against the exact payload and confirmed in a host dialog." : !host.allowed ? host.reason : "Available after the current payload was exported (Copy JSON + operation) and before a confirmed response." },
     apiRequestSent: false,
     repositoryModified: false,
   };
@@ -409,6 +427,182 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.lengt
 
 let cachedHtml: string | undefined;
 
+
+/** Creates a review session for a current, fully revalidated LOCALLY_VALIDATED draft (shared by both presentations). */
+export async function openReviewSession(ctx: ToolContext, config: Config, args: { draftId: string; draftRevision: number }): Promise<{ session: ReviewSession; state: State }> {
+  const f = ctx.draftStore.lookup(args.draftId);
+  if (!f.ok) throw new LocalizationMcpError("DRAFT_NOT_FOUND", `Translation draft ${f.reason}.`);
+  const draft = f.draft;
+  if (ctx.draftStore.invalidation(draft.draftId)) throw new LocalizationMcpError("DRAFT_STALE", "The draft is stale; prepare a new draft from fresh evidence.");
+  if (args.draftRevision !== draft.revision) throw new LocalizationMcpError("STALE_REVISION", `draftRevision ${args.draftRevision} is not the current revision ${draft.revision}.`, { details: { currentRevision: draft.revision } });
+  return withSlot(ctx, config, async () => {
+    const problems = await fullDraftValidation(ctx, config, draft);
+    if (problems.length) {
+      ctx.draftStore.invalidate(draft.draftId, problems);
+      throw new LocalizationMcpError("DRAFT_STALE", "Full revalidation failed; the draft is invalidated permanently.", { details: { reasons: problems.map((r) => r.code) } });
+    }
+    const scope = ctx.scopeStore.lookup(draft.scope.scopeId);
+    const s = ctx.reviewSessions.create({
+      repository: { ...draft.repository },
+      boundary: draft.candidates.map((c) => c.candidateId),
+      rootExtractionId: draft.extraction.rootExtractionId,
+      extractionId: draft.extraction.extractionId,
+      draftId: draft.draftId,
+      selection: { brandIds: [], tags: [...tagLimits().defaultTags], workflowMode: "MANUAL_EXPORT", endpoint: DEFAULT_LOCALIZATION_ENDPOINT },
+      lastProposals: new Map(draft.entries.filter((e) => e.key !== null && e.en !== null).map((e) => [e.candidateId, { key: e.key as string, en: e.en as string }])),
+    });
+    s.planIssues = ["Select at least one brand."];
+    metas.set(s, {
+      repoName: basename(draft.repository.root),
+      branch: scope.ok ? scope.scope.baseline.branch : null,
+      eligibleFiles: scope.ok ? scope.scope.files.length : 0,
+      boundaryInfo: new Map(draft.candidates.map((c) => [c.candidateId, { path: c.path, line: c.source.range.startLine, tr: c.tr }])),
+      notInReview: ((root) => (root.ok ? Math.max(0, root.extraction.candidates.length - draft.candidates.length) : null))(ctx.extractionStore.lookup(draft.extraction.rootExtractionId)),
+      planKey: null,
+      replacementPlanId: null,
+      replacementIssues: [],
+      planHistory: new Set(),
+    });
+    return { session: s, state: snapshot(ctx, config, s) };
+  });
+}
+
+/** The current server-owned state of a review session (shared by both presentations). */
+export function reviewState(ctx: ToolContext, reviewSessionId: string): State {
+  return snapshot(ctx, requireValidConfig(ctx), requireSession(ctx, reviewSessionId));
+}
+
+/** Applies a validated review update (shared by the MCP Apps view and the Local Browser Review). */
+export async function applyReviewUpdate(ctx: ToolContext, args: UpdateReviewArgs): Promise<CallToolResult> {
+  const config = requireValidConfig(ctx);
+  const s = requireSession(ctx, args.reviewSessionId);
+  if (args.requestRevision <= s.lastRequestRevision) throw new LocalizationMcpError("STALE_REVISION", `Request revision ${args.requestRevision} is not newer than ${s.lastRequestRevision}; stale or replayed requests are never applied.`, { details: { lastRequestRevision: s.lastRequestRevision } });
+  s.lastRequestRevision = args.requestRevision;
+  const m = metas.get(s) as Meta;
+  const reportOnly = (head: string) => {
+    const st = snapshot(ctx, config, s);
+    return textAndStructured(textOf(st, head), st);
+  };
+  if (s.stale) return reportOnly(`Review is STALE (request ${args.requestRevision} not applied): open a new review from fresh evidence.`);
+  const d0 = ctx.draftStore.lookup(s.draftId);
+  if (!d0.ok) throw new LocalizationMcpError("REVIEW_STALE", "The review's translation draft is no longer available; open a new review from fresh evidence.");
+  const dinv = ctx.draftStore.invalidation(s.draftId);
+  if (dinv) {
+    markStale(ctx, s, m, dinv.reasons.map((r) => `${r.code}: ${r.detail}`));
+    return reportOnly(`Review is STALE: its translation draft was invalidated (request ${args.requestRevision} not applied).`);
+  }
+  let draft = d0.draft;
+  const ids = new Set(draft.candidates.map((c) => c.candidateId));
+  if (args.edits) {
+    const unknown = args.edits.map((e) => e.candidateId).filter((id) => !ids.has(id) && !(args.keepCandidateIds ?? []).includes(id));
+    const seen = new Set<string>();
+    const dup = args.edits.map((e) => e.candidateId).filter((id) => (seen.has(id) ? true : (seen.add(id), false)));
+    if (unknown.length || dup.length) throw new LocalizationMcpError("DRAFT_PROPOSAL_REJECTED", "Edits may only reference selected candidates of this review, each once. Nothing was changed.", { details: { unknownCandidateIds: unknown.slice(0, 20), duplicateCandidateIds: dup.slice(0, 20) } });
+    if (args.expectedDraftRevision !== undefined && args.expectedDraftRevision !== draft.revision) throw new LocalizationMcpError("STALE_REVISION", `expectedDraftRevision ${args.expectedDraftRevision} is not the current draft revision ${draft.revision}.`, { details: { currentRevision: draft.revision } });
+  }
+  if (args.keepCandidateIds) {
+    const outside = args.keepCandidateIds.filter((id) => !s.boundary.includes(id));
+    if (outside.length || new Set(args.keepCandidateIds).size !== args.keepCandidateIds.length) throw new LocalizationMcpError("EXTRACTION_EXPANSION_REJECTED", "The selection can only narrow the review's original eligible occurrences; it can never add or restore anything else.", { details: { outside: outside.slice(0, 20) } });
+  }
+  if (args.tags && args.tags.length === 0) throw new LocalizationMcpError("INVALID_INPUT", "At least one tag is required (provisional policy).");
+  const before = { draftId: draft.draftId, revision: draft.revision, sel: JSON.stringify(s.selection) };
+  return withSlot(ctx, config, async () => {
+    try {
+    let revalidated = false;
+    // 1. Narrowing (or restoring within the boundary): a new draft from a narrowed extraction of the ROOT extraction.
+    if (args.keepCandidateIds && !sameSet(args.keepCandidateIds, [...ids])) {
+      const root = ctx.extractionStore.lookup(s.rootExtractionId);
+      if (!root.ok) throw new LocalizationMcpError("REVIEW_STALE", "The review's root extraction is no longer available; open a new review.");
+      const rv = await validateExtractionFully(ctx, config, root.extraction);
+      if (rv.status !== "VALID") throw new LocalizationMcpError("REVIEW_STALE", `The review's root extraction is ${rv.status}; open a new review from a fresh extraction.`, { details: { reasons: rv.reasons.map((r) => r.code) } });
+      const keep = new Set(args.keepCandidateIds);
+      const ext = keep.size === root.extraction.candidates.length ? root.extraction : ctx.extractionStore.narrow(root.extraction, keep);
+      // Release the old draft's reservations through the existing sticky invalidation (no reservation bypass).
+      ctx.draftStore.invalidate(draft.draftId, [{ code: "SUPERSEDED_BY_REVIEW_SELECTION", detail: "the review selection changed; a new draft was created from the narrowed extraction" }]);
+      let next = await draftFromExtraction(ctx, config, ext.extractionId);
+      const carried = next.candidates.map((c) => ({ candidateId: c.candidateId, ...s.lastProposals.get(c.candidateId) })).filter((p): p is Proposal => typeof p.key === "string" && typeof p.en === "string" && !(args.edits ?? []).some((e) => e.candidateId === p.candidateId));
+      if (carried.length) next = applyProposals(ctx, next, carried);
+      s.extractionId = ext.extractionId;
+      s.draftId = next.draftId;
+      draft = next;
+      revalidated = true;
+    }
+    // 2. Edits (Turkish values, paths and offsets are never accepted).
+    if (args.edits?.length) {
+      const current = new Set(draft.candidates.map((c) => c.candidateId));
+      const edits = args.edits.filter((e) => current.has(e.candidateId));
+      if (!revalidated) {
+        const v = await revalidateEvidence(ctx, config, draft.extraction.extractionId);
+        if (!v.ok) {
+          ctx.draftStore.invalidate(draft.draftId, v.reasons);
+          throw new LocalizationMcpError("REVIEW_STALE", "The review's evidence is no longer VALID; open a new review from a fresh extraction.", { details: { reasons: v.reasons.map((r) => r.code) } });
+        }
+        revalidated = true;
+      }
+      if (edits.length) draft = applyProposals(ctx, draft, edits);
+      for (const e of args.edits) s.lastProposals.set(e.candidateId, { key: e.key, en: e.en });
+    }
+    // 3. Selection of brands, tags, mode and endpoint (server-owned).
+    if (args.brandIds) s.selection.brandIds = BRAND_IDS.filter((id) => args.brandIds?.includes(id));
+    if (args.tags) s.selection.tags = [...args.tags];
+    if (args.workflowMode) s.selection.workflowMode = args.workflowMode;
+    if (args.endpoint !== undefined) s.selection.endpoint = args.endpoint;
+    // 4. Payload plan (authoritative; reused only when nothing execution-relevant changed).
+    const key = JSON.stringify({ draft: draft.draftId, rev: draft.revision, b: s.selection.brandIds, t: s.selection.tags, mode: s.selection.workflowMode, ep: s.selection.workflowMode === "DIRECT_API_SUBMISSION" ? s.selection.endpoint : null });
+    const existing = currentPlan(ctx, s);
+    if (draft.status !== "LOCALLY_VALIDATED") {
+      s.planId = null;
+      m.planKey = null;
+      s.planIssues = [`The draft is ${draft.status}: correct REJECTED/UNRESOLVED or missing keys and translations (no unverified entry enters a payload).`];
+    } else if (s.selection.brandIds.length === 0) {
+      s.planId = null;
+      m.planKey = null;
+      s.planIssues = ["Select at least one brand."];
+    } else if (existing && m.planKey === key) {
+      // Unchanged plan: still fully revalidated, so a recorded confirmation never outlives changed source evidence.
+      if (!revalidated) {
+        const problems = await validatePlanFully(ctx, config, existing);
+        if (problems.length) throw new LocalizationMcpError("REVIEW_STALE", "Full revalidation of the review's payload plan failed.", { details: { reasons: problems.map((r) => `${r.code}: ${r.detail}`) } });
+      }
+      await refreshReplacement(ctx, config, m, existing);
+    } else {
+      if (!revalidated) {
+        const problems = await fullDraftValidation(ctx, config, draft);
+        if (problems.length) {
+          ctx.draftStore.invalidate(draft.draftId, problems);
+          throw new LocalizationMcpError("REVIEW_STALE", "Full revalidation failed; the review's draft is invalidated permanently. Open a new review from fresh evidence.", { details: { reasons: problems.map((r) => r.code) } });
+        }
+      }
+      const created = createPlanForDraft(ctx, draft, s.selection.brandIds, s.selection.tags, s.selection.workflowMode, s.selection.workflowMode === "DIRECT_API_SUBMISSION" ? s.selection.endpoint : undefined);
+      if (created.ok) {
+        s.planId = created.plan.planId;
+        m.planHistory.add(created.plan.planId);
+        m.planKey = key;
+        s.planIssues = [];
+        await refreshReplacement(ctx, config, m, created.plan);
+      } else {
+        s.planId = null;
+        m.planKey = null;
+        s.planIssues = created.issues.map((i) => `${i.code}: ${i.detail}`);
+      }
+    }
+    if (!s.planId) dropReplacement(ctx, m, "the review has no current payload plan");
+    const changed = before.draftId !== draft.draftId || before.revision !== draft.revision || before.sel !== JSON.stringify(s.selection);
+    const conf = ctx.reviewSessions.confirmationOf(s);
+    const patchChanged = conf !== null && conf.replacementFingerprint !== (currentReplacement(ctx, m)?.fingerprint ?? null);
+    if (changed) s.serverRevision += 1;
+    if (changed || patchChanged) ctx.reviewSessions.invalidateConfirmation(s, changed ? "the review changed after confirmation (keys, translations, selection, brands, tags, mode or endpoint)" : "the source diff changed after confirmation");
+    return reportOnly(`Review updated (request ${args.requestRevision}, server revision ${s.serverRevision}).`);
+    } catch (error) {
+      if (!(error instanceof LocalizationMcpError) || error.code !== "REVIEW_STALE") throw error;
+      const raw = error.details?.reasons;
+      const reasons = Array.isArray(raw) ? raw.map(String) : [];
+      markStale(ctx, s, m, [error.message, ...reasons]);
+      return reportOnly(`Review is STALE: ${error.message} (request ${args.requestRevision} not applied).`);
+    }
+  });
+}
+
 export function registerReviewTools(ctx: ToolContext): void {
   const ro = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -434,47 +628,14 @@ export function registerReviewTools(ctx: ToolContext): void {
     (args) =>
       guarded(ctx, OPEN_REVIEW_TOOL, async () => {
         const config = requireValidConfig(ctx);
-        const f = ctx.draftStore.lookup(args.draftId);
-        if (!f.ok) throw new LocalizationMcpError("DRAFT_NOT_FOUND", `Translation draft ${f.reason}.`);
-        const draft = f.draft;
-        if (ctx.draftStore.invalidation(draft.draftId)) throw new LocalizationMcpError("DRAFT_STALE", "The draft is stale; prepare a new draft from fresh evidence.");
-        if (args.draftRevision !== draft.revision) throw new LocalizationMcpError("STALE_REVISION", `draftRevision ${args.draftRevision} is not the current revision ${draft.revision}.`, { details: { currentRevision: draft.revision } });
-        return withSlot(ctx, config, async () => {
-          const problems = await fullDraftValidation(ctx, config, draft);
-          if (problems.length) {
-            ctx.draftStore.invalidate(draft.draftId, problems);
-            throw new LocalizationMcpError("DRAFT_STALE", "Full revalidation failed; the draft is invalidated permanently.", { details: { reasons: problems.map((r) => r.code) } });
-          }
-          const scope = ctx.scopeStore.lookup(draft.scope.scopeId);
-          const s = ctx.reviewSessions.create({
-            repository: { ...draft.repository },
-            boundary: draft.candidates.map((c) => c.candidateId),
-            rootExtractionId: draft.extraction.rootExtractionId,
-            extractionId: draft.extraction.extractionId,
-            draftId: draft.draftId,
-            selection: { brandIds: [], tags: [...tagLimits().defaultTags], workflowMode: "MANUAL_EXPORT", endpoint: DEFAULT_LOCALIZATION_ENDPOINT },
-            lastProposals: new Map(draft.entries.filter((e) => e.key !== null && e.en !== null).map((e) => [e.candidateId, { key: e.key as string, en: e.en as string }])),
-          });
-          s.planIssues = ["Select at least one brand."];
-          metas.set(s, {
-            repoName: basename(draft.repository.root),
-            branch: scope.ok ? scope.scope.baseline.branch : null,
-            eligibleFiles: scope.ok ? scope.scope.files.length : 0,
-            boundaryInfo: new Map(draft.candidates.map((c) => [c.candidateId, { path: c.path, line: c.source.range.startLine, tr: c.tr }])),
-            notInReview: ((root) => (root.ok ? Math.max(0, root.extraction.candidates.length - draft.candidates.length) : null))(ctx.extractionStore.lookup(draft.extraction.rootExtractionId)),
-            planKey: null,
-            replacementPlanId: null,
-            replacementIssues: [],
-            planHistory: new Set(),
-          });
-          const st = snapshot(ctx, config, s);
-          const text = [
-            textOf(st, `Localization review OPENED (${REVIEW_NOTICE}) — if the host supports MCP Apps, the interactive review from ${REVIEW_URI} should now be visible. No brand is selected by default.`),
-            `To confirm the review if the view cannot show the host dialog: call ${CONFIRM_REVIEW_TOOL} with reviewSessionId, planId and expectedFingerprint shown in the view.`,
-            reviewSessionMarker(s.sessionId),
-          ].join("\n");
-          return textAndStructured(text, st);
-        });
+        const { session: s, state: st } = await openReviewSession(ctx, config, args);
+        const text = [
+          textOf(st, `Localization review OPENED (${REVIEW_NOTICE}) — if the host supports MCP Apps, the interactive review from ${REVIEW_URI} should now be visible. No brand is selected by default.`),
+          `If the interactive review does not appear in this client, call localization_open_browser_review { reviewSessionId } to show the same review in the developer's browser.`,
+          `To confirm the review if the view cannot show the host dialog: call ${CONFIRM_REVIEW_TOOL} with reviewSessionId, planId and expectedFingerprint shown in the view.`,
+          reviewSessionMarker(s.sessionId),
+        ].join("\n");
+        return textAndStructured(text, st);
       }),
   );
 
@@ -485,151 +646,12 @@ export function registerReviewTools(ctx: ToolContext): void {
       title: "Update localization review (app)",
       description:
         "Used by the review view. Applies validated changes to the server-owned review: key/English edits (validated like Agent proposals), narrowing of the candidate selection inside the original boundary (never expansion), brands, tags, workflow mode and endpoint; rebuilds the exact payload plan when the draft is LOCALLY_VALIDATED. Request revisions must increase; stale requests are rejected. Any change invalidates an earlier review confirmation. Sends nothing anywhere.",
-      inputSchema: z.strictObject({
-        reviewSessionId: Id,
-        requestRevision: z.int().min(1).max(1_000_000_000),
-        expectedDraftRevision: z.int().min(1).max(1_000_000).optional(),
-        edits: z.array(z.strictObject({ candidateId: z.string().min(1).max(64), key: z.string().min(1).max(512), en: z.string().max(4_000) })).max(1_000).optional(),
-        keepCandidateIds: z.array(z.string().min(1).max(64)).min(1).max(5_000).optional(),
-        brandIds: z.array(z.enum(BRAND_IDS)).max(BRAND_IDS.length).optional(),
-        tags: z.array(z.string().max(256)).max(50).optional(),
-        workflowMode: z.enum(["MANUAL_EXPORT", "DIRECT_API_SUBMISSION"]).optional(),
-        endpoint: z.string().max(4096).optional(),
-      }),
+      inputSchema: UpdateReviewInput,
       outputSchema: StateOut,
       annotations: { ...ro, idempotentHint: false },
       _meta: { ui: { resourceUri: REVIEW_URI, visibility: ["app"] } },
     },
-    (args) =>
-      guarded(ctx, UPDATE_REVIEW_TOOL, async () => {
-        const config = requireValidConfig(ctx);
-        const s = requireSession(ctx, args.reviewSessionId);
-        if (args.requestRevision <= s.lastRequestRevision) throw new LocalizationMcpError("STALE_REVISION", `Request revision ${args.requestRevision} is not newer than ${s.lastRequestRevision}; stale or replayed requests are never applied.`, { details: { lastRequestRevision: s.lastRequestRevision } });
-        s.lastRequestRevision = args.requestRevision;
-        const m = metas.get(s) as Meta;
-        const reportOnly = (head: string) => {
-          const st = snapshot(ctx, config, s);
-          return textAndStructured(textOf(st, head), st);
-        };
-        if (s.stale) return reportOnly(`Review is STALE (request ${args.requestRevision} not applied): open a new review from fresh evidence.`);
-        const d0 = ctx.draftStore.lookup(s.draftId);
-        if (!d0.ok) throw new LocalizationMcpError("REVIEW_STALE", "The review's translation draft is no longer available; open a new review from fresh evidence.");
-        const dinv = ctx.draftStore.invalidation(s.draftId);
-        if (dinv) {
-          markStale(ctx, s, m, dinv.reasons.map((r) => `${r.code}: ${r.detail}`));
-          return reportOnly(`Review is STALE: its translation draft was invalidated (request ${args.requestRevision} not applied).`);
-        }
-        let draft = d0.draft;
-        const ids = new Set(draft.candidates.map((c) => c.candidateId));
-        if (args.edits) {
-          const unknown = args.edits.map((e) => e.candidateId).filter((id) => !ids.has(id) && !(args.keepCandidateIds ?? []).includes(id));
-          const seen = new Set<string>();
-          const dup = args.edits.map((e) => e.candidateId).filter((id) => (seen.has(id) ? true : (seen.add(id), false)));
-          if (unknown.length || dup.length) throw new LocalizationMcpError("DRAFT_PROPOSAL_REJECTED", "Edits may only reference selected candidates of this review, each once. Nothing was changed.", { details: { unknownCandidateIds: unknown.slice(0, 20), duplicateCandidateIds: dup.slice(0, 20) } });
-          if (args.expectedDraftRevision !== undefined && args.expectedDraftRevision !== draft.revision) throw new LocalizationMcpError("STALE_REVISION", `expectedDraftRevision ${args.expectedDraftRevision} is not the current draft revision ${draft.revision}.`, { details: { currentRevision: draft.revision } });
-        }
-        if (args.keepCandidateIds) {
-          const outside = args.keepCandidateIds.filter((id) => !s.boundary.includes(id));
-          if (outside.length || new Set(args.keepCandidateIds).size !== args.keepCandidateIds.length) throw new LocalizationMcpError("EXTRACTION_EXPANSION_REJECTED", "The selection can only narrow the review's original eligible occurrences; it can never add or restore anything else.", { details: { outside: outside.slice(0, 20) } });
-        }
-        if (args.tags && args.tags.length === 0) throw new LocalizationMcpError("INVALID_INPUT", "At least one tag is required (provisional policy).");
-        const before = { draftId: draft.draftId, revision: draft.revision, sel: JSON.stringify(s.selection) };
-        return withSlot(ctx, config, async () => {
-          try {
-          let revalidated = false;
-          // 1. Narrowing (or restoring within the boundary): a new draft from a narrowed extraction of the ROOT extraction.
-          if (args.keepCandidateIds && !sameSet(args.keepCandidateIds, [...ids])) {
-            const root = ctx.extractionStore.lookup(s.rootExtractionId);
-            if (!root.ok) throw new LocalizationMcpError("REVIEW_STALE", "The review's root extraction is no longer available; open a new review.");
-            const rv = await validateExtractionFully(ctx, config, root.extraction);
-            if (rv.status !== "VALID") throw new LocalizationMcpError("REVIEW_STALE", `The review's root extraction is ${rv.status}; open a new review from a fresh extraction.`, { details: { reasons: rv.reasons.map((r) => r.code) } });
-            const keep = new Set(args.keepCandidateIds);
-            const ext = keep.size === root.extraction.candidates.length ? root.extraction : ctx.extractionStore.narrow(root.extraction, keep);
-            // Release the old draft's reservations through the existing sticky invalidation (no reservation bypass).
-            ctx.draftStore.invalidate(draft.draftId, [{ code: "SUPERSEDED_BY_REVIEW_SELECTION", detail: "the review selection changed; a new draft was created from the narrowed extraction" }]);
-            let next = await draftFromExtraction(ctx, config, ext.extractionId);
-            const carried = next.candidates.map((c) => ({ candidateId: c.candidateId, ...s.lastProposals.get(c.candidateId) })).filter((p): p is Proposal => typeof p.key === "string" && typeof p.en === "string" && !(args.edits ?? []).some((e) => e.candidateId === p.candidateId));
-            if (carried.length) next = applyProposals(ctx, next, carried);
-            s.extractionId = ext.extractionId;
-            s.draftId = next.draftId;
-            draft = next;
-            revalidated = true;
-          }
-          // 2. Edits (Turkish values, paths and offsets are never accepted).
-          if (args.edits?.length) {
-            const current = new Set(draft.candidates.map((c) => c.candidateId));
-            const edits = args.edits.filter((e) => current.has(e.candidateId));
-            if (!revalidated) {
-              const v = await revalidateEvidence(ctx, config, draft.extraction.extractionId);
-              if (!v.ok) {
-                ctx.draftStore.invalidate(draft.draftId, v.reasons);
-                throw new LocalizationMcpError("REVIEW_STALE", "The review's evidence is no longer VALID; open a new review from a fresh extraction.", { details: { reasons: v.reasons.map((r) => r.code) } });
-              }
-              revalidated = true;
-            }
-            if (edits.length) draft = applyProposals(ctx, draft, edits);
-            for (const e of args.edits) s.lastProposals.set(e.candidateId, { key: e.key, en: e.en });
-          }
-          // 3. Selection of brands, tags, mode and endpoint (server-owned).
-          if (args.brandIds) s.selection.brandIds = BRAND_IDS.filter((id) => args.brandIds?.includes(id));
-          if (args.tags) s.selection.tags = [...args.tags];
-          if (args.workflowMode) s.selection.workflowMode = args.workflowMode;
-          if (args.endpoint !== undefined) s.selection.endpoint = args.endpoint;
-          // 4. Payload plan (authoritative; reused only when nothing execution-relevant changed).
-          const key = JSON.stringify({ draft: draft.draftId, rev: draft.revision, b: s.selection.brandIds, t: s.selection.tags, mode: s.selection.workflowMode, ep: s.selection.workflowMode === "DIRECT_API_SUBMISSION" ? s.selection.endpoint : null });
-          const existing = currentPlan(ctx, s);
-          if (draft.status !== "LOCALLY_VALIDATED") {
-            s.planId = null;
-            m.planKey = null;
-            s.planIssues = [`The draft is ${draft.status}: correct REJECTED/UNRESOLVED or missing keys and translations (no unverified entry enters a payload).`];
-          } else if (s.selection.brandIds.length === 0) {
-            s.planId = null;
-            m.planKey = null;
-            s.planIssues = ["Select at least one brand."];
-          } else if (existing && m.planKey === key) {
-            // Unchanged plan: still fully revalidated, so a recorded confirmation never outlives changed source evidence.
-            if (!revalidated) {
-              const problems = await validatePlanFully(ctx, config, existing);
-              if (problems.length) throw new LocalizationMcpError("REVIEW_STALE", "Full revalidation of the review's payload plan failed.", { details: { reasons: problems.map((r) => `${r.code}: ${r.detail}`) } });
-            }
-            await refreshReplacement(ctx, config, m, existing);
-          } else {
-            if (!revalidated) {
-              const problems = await fullDraftValidation(ctx, config, draft);
-              if (problems.length) {
-                ctx.draftStore.invalidate(draft.draftId, problems);
-                throw new LocalizationMcpError("REVIEW_STALE", "Full revalidation failed; the review's draft is invalidated permanently. Open a new review from fresh evidence.", { details: { reasons: problems.map((r) => r.code) } });
-              }
-            }
-            const created = createPlanForDraft(ctx, draft, s.selection.brandIds, s.selection.tags, s.selection.workflowMode, s.selection.workflowMode === "DIRECT_API_SUBMISSION" ? s.selection.endpoint : undefined);
-            if (created.ok) {
-              s.planId = created.plan.planId;
-              m.planHistory.add(created.plan.planId);
-              m.planKey = key;
-              s.planIssues = [];
-              await refreshReplacement(ctx, config, m, created.plan);
-            } else {
-              s.planId = null;
-              m.planKey = null;
-              s.planIssues = created.issues.map((i) => `${i.code}: ${i.detail}`);
-            }
-          }
-          if (!s.planId) dropReplacement(ctx, m, "the review has no current payload plan");
-          const changed = before.draftId !== draft.draftId || before.revision !== draft.revision || before.sel !== JSON.stringify(s.selection);
-          const conf = ctx.reviewSessions.confirmationOf(s);
-          const patchChanged = conf !== null && conf.replacementFingerprint !== (currentReplacement(ctx, m)?.fingerprint ?? null);
-          if (changed) s.serverRevision += 1;
-          if (changed || patchChanged) ctx.reviewSessions.invalidateConfirmation(s, changed ? "the review changed after confirmation (keys, translations, selection, brands, tags, mode or endpoint)" : "the source diff changed after confirmation");
-          return reportOnly(`Review updated (request ${args.requestRevision}, server revision ${s.serverRevision}).`);
-          } catch (error) {
-            if (!(error instanceof LocalizationMcpError) || error.code !== "REVIEW_STALE") throw error;
-            const raw = error.details?.reasons;
-            const reasons = Array.isArray(raw) ? raw.map(String) : [];
-            markStale(ctx, s, m, [error.message, ...reasons]);
-            return reportOnly(`Review is STALE: ${error.message} (request ${args.requestRevision} not applied).`);
-          }
-        });
-      }),
+    (args) => guarded(ctx, UPDATE_REVIEW_TOOL, () => applyReviewUpdate(ctx, args)),
   );
 
   registerAppTool(

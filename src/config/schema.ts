@@ -114,6 +114,19 @@ export const ConfigSchema = z.strictObject({
       ttlMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(60 * 60 * 1000),
       confirmationTtlMs: z.int().min(60_000).max(4 * 60 * 60 * 1000).default(15 * 60 * 1000),
       maxEntries: z.int().min(10).max(1_000).default(200),
+      /** Local Browser Review (loopback-only presentation transport, started lazily). Review/edit/export only. */
+      browser: z
+        .strictObject({
+          /** One-time bootstrap capability lifetime (from link creation to the browser's exchange). */
+          bootstrapTtlMs: z.int().min(5_000).max(10 * 60 * 1000).default(2 * 60 * 1000),
+          /** A browser session ends after this much inactivity. */
+          idleTtlMs: z.int().min(60_000).max(4 * 60 * 60 * 1000).default(20 * 60 * 1000),
+          /** Absolute browser session lifetime (never longer than its review session). */
+          maxLifetimeMs: z.int().min(60_000).max(24 * 60 * 60 * 1000).default(60 * 60 * 1000),
+          /** Concurrent browser sessions per server process. */
+          maxSessions: z.int().min(1).max(16).default(6),
+        })
+        .prefault({}),
     })
     .prefault({}),
   /** Localization operations: bounded in-memory records with the exact retained payload. Nothing is persisted. */
@@ -148,6 +161,21 @@ export const ConfigSchema = z.strictObject({
       stateDirectory: z.enum(["DISABLED", "ENABLED"]).default("DISABLED"),
       /** Production source-writer strategy: DISABLED or in-place. ATOMIC_SAME_DIRECTORY is accepted as a value but every replacement is refused before any change (metadata safety). */
       sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]).default("DISABLED"),
+      /**
+       * Owner-approved execution hosts: exact MCP clientInfo.name values that may reach the execution tools. Empty (the
+       * default) = no client may send or write. A listed client must ALSO advertise MCP Apps and form elicitation. Client
+       * identity and capabilities are self-reported, so this is an owner trust decision, never authentication.
+       */
+      executionHosts: z
+        .array(
+          z
+            .string()
+            .min(1)
+            .max(128)
+            .refine((s) => !containsControlCharacters(s), "must not contain control characters"),
+        )
+        .max(8)
+        .default([]),
     })
     .prefault({}),
 });

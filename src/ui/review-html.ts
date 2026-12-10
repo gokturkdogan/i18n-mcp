@@ -3,6 +3,7 @@ import { SERVER_VERSION } from "../version.js";
 import { escapeHtml, loadInlinedAppBundle, REVIEW_PAGE_HELPERS, STYLES } from "./page-shared.js";
 import { REVIEW_FUNCTIONS } from "./review-logic.js";
 import { REVIEW_VIEW_SCRIPT } from "./review-view.js";
+import { BROWSER_BRIDGE_SCRIPT } from "./browser-bridge.js";
 
 /**
  * Self-contained HTML of the interactive localization review: inlined official ext-apps `App` bundle
@@ -73,7 +74,47 @@ details[open] > summary { margin-bottom: 4px; }
 ul.plain { margin: 4px 0; padding-left: 18px; }
 `;
 
+/** Native MCP Apps review (the host renders it in an iframe and supplies the App bridge). */
 export function buildReviewHtml(): string {
+  return reviewPage({ attrs: "", bodyOpen: "<body>", headerExtra: "", notice: REVIEW_NOTICE, extraStyles: "", runtime: loadInlinedAppBundle() });
+}
+
+/**
+ * Local Browser Review page: the same markup, styles and view script, with the browser bridge instead of the MCP Apps
+ * bundle, a nonce for the strict CSP (no inline handlers, no external resources) and a Close review action.
+ */
+export function buildBrowserReviewHtml(nonce: string): string {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) throw new Error("invalid CSP nonce");
+  return reviewPage({
+    attrs: ` nonce="${nonce}"`,
+    bodyOpen: '<body class="browser">',
+    headerExtra: ' <button type="button" class="link" id="close-review">Close review</button>',
+    notice: BROWSER_REVIEW_NOTICE,
+    extraStyles: BROWSER_STYLES,
+    runtime: BROWSER_BRIDGE_SCRIPT,
+  });
+}
+
+export const BROWSER_REVIEW_NOTICE = "Browser review: edit, select and copy the exact JSON. Sending and source replacement are not available here.";
+
+const BROWSER_STYLES = `
+/* Local Browser Review: the same compact language, centred with a sensible maximum width. */
+body.browser { max-width: 760px; margin: 0 auto; padding: 16px 16px 32px; }
+body.browser h1 { font-size: 16px; }
+body.browser #close-review { margin-left: auto; }
+body.browser #manual-section, body.browser #recovery-section, body.browser #replace-section, body.browser #api-response-section { display: none !important; }
+`;
+
+interface PageParts {
+  attrs: string;
+  bodyOpen: string;
+  headerExtra: string;
+  notice: string;
+  extraStyles: string;
+  runtime: string;
+}
+
+function reviewPage(p: PageParts): string {
   const logic = [...REVIEW_PAGE_HELPERS, ...REVIEW_FUNCTIONS].map((fn) => fn.toString()).join("\n");
   return `<!doctype html>
 <html lang="en">
@@ -81,10 +122,10 @@ export function buildReviewHtml(): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Localization MCP — Review</title>
-<style>${STYLES}${EXTRA_STYLES}</style>
+<style${p.attrs}>${STYLES}${EXTRA_STYLES}${p.extraStyles}</style>
 </head>
-<body>
-<h1>Localization <span class="count" id="entries-count">—</span> <span class="status" id="status" aria-live="polite"></span></h1>
+${p.bodyOpen}
+<h1>Localization <span class="count" id="entries-count">—</span> <span class="status" id="status" aria-live="polite"></span>${p.headerExtra}</h1>
 <p class="notice small" id="stale" role="alert" hidden></p>
 <p class="note" id="left-out" hidden></p>
 <div class="scroll-box" id="entries-scroll"><ul class="entries" id="entries" aria-label="Localization entries"></ul></div>
@@ -113,7 +154,7 @@ export function buildReviewHtml(): string {
 
 <section>
 <button type="button" class="primary" id="direct" disabled>Send Request</button>
-<p class="hint" id="direct-reasons">${escapeHtml(REVIEW_NOTICE)}</p>
+<p class="hint" id="direct-reasons">${escapeHtml(p.notice)}</p>
 <p class="small" id="op-message" aria-live="polite"></p>
 </section>
 
@@ -161,8 +202,8 @@ export function buildReviewHtml(): string {
 <ul id="warnings"></ul>
 </div>
 
-<script type="module">
-${loadInlinedAppBundle()}
+<script type="module"${p.attrs}>
+${p.runtime}
 ${logic}
 ${REVIEW_VIEW_SCRIPT}
 </script>

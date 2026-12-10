@@ -30,6 +30,7 @@ export const TOOL_INFO: ToolInfo[] = [
   { name: "localization_open_review", visibility: ["model", "app"] },
   { name: "localization_update_review", visibility: ["app"] },
   { name: "localization_confirm_review", visibility: ["model", "app"] },
+  { name: "localization_open_browser_review", visibility: ["model"] },
   { name: "localization_prepare_source_diff", visibility: ["model"] },
   { name: "localization_get_source_diff", visibility: ["model"] },
   { name: "localization_validate_source_diff", visibility: ["model"] },

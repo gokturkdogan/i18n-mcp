@@ -4,7 +4,7 @@ This document describes the security model and controls of the server as impleme
 
 ## 1. Scope and assets
 
-The Localization MCP is a local stdio MCP server started by Cursor. It runs with the developer's privileges, reads one target Git repository, and, only when the owner has enabled it and a human confirms in a host dialog, sends one bulkupsert request and/or writes approved source edits.
+The Localization MCP is a local stdio MCP server started by the IDE's MCP client (Cursor Agent, or Claude Code in Cursor, VS Code, JetBrains or the terminal). It runs with the developer's privileges and reads one target Git repository. It may serve a temporary review page on 127.0.0.1 (Local Browser Review). Only when the owner has enabled it, from an owner-approved MCP Apps host, and after a human confirms in a host dialog, it sends one bulkupsert request and/or writes approved source edits.
 
 | Asset | Why it matters |
 |---|---|
@@ -23,8 +23,11 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 | Owner config file and destinations file | Trusted only when owned by the current user and not group/world-writable, and after strict schema validation; cannot override compiled-in limits (brand registry, invariants). |
 | Localization API responses (direct or pasted) | Untrusted; size-bounded and parsed strictly. |
 | MCP Apps review view | Our code, but its messages arrive through the host and are validated like any tool call. |
+| MCP client identity and capabilities (`clientInfo.name`, advertised capabilities) | **Self-reported** by the connecting process: used to choose a presentation and, with the owner's explicit list, as a precondition for execution — never as authentication. |
+| Host dialog answers | Trusted only from an owner-approved execution host: some clients can answer elicitation automatically (e.g. Claude Code `Elicitation` hooks), so an answer alone does not prove a human saw the dialog. |
+| Local browser, other local web pages and other local processes | **Untrusted.** Localhost is not an authorization boundary: the browser review listener admits only exact-Host, exact-Origin requests with a session token, and grants review/edit/export only. |
 
-**Boundary:** the Agent can usually run terminal commands as the developer. A compromised Agent could bypass the MCP entirely (e.g. call the API or edit files directly); the MCP cannot prevent that. Its guarantee is narrower: **no mutation performed through the Localization MCP happens without a host-confirmed human decision on the exact operation**, and the MCP offers no path that makes a bypass easier. Keep Cursor's terminal-command approval enabled.
+**Boundary:** the Agent can usually run terminal commands as the developer. A compromised Agent could bypass the MCP entirely (e.g. call the API or edit files directly); the MCP cannot prevent that. Its guarantee is narrower: **no mutation performed through the Localization MCP happens without a host-confirmed human decision on the exact operation**, and the MCP offers no path that makes a bypass easier. Keep the IDE's terminal-command approval enabled.
 
 ## 3. Threats and controls
 
@@ -41,6 +44,8 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 | Concurrent execution | In-process and cross-process repository locks in the private state directory. | §4.7 |
 | Oversized or hostile input (DoS) | Bounds on files, Git output, rule files, API responses, sessions and candidates; timeouts on child processes and requests. | §4.2, §4.6 |
 | stdio protocol corruption | stdout reserved for MCP; all logs to stderr. | §4.8 |
+| Automated dialog answers (hooks, auto-accept) | Execution only for owner-approved MCP Apps hosts; Claude Code and unlisted clients are refused before any dialog or request. | §4.3 |
+| Malicious web pages targeting the local review (CSRF, DNS rebinding, cross-origin reads, session guessing/replay) | Loopback-only listener; exact Host and Origin; custom-header session token; single-use fragment bootstrap; no CORS; strict CSP; review/edit/export routes only. | §4.13 |
 
 ## 4. Controls
 
@@ -55,7 +60,7 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 
 ### 4.2 Process execution and Git
 
-- The only child process is `git`, run by `src/git/git-runner.ts` with `execFile`, argument arrays, `shell: false`, a sanitized environment allowlist, `maxBuffer` limits and timeouts.
+- Besides the default-browser launcher (§4.13), the only child process is `git`, run by `src/git/git-runner.ts` with `execFile`, argument arrays, `shell: false`, a sanitized environment allowlist, `maxBuffer` limits and timeouts.
 - Allowlisted subcommands (all read-only): `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`, `ls-files`, `config`, `version`; `config`, `ls-files` and `version` accept exactly one argument list each. Options that could write files, run helpers, redirect the repository or inject configuration are rejected before `--`.
 - Every call: `--no-optional-locks`, no pager, no lazy fetch, `protocol.allow=never`, fsmonitor/untracked cache off, no external diff or textconv, global/system attribute files disabled.
 - `status` and `diff-index` additionally require the empty tree as attribute source **and** neutralization of every configured filter driver (the attribute source alone is bypassed by `.git/info/attributes` and `core.attributesFile`). Porcelain `git diff` is never used (it rewrote `.git/index`).
@@ -70,6 +75,7 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 - A review confirmation comes only from the host elicitation answer for a frozen, fully revalidated plan. It is review-only (`executionAuthorization: NOT_GRANTED`), bound to the binding digest, invalidated by any change (including endpoint-only), expiring and in memory. Send Request in the view runs the review confirmation and then the separate API-submission dialog; they are never merged or skipped. Dialogs are never retried automatically.
 - Declined, cancelled, timed-out, unsupported, malformed, late, cross-plan or cross-session answers fail closed.
 - Never trusted as authorization: tool visibility (Cursor exposed an app-only tool to the agent), a claimed UI origin, boolean arguments, Agent statements, a review confirmation, the destinations file, an export, HTTP 2xx, operation records or manifests.
+- **Execution host gate** (`src/operation/execution-host.ts`, checked first by the executor for API submission, pasted responses and source replacement — before any dialog, lock, authorization or request): the calling client must be listed in the owner policy `activation.executionHosts` (exact `clientInfo.name`; empty by default, so nothing can execute) AND advertise MCP Apps AND form elicitation. Claude Code advertises no MCP Apps and is therefore refused even if listed. Client identity and capabilities are self-reported; listing a host is an owner trust decision about that machine. The browser review has no execution route at all.
 - Session IDs are server-generated correlation handles; unknown, malformed or expired IDs fail closed; there is no "latest session" fallback. Review request revisions must strictly increase.
 - A pasted response (manual path) is recorded only after a host-confirmed origin statement and is parsed with the same strict parser as a direct response (`src/api/bulkupsert-response.ts`).
 
@@ -89,7 +95,7 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 
 ### 4.6 Network
 
-- Network primitives exist only in `src/api/http-transport.ts` (built-in `node:http`/`node:https`, no dependency). It is constructed only by the server wiring and used only by the executor (§4.3).
+- Outbound network primitives exist only in `src/api/http-transport.ts` (built-in `node:http`/`node:https`, no dependency). It is constructed only by the server wiring and used only by the executor (§4.3). The only inbound listener is the Local Browser Review (§4.13).
 - POST only; embedded URL credentials refused; DNS resolved once and the connection pinned to that address, with the connected peer verified; Host header and TLS SNI carry the authorized host name.
 - Refused addresses: metadata, link-local, unspecified, multicast and loopback. Private ranges are allowed (the internal endpoint). The `allowLoopback` option is TEST-ONLY and never set in `src/`.
 - Fresh agent per request (no keep-alive, no environment proxy); redirects are never followed (a 3xx is rejected); response body bounded by `api.maxResponseBytes`; request bounded by `api.timeoutMs`; exactly one attempt. A timeout is an `UNKNOWN` outcome (the request may have been applied) and is never resent.
@@ -100,7 +106,7 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 
 ### 4.7 Local state and persistence
 
-- The owner activation policy is read only from the owner config file: `activation.stateDirectory` (`DISABLED` | `ENABLED`) and `activation.sourceWriter` (`DISABLED` | `IN_PLACE` | `ATOMIC_SAME_DIRECTORY`), both default `DISABLED`. If the file is not owned by the current user or is group/world-writable, the policy is ignored and execution stays disabled. It is never a tool input and enables nothing by itself.
+- The owner activation policy is read only from the owner config file: `activation.stateDirectory` (`DISABLED` | `ENABLED`), `activation.sourceWriter` (`DISABLED` | `IN_PLACE` | `ATOMIC_SAME_DIRECTORY`), both default `DISABLED`, and `activation.executionHosts` (default empty). If the file is not owned by the current user or is group/world-writable, the policy is ignored and execution stays disabled. It is never a tool input and enables nothing by itself.
 - `src/operation/state-dir.ts` is the only module besides the writer with write primitives, and writes only inside the private state directory (default `~/.config/localization-mcp/state/`): directories 0700, files 0600, symlinks and group/other permissions refused, owned by the current user, never inside a target repository; temp-file → fsync → rename writes.
 - Without an enabled state directory, durable records and cross-process locks are unavailable and every execution is refused.
 - Manifests are strict, checksummed, size-bounded and path-validated, and contain identifiers, hashes, relative paths, states and timestamps only. A corrupt or tampered manifest is reported, never trusted; a record never authorizes anything.
@@ -131,13 +137,33 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 ### 4.11 Review view and untrusted data
 
 - The view embeds no repository data; all state comes from tool results. Repository-derived values, diffs and API responses are rendered with `textContent` only (no `innerHTML`, `eval`, `Function`, `document.write`).
-- The view loads no external script, style or font, uses no `fetch`/XHR/WebSocket/beacon/EventSource, does not navigate and requests no CSP relaxation; the host sandbox stays in force.
+- The view loads no external script, style or font and does not navigate. In MCP Apps it uses no `fetch`/XHR/WebSocket/beacon/EventSource and requests no CSP relaxation; the host sandbox stays in force. In the browser review, only the bridge (`src/ui/browser-bridge.ts`) makes same-origin `fetch` calls to the four review endpoints, under a nonce-based CSP with `connect-src 'self'`.
 - The view sends only validated changes (candidate IDs, keys, English values, registry brand IDs, tags, endpoint to assess) — never Turkish values, paths, payloads or approval fields. Copy is clipboard-only; exporting authorizes nothing.
 
 ### 4.12 Distribution
 
 - The package is built from the `package.json` `files` allowlist: no sources, tests, source maps, payloads, secrets, records or user paths; `private: true`, never published.
-- `scripts/cursor-config.mjs` only prints a configuration snippet; nothing edits `~/.cursor/mcp.json`, Cursor rules or target repositories.
+- `scripts/cursor-config.mjs` and `scripts/claude-code-config.mjs` only print a configuration snippet or registration command; nothing edits `~/.cursor/mcp.json`, Claude Code configuration, IDE settings, rules or target repositories.
+
+### 4.13 Local Browser Review (loopback listener)
+
+- **Purpose:** a presentation transport for hosts that cannot render MCP Apps. Review, edit and export only. It has no route to send a request, record a response, confirm a review or replace source text.
+- **Listener** (`src/browser/review-server.ts`): built-in `node:http`, bound to `127.0.0.1` on an OS-assigned port (verified after `listen`). Never the wildcard address or a LAN address; no tunnel, proxy or firewall change. Started lazily for a review with entries, `unref`'d, stopped when no session or pending link needs it. Header, body (256 KiB), request-time and concurrency limits.
+- **Admission** (`src/browser/request-guard.ts`), before any route runs:
+  - exact `Host: 127.0.0.1:<port>`, which defeats DNS rebinding;
+  - only five method + path pairs, with no query strings, encoded paths, file serving or generic tool endpoint;
+  - POST requires the exact loopback `Origin` and `Content-Type: application/json`;
+  - API reads refuse cross-site `Sec-Fetch-Site`;
+  - no CORS headers, and `OPTIONS` is refused.
+- **Response headers:** `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, COOP/CORP same-origin. The page gets a per-response nonce CSP (`default-src 'none'`, nonce scripts and styles, `connect-src 'self'`, `frame-ancestors 'none'`); there are no inline handlers or remote resources.
+- **Credentials** (`src/browser/sessions.ts`):
+  - **Bootstrap:** 32 random bytes, single use, short-lived (`review.browser.bootstrapTtlMs`). It travels only in the URL fragment, which is never sent to the server and is removed by the page immediately. Using it consumes it.
+  - **Session token:** a separate 32 random bytes. It is kept in `sessionStorage` (origin- and tab-scoped) and sent only in the `x-lmcp-session` header, so cross-site pages can neither send nor read it and no cookie exists.
+  - **Storage and lifetime:** only SHA-256 digests are stored. Sessions are bound to one review session (one repository, scope and draft), expire absolutely and when idle, are bounded in number and are revoked by Close review.
+  - **Logs:** session tokens never appear in MCP tool output or logs. A review-only link (with its bootstrap) is returned to the agent only when the browser did not connect.
+- **Server binding:** the update endpoint validates the same strict schema as `localization_update_review`. The review session comes from the session binding, never from the request. Request revisions must increase, and stale or replayed updates are rejected. The displayed and copied JSON is the server-built plan JSON.
+- **Launcher** (`src/browser/launch.ts`): launches only a URL of the form `http://127.0.0.1:<this port>/review#b=<capability>`, validated completely, using a fixed launcher with an argument array and `shell: false`: `/usr/bin/open` (macOS), `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler` (Windows), `xdg-open` (Linux). A successful launcher exit is not proof that a page opened. The browser's own bootstrap exchange is reported separately as `browserConnected`.
+- **What the browser review does not prove:** a browser connection, a click or any JavaScript event property does not prove a human is present. Another process running as the same user (or a privileged automated agent) may be able to read a link from process arguments or tool output, or drive a local browser. MCP client identity and capability metadata are not credentials. The browser review therefore never weakens the execution contract (§4.3); it grants only what the review/edit/export routes allow.
 
 ## 5. Test guards
 
@@ -150,6 +176,8 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 | State directory permissions and placement; writer safety | `tests/integration/state-dir.test.ts`, `tests/integration/replacement-writer.test.ts` |
 | stdout/stderr discipline; logger redaction (REQ-SEC-003, REQ-SEC-004) | `tests/integration/stdio.test.ts`, `tests/unit/logger.test.ts` |
 | Package contents | `tests/integration/package-install.test.ts` |
+| Browser review: request admission, CSP/headers, sessions (single use, expiry, idle, revocation, bounds), launcher URL validation, execution host gate (AC-143…AC-148) | `tests/unit/browser-*.test.ts` |
+| Browser review over the real loopback listener: Host/Origin/CSRF/content type, replay, expiry, oversized bodies, files and generic/mutation endpoints, no CORS, cross-session isolation, no secrets in tool output or logs; Claude Code-like client refused before any dialog or request | `tests/integration/browser-review.test.ts` |
 | Global network block: any non-loopback `fetch` or TCP connection fails the test (AC-025); API tests use isolated loopback servers only | `tests/setup/network-guard.ts` |
 
 ## 6. Known limitations
@@ -162,3 +190,22 @@ The Localization MCP is a local stdio MCP server started by Cursor. It runs with
 - In-memory state (review sessions, confirmations, authorizations, payload ledger, non-durable operation data) is lost on restart.
 - A timed-out request has an unknown outcome and is not resent; there is no preimage backup, so lost original bytes cannot be restored by the MCP.
 - An Agent may trigger a confirmation dialog unprompted; the answer still comes only from the host UI, which shows what will happen.
+- Execution-host listing relies on self-reported client identity and capabilities; a process that impersonates a listed MCP Apps host on the same machine is not detected (owner trust decision).
+- The browser review link (single use, short-lived, review-only) may be visible to the agent and, during launch, in the launcher's process arguments. Its use is reported, and it never grants execution.
+- Browser launch is verified on macOS only; the Windows launcher's handling of URL fragments and Linux desktop environments are untested (a clickable link is the fallback).
+
+## 7. Browser execution — proposed design (not implemented; needs owner approval)
+
+The browser review cannot send or replace today. To enable it, the following design keeps the existing execution contract. A new trust decision is required because a browser click is not a host dialog.
+
+1. **Separate authorizations:** review confirmation, API submission and source replacement each need their own browser-side approval of an exact, frozen object. None can be consumed as another (existing purpose-bound single-use store).
+2. **What is bound:** each approval is bound to the browser session, the operation, the payload SHA-256, the destination canonical URL and, for replacement, the replacement fingerprint and per-file before-hashes. Any change (including endpoint-only) invalidates it.
+3. **Approval challenge:** the server issues a single-use approval challenge only to the authenticated browser session. The challenge never appears in MCP tool output. It expires within minutes and is consumed atomically with the execution request (replay-safe). Concurrent tabs compete for the same single-use challenge, and only one wins.
+4. **Revalidation and integrity:** full revalidation of Git scope, profile, extraction, draft and plan runs immediately before execution. The repository lock, durable write-ahead record, payload ledger, one attempt and no retry stay exactly as today. Partial and unknown outcomes keep their existing states; recovery stays inspection only.
+5. **Host gate:** the execution-host gate would gain a separate owner switch for the browser channel (default off), because the browser channel is independent of the MCP client.
+
+**Owner decisions required before implementation:**
+- (a) Does an explicit click in a server-served loopback page, after the challenge above, count as human approval? The threat model is in §4.13: a same-user process or privileged agent could drive a browser.
+- (b) Should browser execution also require an OS-level or out-of-band confirmation (e.g. a code shown in the page and typed into the IDE chat, or vice versa)? This mitigates agent-only automation but not a same-user process.
+- (c) Is browser execution allowed for every MCP client, or only alongside an owner-approved host?
+- (d) Windows: execution stays off until owner-only file checks have an ACL-based equivalent.

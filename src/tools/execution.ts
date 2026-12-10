@@ -5,6 +5,7 @@ import { API_CONTRACT_EVIDENCE, evaluateExecutionGate } from "../api/contract.js
 import { evaluateDestination, loadDestinationPolicy } from "../api/destination.js";
 import { LocalizationMcpError } from "../errors.js";
 import { operationSummary } from "../operation/lifecycle.js";
+import { evaluateExecutionHost, type ExecutionHostDecision } from "../operation/execution-host.js";
 import { RECORD_STATES, RESPONSE_CONFIRMED_STATES } from "../operation/model.js";
 import { recordManualResponse, replaceSource, submitDirect, type Confirmation, type ExecutionEnv } from "../operation/executor.js";
 import type { LocalizationOperation } from "../operation/store.js";
@@ -33,8 +34,14 @@ const Id = z.string().min(1).max(64);
 const Hex = z.string().regex(/^[0-9a-f]{64}$/);
 export const MAX_MANUAL_RESPONSE_CHARS = 1_000_000;
 
+/** The owner execution-host decision for the client of this MCP connection (self-reported identity; never authorization). */
+export function executionHost(ctx: ToolContext): ExecutionHostDecision {
+  const low = ctx.server.server;
+  return evaluateExecutionHost({ clientName: low.getClientVersion()?.name, capabilities: low.getClientCapabilities(), approvedHosts: activationPolicy(ctx).executionHosts });
+}
+
 export function executionEnv(ctx: ToolContext): ExecutionEnv {
-  return { store: ctx.operationStore, coordinator: ctx.coordinator, manifests: ctx.manifestStore, stateDir: ctx.stateDir, authorizations: ctx.authorizations };
+  return { store: ctx.operationStore, coordinator: ctx.coordinator, manifests: ctx.manifestStore, stateDir: ctx.stateDir, authorizations: ctx.authorizations, host: executionHost(ctx) };
 }
 
 /** Direct-submission gate re-evaluated NOW (owner destinations file, owner policy) for a plan. */
@@ -53,6 +60,8 @@ export function directSubmissionGate(ctx: ToolContext, plan: PayloadPlan, eviden
   });
   const blockers = [...gate.blockers];
   if (destination && destination.canonical !== plan.destination?.canonical) blockers.push("the destination evaluation changed since the plan was built");
+  const host = executionHost(ctx);
+  if (!host.allowed) blockers.push(host.reason);
   return { status: blockers.length ? ("BLOCKED" as const) : ("READY" as const), blockers, destination };
 }
 
@@ -65,7 +74,7 @@ export function sourceReplacementBlockers(ctx: ToolContext, op: LocalizationOper
     operation: op ? { state: op.state, responseOutcome: op.remote.outcome, responseConfirmed: RESPONSE_CONFIRMED_STATES.has(op.state), boundToThisDiff: op.identity.replacementPlan?.replacementPlanId === rp.replacementPlanId && op.identity.replacementPlan.fingerprint === rp.fingerprint, sourceEvidenceStale: op.sourceEvidence === "STALE" } : null,
     writerPolicy: activationPolicy(ctx).sourceWriter,
     durableRecords: ctx.stateDir !== null,
-  }).blockers;
+  }).blockers.concat(((host) => (host.allowed ? [] : [host.reason]))(executionHost(ctx)));
 }
 
 function requireOperation(ctx: ToolContext, id: string): LocalizationOperation {

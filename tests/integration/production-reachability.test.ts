@@ -64,6 +64,9 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
     expect(importersOf("api/http-transport.js")).toEqual(["server/create-server.js"]);
     expect(importersOf("operation/executor.js")).toEqual(["tools/execution.js"]);
     expect(importersOf("operation/state-dir.js")).toEqual(["operation/executor.js", "server/create-server.js"]);
+    // The Local Browser Review listener is started only by its tool adapter; the launcher only by the server wiring.
+    expect(importersOf("browser/review-server.js")).toEqual(["tools/browser-review.js"]);
+    expect(importersOf("browser/launch.js")).toEqual(["server/create-server.js"]);
   });
 
   it("AC-114 (SEC-REACH-002) network primitives only in the transport, write primitives only in the writer and state directory, requests only from the executor; no shell, bypass flag, test-only loopback permission or undocumented environment switch", () => {
@@ -72,14 +75,17 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
     for (const file of reachable) {
       const name = rel(file);
       const text = readFileSync(file, "utf8");
-      if (name === "api/http-transport.js") expect(text).toMatch(/from "node:http"/);
+      if (name === "api/http-transport.js" || name === "browser/review-server.js") expect(text).toMatch(/from "node:http"/);
       else expect(text, name).not.toMatch(/from\s*["']node:(http|https|net|tls|dgram|dns|dns\/promises|http2)["']/);
-      expect(text, name).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|WebSocket|undici|from\s*["']node:(tls|dgram|http2)["']/);
+      if (name === "browser/review-server.js") expect(text).not.toMatch(/from\s*["']node:(https|net|dns)["']|0\.0\.0\.0|Access-Control-Allow/);
+      // fetch() only in the page-side browser bridge script (runs in the developer's browser, same-origin requests).
+      if (name !== "ui/browser-bridge.js") expect(text, name).not.toMatch(/\bfetch\s*\(/);
+      expect(text, name).not.toMatch(/XMLHttpRequest|WebSocket|undici|from\s*["']node:(tls|dgram|http2)["']/);
       if (name !== "replace/writer.js" && name !== "operation/state-dir.js") {
         expect(text, name).not.toMatch(/\b(writeFile|appendFile|createWriteStream|rename|unlink|rmSync|rmdir|mkdir|copyFile|truncate|chmod|chown|symlink|utimes)(Sync)?\s*\(/);
         expect(text, name).not.toMatch(/\bO_(WRONLY|RDWR|CREAT|APPEND|TRUNC)\b/);
       }
-      if (name !== "git/git-runner.js") expect(text, name).not.toMatch(/node:child_process/);
+      if (name !== "git/git-runner.js" && name !== "browser/launch.js") expect(text, name).not.toMatch(/node:child_process/);
       else {
         expect(text).toMatch(/shell:\s*false/);
         expect(text).not.toMatch(/\b(exec|execSync|spawnSync)\s*\(/);
@@ -92,18 +98,18 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
       for (const m of text.matchAll(/_ENV\s*=\s*["']([A-Z0-9_]+)["']/g)) envNames.add(m[1] as string);
     }
     // Read: configuration path/log level/workspace, platform config dirs. Set (child env only): Git hardening variables.
-    const documented = new Set(["LOCALIZATION_MCP_CONFIG", "LOCALIZATION_MCP_LOG_LEVEL", "LOCALIZATION_MCP_WORKSPACE", "APPDATA", "XDG_CONFIG_HOME", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ATTR_NOSYSTEM", "GIT_PAGER", "PAGER", "LC_ALL"]);
+    const documented = new Set(["SystemRoot", "LOCALIZATION_MCP_CONFIG", "LOCALIZATION_MCP_LOG_LEVEL", "LOCALIZATION_MCP_WORKSPACE", "APPDATA", "XDG_CONFIG_HOME", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ATTR_NOSYSTEM", "GIT_PAGER", "PAGER", "LC_ALL"]);
     expect([...envNames].filter((n) => !documented.has(n)).sort()).toEqual([]);
   });
 
-  it("AC-114 (SEC-REACH-003) compiled server: 35 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
+  it("AC-114 (SEC-REACH-003) compiled server: 36 strict tools; only the three execution tools mutate; no approval/force/state/success/command/patch inputs; execution is unavailable without the owner policy", async () => {
     const home = makeTempDir("lmcp-reach-home-");
     const transport = new StdioClientTransport({ command: process.execPath, args: [ENTRY], env: { PATH: process.env.PATH ?? "", HOME: home, XDG_CONFIG_HOME: join(home, ".config"), APPDATA: join(home, "AppData") }, stderr: "pipe" });
     const client = new Client({ name: "reachability-audit", version: "0.0.0" });
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(35);
+      expect(tools).toHaveLength(36);
       const EXECUTION = ["localization_execute_api_submission", "localization_execute_source_replacement", "localization_record_manual_response"];
       const forbiddenInput = /approv|confirm(ed)?$|force|authori[sz]|^state$|success|verified|^command|^cmd$|^shell|^patch|^diff$|^script|^headers?$|^method$|^body$|^content$|^bytes$|^filePath$|^ranges?$|^snippet/i;
       for (const t of tools) {

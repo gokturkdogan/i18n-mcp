@@ -29,7 +29,7 @@ describe("configuration", () => {
     expect(result.fileFound).toBe(false);
     expect(result.config).toEqual(defaultConfig());
     // Activation: no field authorizes execution; the owner activation policy defaults to DISABLED.
-    expect(result.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED" });
+    expect(result.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED", executionHosts: [] });
     expect(result.config.api).toMatchObject({ timeoutMs: 30_000, maxResponseBytes: 1024 * 1024 });
     expect(result.configPath).toBe(join(home, ".config", "localization-mcp", "config.json"));
   });
@@ -101,11 +101,11 @@ describe("configuration", () => {
   it("AC-138 the owner activation policy is honoured only from an owner-only config file; a group/world-writable file keeps execution DISABLED (fail closed)", () => {
     const policy = JSON.stringify({ activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" }, logLevel: "debug" });
     const ok = loadConfig(ctxWithFile(policy));
-    expect(ok.ok && ok.config.activation).toEqual({ stateDirectory: "ENABLED", sourceWriter: "IN_PLACE" });
+    expect(ok.ok && ok.config.activation).toEqual({ stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", executionHosts: [] });
     const ctx = ctxWithFile(policy);
     chmodSync(ctx.path, 0o666);
     const loose = loadConfig(ctx);
-    expect(loose.ok && loose.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED" });
+    expect(loose.ok && loose.config.activation).toEqual({ stateDirectory: "DISABLED", sourceWriter: "DISABLED", executionHosts: [] });
     expect(loose.ok && loose.config.logLevel).toBe("debug");
     expect(loose.ok && loose.warnings.join(" ")).toMatch(/Owner activation policy IGNORED/);
     const g = ctxWithFile(policy);

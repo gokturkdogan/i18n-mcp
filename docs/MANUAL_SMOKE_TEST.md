@@ -1,6 +1,6 @@
 # Manual verification in Cursor
 
-End-to-end check of a fresh build in Cursor, in this order. Parts 1–6 use only the **synthetic** fixture (Appendix A). Part 7 is the only step that contacts the real localization service; run it deliberately, with one dedicated test key.
+End-to-end check of a fresh build in Cursor (parts 1–8) and with Claude Code (part 9), in this order. Parts 1–6 and 9 use only the **synthetic** fixture (Appendix A). Part 7 is the only step that contacts the real localization service; run it deliberately, with one dedicated test key.
 
 ## 1. Build the current project
 
@@ -17,7 +17,7 @@ Note the printed build id. Do not edit `~/.cursor/mcp.json` unless the entry is 
 ## 2. Restart Cursor completely and verify health and build identity
 
 Quit Cursor with **⌘Q** (closing the window is not enough), reopen it, open the synthetic fixture folder, and ask the Agent: *"Call localization_health."* Expected:
-- `Localization MCP 0.12.0 — ready`, `Build: <the id from step 1> (compiled)`, `35 tools registered`, **no** `STALE PROCESS` line (the review page does not show build information);
+- `Localization MCP 0.12.0 — ready`, `Build: <the id from step 1> (compiled)`, `36 tools registered`, **no** `STALE PROCESS` line (the review page does not show build information);
 - `Execution: localization API DISABLED · source replacement DISABLED · Git mutation DISABLED`;
 - `Owner activation policy: stateDirectory DISABLED … · sourceWriter DISABLED`.
 If the build differs or a stale warning appears: quit Cursor again (⌘Q) — `INSTALLATION.md` §5.
@@ -89,6 +89,27 @@ find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256
 The replacement result reports `gitMetadataUnchanged: true` (Status & recovery → Inspect status) (the writer compared HEAD, index, refs, config and packed-refs before and after). Finally set both policy values back to `"DISABLED"` if you want the safe default, quit Cursor (⌘Q), and delete `~/lmcp-final-smoke`.
 
 ---
+
+## 9. Claude Code and the Local Browser Review (any IDE; synthetic fixture only)
+
+Run it in each IDE you want to certify (Cursor + Claude Code, VS Code + Claude Code, JetBrains + Claude Code, Claude Code CLI). Record what you saw; protocol tests are not GUI evidence.
+
+1. Register once: `node scripts/claude-code-config.mjs`, then run the printed command (`claude` from PATH or a bundled executable it lists). Restart the IDE or session; `/mcp` shows `localization-mcp` connected.
+2. Open the Appendix A fixture as the project. Run `/localization-mcp:localization` (note whether `/mcp__localization-mcp__localization` also appears). Expect: preparation runs, then **the default browser opens** `http://127.0.0.1:<port>/review` (the `#b=…` part disappears from the address bar). If the browser does not open, Claude shows a single-use link: open it.
+3. In the browser review, check:
+   - entries with editable key/EN and read-only TR;
+   - no store selected, then Select all;
+   - add and remove a tag;
+   - an existing key (e.g. `productCard.info.title`) shows an inline error and the JSON disappears; a corrected key restores it;
+   - **Copy** puts exactly the shown JSON on the clipboard;
+   - API settings open and close;
+   - **Send Request** is disabled with "Sending from the browser review is not available yet. Copy the JSON instead.";
+   - light and dark follow the OS setting;
+   - narrow and wide windows have no horizontal scrollbar;
+   - **Close review** ends the session (a reload then says the review ended).
+4. Open the same link in a new tab: it must be refused (single use). Ask Claude to reopen the review: a fresh link or tab works and shows your earlier selections.
+5. Ask Claude to send the payload or replace the source text: it must not be able to. The execution tools answer `execution host not approved`, and no dialog appears.
+6. Appendix C: nothing was sent or written. Remove with `claude mcp remove --scope user localization-mcp` if this was a trial.
 
 ## Appendix A — Synthetic fixture ("Atelier Nuxt", same files as the automated end-to-end test)
 

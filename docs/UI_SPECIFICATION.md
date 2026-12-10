@@ -29,6 +29,21 @@ Implementation: `src/ui/review-html.ts` (markup, CSS), `src/ui/page-shared.ts` (
   - If no result arrives within 8 s, the view asks for the review to be reopened.
 - **Hosts without MCP Apps (REQ-UI-009).** `localization_open_review` also returns a text summary. It lists the repository and branch, counts, draft status, brands, tags, mode, payload counts and review code, the confirmation status, how to call `localization_confirm_review` (`reviewSessionId`, `planId`, `expectedFingerprint`) and the session marker. The agent can then drive the same server-owned review through the model-visible tools; confirmations still come only from host dialogs. This text path serves compatibility and diagnostics and does not replace the interactive review.
 
+### 2.1 Local Browser Review (REQ-UI-017, REQ-UI-018)
+
+- **When.** The canonical workflow uses the native review when `localization_get_capabilities` reports MCP Apps (advertised or observed). Otherwise it calls `localization_open_browser_review`, which shows the same review in the developer's default browser. It also calls it when the developer says the native review did not appear (`reviewSessionId`). Selection never depends on the client's name.
+- **Same page.** `buildBrowserReviewHtml(nonce)` uses the same markup, styles, helpers and view script. The only differences:
+  - the inline browser bridge (`src/ui/browser-bridge.ts`) replaces the ext-apps bundle;
+  - the inline style and script carry the per-response CSP nonce;
+  - a **Close review** link appears in the header;
+  - the body class `browser` centres the page with a maximum width of 760 px. The independent scroll areas keep their limits: entries 220 px, JSON and API response 160 px.
+- **Connection.** The page reads the single-use link capability from the URL fragment, removes it from the address bar immediately, exchanges it once and loads the server-owned state. A new link opened in the same tab reloads the page.
+- **What works.** Editing keys and English (validated automatically), occurrence selection, stores (none preselected, Select all / Clear all), tags, the exact server JSON with Copy, and API settings.
+- **What does not.** **Send Request** stays disabled with "Sending from the browser review is not available yet. Copy the JSON instead." The API response, replacement, manual submission and status/recovery sections are not shown. The bridge refuses every tool except the review update.
+- **Theme.** The browser's `prefers-color-scheme` (light/dark) applies; there is no host theme.
+- **Clipboard.** Copy uses the browser clipboard API on the explicit click (127.0.0.1 is a secure context). If the copy fails, the JSON stays selectable for a manual copy and no success is claimed.
+- **Close.** Close review revokes the browser session on the server and replaces the page with a short note. Closing the tab alone is not relied on: sessions also expire after idle time and an absolute lifetime.
+
 ## 3. Layout (DOM order)
 
 | # | Element (id) | Visible | Contents |

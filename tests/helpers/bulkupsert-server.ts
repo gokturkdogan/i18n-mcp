@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { createNodeHttpTransport } from "../../src/api/http-transport.js";
 import type { Client } from "@modelcontextprotocol/client";
 import { connectHarness, type HarnessOptions } from "./harness.js";
@@ -108,7 +109,7 @@ export type DialogAnswer = "accept" | "decline" | "cancel" | "untick";
  * policy `activation` (default: state directory ENABLED, in-place writer) and the real Node transport with the
  * TEST-ONLY loopback permission. `answers` scripts the developer's answers in the host dialogs (last answer repeats).
  */
-export async function activatedHarness(api: TestApiServer, options: { answers?: DialogAnswer[]; activation?: Record<string, string>; config?: Record<string, unknown>; extra?: Partial<HarnessOptions> } = {}) {
+export async function activatedHarness(api: TestApiServer, options: { answers?: DialogAnswer[]; activation?: Record<string, unknown>; config?: Record<string, unknown>; extra?: Partial<HarnessOptions>; clientCapabilities?: HarnessOptions["clientCapabilities"]; clientName?: string } = {}) {
   const home = makeTempDir("lmcp-act-home-");
   const configHome = join(home, ".config");
   const dir = join(configHome, "localization-mcp");
@@ -119,10 +120,11 @@ export async function activatedHarness(api: TestApiServer, options: { answers?: 
   const dialogs: Array<{ message: string; required: string[] }> = [];
   const answers = options.answers ?? ["accept"];
   const h = await connectHarness({
-    config: { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", ...options.activation }, api: { timeoutMs: 2_000 }, ...options.config },
+    config: { activation: { stateDirectory: "ENABLED", sourceWriter: "IN_PLACE", executionHosts: ["test-client"], ...options.activation }, api: { timeoutMs: 2_000 }, ...options.config },
     env: { XDG_CONFIG_HOME: configHome },
     homedir: home,
-    clientCapabilities: { elicitation: { form: {} } },
+    clientCapabilities: options.clientCapabilities ?? { elicitation: { form: {} }, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } },
+    ...(options.clientName ? { clientName: options.clientName } : {}),
     transport: createNodeHttpTransport({ allowLoopback: true }),
     setup: (client: Client) =>
       client.setRequestHandler("elicitation/create", (req) => {

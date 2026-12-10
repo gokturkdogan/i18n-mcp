@@ -463,6 +463,8 @@ export function sendBlockedReason(st: Pick<ReviewServerState, "stale" | "plan" |
   if (!st.plan) return st.selection.brandIds.length === 0 ? "Select at least one store." : "Fix the highlighted entries first.";
   if (st.directSubmissionEnabled) return null;
   const all = st.directSubmissionReasons.join(" ");
+  if (/browser review/i.test(all)) return "Sending from the browser review is not available yet. Copy the JSON instead.";
+  if (/execution host|executionHosts/.test(all)) return "Sending is not enabled for this IDE. Copy the JSON instead.";
   if (/^P7 |stateDirectory/m.test(all) || st.directSubmissionReasons.some((r) => r.startsWith("P7"))) return "Sending is turned off in this computer's Localization MCP settings. Copy the JSON instead.";
   if (st.directSubmissionReasons.some((r) => r.startsWith("P6"))) return "This API URL is not authorized for sending. Reset it in API settings.";
   if (/sent at most once|already (exported|submitted)/.test(all)) return "This exact payload was already sent or exported; it is never sent twice.";

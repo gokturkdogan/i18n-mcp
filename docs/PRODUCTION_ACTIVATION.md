@@ -20,8 +20,10 @@ The activation candidate implements the complete workflow: Git scope → extract
 ## A. Owner decisions (in `~/.config/localization-mcp/config.json`, never via the Agent)
 
 ```json
-{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE" } }
+{ "activation": { "stateDirectory": "ENABLED", "sourceWriter": "IN_PLACE", "executionHosts": ["<client name>"] } }
 ```
+
+- [ ] **Execution hosts:** `executionHosts` lists the exact MCP `client.name` values (as reported by `localization_get_capabilities` in that IDE) that may send or replace. It is empty by default, so nothing executes. A listed client must also advertise MCP Apps and form elicitation. Claude Code never qualifies (no MCP Apps; its dialog answers can come from hooks). Client identity is self-reported: list only hosts you trust on this machine.
 
 - [ ] **Local metadata storage:** `stateDirectory: "ENABLED"` accepts storing value-free operation records (identifiers, hashes, relative paths, outcomes — never payload values, source or secrets) and lock files in `~/.config/localization-mcp/state/` (0700/0600). Required for direct submission and source replacement.
 - [ ] **Writer strategy:** `"IN_PLACE"` (the same file is rewritten, so permissions, group, extended attributes and ACLs are kept, a crash during one file's write can leave that file torn — detected, reported, never repaired). `"ATOMIC_SAME_DIRECTORY"` is accepted by the schema but **every replacement is refused before any change** (it would silently discard metadata the server cannot inspect). Leave `"DISABLED"` to keep source writes off.

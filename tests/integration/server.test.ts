@@ -24,6 +24,7 @@ const EXPECTED_TOOLS = [
   "localization_inspect_recovery",
   "localization_narrow_extraction",
   "localization_narrow_git_scope",
+  "localization_open_browser_review",
   "localization_open_review",
   "localization_prepare_operation",
   "localization_prepare_payload_plan",
@@ -57,7 +58,7 @@ describe("MCP server foundation (in-process test client)", () => {
     expect(h.client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {} });
   });
 
-  it("discovers exactly the expected tools (41): every tool is read-only except the three host-confirmed execution tools", async () => {
+  it("discovers exactly the expected tools (36): every tool is read-only except the three host-confirmed execution tools", async () => {
     const h = await connectHarness();
     close = h.close;
     const { tools } = await h.client.listTools();

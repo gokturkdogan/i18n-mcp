@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -22,7 +22,7 @@ import { makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-rep
  * packaged server with the official MCP SDK client from a foreign working directory. Synthetic repositories only.
  */
 
-const PACK_ALLOW = /^(dist\/.+\.js|scripts\/cursor-config\.mjs|integrations\/cursor\/mcp\.example\.json|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
+const PACK_ALLOW = /^(dist\/.+\.js|scripts\/(cursor-config|claude-code-config|mcp-entry)\.mjs|integrations\/cursor\/mcp\.example\.json|integrations\/claude-code\/README\.md|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
 let installDir = "";
 let tarball = "";
 let files: string[] = [];
@@ -97,6 +97,24 @@ describe("Local package and installation (AC-115…AC-120)", { timeout: 120_000 
     expect(r.stderr).toMatch(/Nothing was written/);
     const noEnv = spawnSync(process.execPath, [join(installDir, "scripts", "cursor-config.mjs"), "--no-workspace-env"], { encoding: "utf8" });
     expect((JSON.parse(noEnv.stdout) as { mcpServers: Record<string, { env?: unknown }> }).mcpServers["localization-mcp"]?.env).toBeUndefined();
+    expect(tree(installDir)).toEqual(before);
+  });
+
+  it("AC-149 the Claude Code helper prints the user-scope registration command with quoted absolute paths (spaces and quotes safe), no workspace variable, and writes nothing", () => {
+    const before = tree(installDir);
+    const r = spawnSync(process.execPath, [join(installDir, "scripts", "claude-code-config.mjs")], { cwd: repo.root, encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    const node = realpathSync(process.execPath);
+    const q = (s: string) => `'${s.replace(/'/g, `'"'"'`)}'`;
+    expect(r.stdout).toBe(`claude mcp add --scope user localization-mcp -- ${q(node)} ${q(join(installDir, "dist", "index.js"))}\n`);
+    expect(r.stdout).not.toMatch(/workspaceFolder|LOCALIZATION_MCP_WORKSPACE|CLAUDE_PROJECT_DIR/);
+    expect(r.stderr).toContain(`build ${computeBuildId(join(PROJECT_ROOT, "dist"))}`);
+    expect(r.stderr).toMatch(/Nothing was written/);
+    const ps = spawnSync(process.execPath, [join(installDir, "scripts", "claude-code-config.mjs"), "--powershell"], { encoding: "utf8" });
+    expect(ps.stdout).toBe(`claude mcp add --scope user localization-mcp -- '${node.replace(/'/g, "''")}' '${join(installDir, "dist", "index.js").replace(/'/g, "''")}'\n`);
+    const json = spawnSync(process.execPath, [join(installDir, "scripts", "claude-code-config.mjs"), "--json"], { encoding: "utf8" });
+    const payload = /^claude mcp add-json --scope user localization-mcp '(.*)'\n$/.exec(json.stdout)?.[1] as string;
+    expect(JSON.parse(payload.replace(/'"'"'/g, "'"))).toEqual({ type: "stdio", command: node, args: [join(installDir, "dist", "index.js")] });
     expect(tree(installDir)).toEqual(before);
   });
 

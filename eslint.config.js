@@ -23,11 +23,11 @@ export default tseslint.config(
         "error",
         {
           paths: [
-            { name: "node:http", message: "No network access in PHASE 01 (REQ-API-006)." },
-            { name: "node:https", message: "No network access in PHASE 01 (REQ-API-006)." },
-            { name: "node:net", message: "No network access in PHASE 01 (REQ-API-006)." },
-            { name: "node:tls", message: "No network access before PHASE 06 (REQ-API-006)." },
-            { name: "node:dns", message: "No DNS lookups: endpoint validation is syntax-only (PHASE 03.1)." },
+            { name: "node:http", message: "Network modules only in src/api/http-transport.ts (and node:http in the loopback review listener)." },
+            { name: "node:https", message: "Network modules only in src/api/http-transport.ts." },
+            { name: "node:net", message: "Network modules only in src/api/http-transport.ts." },
+            { name: "node:tls", message: "Network modules only in src/api/http-transport.ts." },
+            { name: "node:dns", message: "No DNS lookups: endpoint validation is syntax-only." },
           ],
         },
       ],
@@ -40,9 +40,26 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    // Activation milestone (OD-051): the ONE reviewed transport module may use the built-in network modules.
-    // Every other server file keeps the restriction above (static and compiled reachability tests enforce it too).
+    // The ONE reviewed API transport module may use the built-in network modules. Every other server file keeps the
+    // restriction above (static and compiled reachability tests enforce it too).
     files: ["src/api/http-transport.ts"],
     rules: { "no-restricted-imports": "off" },
+  },
+  {
+    // The Local Browser Review listener may use node:http ONLY (loopback server; no outbound modules).
+    files: ["src/browser/review-server.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "node:https", message: "The review listener is loopback HTTP only." },
+            { name: "node:net", message: "The review listener is loopback HTTP only." },
+            { name: "node:tls", message: "The review listener is loopback HTTP only." },
+            { name: "node:dns", message: "No DNS lookups." },
+          ],
+        },
+      ],
+    },
   },
 );

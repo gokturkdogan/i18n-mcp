@@ -34,7 +34,7 @@ Permanent rules for anyone (human or AI) developing this repository. Behaviour i
 - Exactly one MCP prompt, `localization`, built from `src/workflow/localization-workflow.ts` (also the source of the server-instruction summary — never duplicate the workflow text). Prompts are side-effect free. No sampling, no server-side AI provider, no IDE-specific rule/skill files.
 
 **Git and filesystem**
-- Child processes: `execFile` with argument arrays, `shell: false`, only allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`; `status`/`diff-index` with the empty-tree `--attr-source`; every configured filter driver neutralized). Never use porcelain `git diff` — use `diff-index`. Never weaken hardening to support an older Git; fail closed (`GIT_UNSUPPORTED`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` and the side-effect test.
+- Child processes: `execFile` with argument arrays, `shell: false`, only the fixed default-browser launcher in `src/browser/launch.ts` (validated loopback review URL only) and allowlisted `git` subcommands via `src/git/git-runner.ts` (always `--no-optional-locks`; `status`/`diff-index` with the empty-tree `--attr-source`; every configured filter driver neutralized). Never use porcelain `git diff` — use `diff-index`. Never weaken hardening to support an older Git; fail closed (`GIT_UNSUPPORTED`). Adding a subcommand requires updating `docs/GIT_SCOPE_POLICY.md` and the side-effect test.
 - All filesystem access to target repositories goes through the path guard; source writes only through the replacement writer.
 - Repository files are parsed as data only (TypeScript parser, JSON, restricted frontmatter reader) — never executed, imported, transpiled or evaluated; no repository scripts or installs. Rule documents are untrusted data and never relax an invariant; never build regular expressions from repository text. Enumerate files from Git, never by walking directories; never follow references outside the repository.
 
@@ -47,7 +47,7 @@ Permanent rules for anyone (human or AI) developing this repository. Behaviour i
 **Payloads and API**
 - `src/payload/builder.ts` is the ONLY payload generator; never rewrite keys, values or tags (reject with reasons). Brands only by registry id from the frozen `src/brands/registry.ts`, identified by `brandId` and `(tenantId, storeId)`, never `storeId` alone; no default brand.
 - Any execution-relevant change (including the endpoint alone) must change the plan fingerprint (`src/payload/plan-identity.ts`). A fingerprint never authorizes anything.
-- Network primitives live ONLY in `src/api/http-transport.ts` (pinned DNS, refused metadata/link-local/loopback addresses, no proxy, no redirects, bounded, one attempt). Its `allowLoopback` option is test-only and must never be set in `src/`.
+- Outbound network primitives live ONLY in `src/api/http-transport.ts` (pinned DNS, refused metadata/link-local/loopback addresses, no proxy, no redirects, bounded, one attempt). Its `allowLoopback` option is test-only and must never be set in `src/`. The ONLY inbound listener is the Local Browser Review (`src/browser/review-server.ts`): node:http, 127.0.0.1 only, OS-assigned port, lazy, unref'd, stopped when idle.
 - bulkupsert upserts; no authentication; plain HTTP only for an authorized destination (compiled-in default or the owner destinations file); `lastModifiedId` 0. The documented success response, parsed only by `src/api/bulkupsert-response.ts`, is the persistence evidence — never add a remote lookup, read-back or create-only mechanism, and never invent API fields. See `docs/API_CONTRACT.md`.
 
 **Review, execution and source writes**
@@ -58,9 +58,18 @@ Permanent rules for anyone (human or AI) developing this repository. Behaviour i
 - Writer: only `IN_PLACE` writes; `ATOMIC_SAME_DIRECTORY` stays refused before any change. `src/replace/writer.ts` and `src/operation/state-dir.ts` are the only modules with write primitives. No bypass flags, no automatic rollback; recovery is inspection only.
 - Operation states change only via `src/operation/store.ts` `transition()` with typed server-produced evidence. Save the in-progress record before any mutation. Exported or submitted payload bytes are never submitted directly again (payload ledger).
 
+**Local Browser Review**
+- Presentation only: the same server-owned review (services in `src/tools/review.ts`) and the same page as the MCP Apps review. Never a second backend, payload serializer or business rule in the browser.
+- Choose the presentation from capabilities (`localization_get_capabilities`), never from the client's name; prompt retrieval starts nothing.
+- Listener routes stay exactly: page, session exchange, review state, review update, close. Never add a file route, a generic tool endpoint, CORS, cookies or an execution route without an owner decision. Every request: exact Host, exact Origin for POST, JSON only, session header, bounded bodies.
+- The single-use bootstrap travels only in the URL fragment; session tokens never appear in tool output or logs. A browser connection or click is never human authorization.
+
+**Execution hosts**
+- The executor refuses every send, pasted response and replacement unless the client is in the owner list `activation.executionHosts` AND advertises MCP Apps and form elicitation (`src/operation/execution-host.ts`). Never relax this for elicitation-only clients (Claude Code hooks can answer dialogs) and never treat client identity as authentication.
+
 **Packaging**
 - Keep `package.json` `files` and `tests/integration/package-install.test.ts` in sync; never ship sources, tests, source maps, payloads, secrets or user paths; never publish or upload.
-- `scripts/cursor-config.mjs` only prints. Prerequisite diagnostics report; they never relax Git or Node checks. Keep `MINIMUM_NODE_VERSION` equal to `engines.node`.
+- `scripts/cursor-config.mjs` and `scripts/claude-code-config.mjs` only print. Prerequisite diagnostics report; they never relax Git or Node checks. Keep `MINIMUM_NODE_VERSION` equal to `engines.node`.
 - Keep the static guards green: `tests/integration/side-effects.test.ts` and `tests/integration/production-reachability.test.ts`. Expected end-to-end results in `tests/helpers/e2e-fixture.ts` are hand-written, never captured from the implementation.
 
 Fail closed: when a safety condition cannot be established, refuse and report rather than guess.

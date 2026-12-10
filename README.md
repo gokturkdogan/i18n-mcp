@@ -48,6 +48,8 @@ node scripts/cursor-config.mjs   # prints the Cursor entry — writes nothing
 
 Merge the printed entry into `~/.cursor/mcp.json` → restart Cursor (⌘Q) → *“Call localization_health”* → then use the **`localization`** prompt in your frontend repository.
 
+**Claude Code** (Cursor, VS Code, JetBrains, terminal): `node scripts/claude-code-config.mjs` prints one `claude mcp add --scope user …` command → run it → use `/localization-mcp:localization`. The same review opens in your browser on `127.0.0.1` (edit, select, copy the exact JSON; sending stays in the Cursor review).
+
 <sub>Node.js ≥ 22.12 · pnpm 10.28.2 · Git ≥ 2.54.0 · macOS · Details: <a href="docs/INSTALLATION.md">INSTALLATION</a> · Owner policy: <a href="docs/PRODUCTION_ACTIVATION.md">PRODUCTION_ACTIVATION</a></sub>
 
 <details>

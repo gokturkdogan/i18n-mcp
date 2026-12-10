@@ -64,12 +64,13 @@ Plain TypeScript modules with narrow function interfaces; no DI framework, plugi
 | `src/replace/` | Vue binding resolution, exact edit planner, rule-driven binding policy, replacement plan store, gate R1–R6, `writer.ts` (the only repository write module) |
 | `src/operation/` | Operation model/transition table, store and payload ledger, lifecycle helpers, recovery manifests, private state directory, coordinator (in-process locks), executor, recovery inspection |
 | `src/workflow/`, `src/prompts/` | Canonical workflow text and the single MCP prompt `localization` |
-| `src/ui/` | Self-contained MCP Apps review page |
-| `src/tools/` | MCP tool registration (one file per area); `tool-info.ts` lists the 35 tools |
+| `src/ui/` | The shared compact review page: MCP Apps variant (official App bundle) and Local Browser Review variant (`browser-bridge.ts`) |
+| `src/browser/` | Local Browser Review transport: loopback listener (`review-server.ts`), request admission (`request-guard.ts`), bootstrap/session store (`sessions.ts`), fixed default-browser launcher (`launch.ts`) |
+| `src/tools/` | MCP tool registration (one file per area); `tool-info.ts` lists the 36 tools |
 
 ## 4. MCP surface
 
-- **35 tools** (`src/tools/tool-info.ts`); contracts in `MCP_TOOL_CONTRACTS.md`. Every input schema is strict; no tool accepts an approval flag, state, success claim, path, range, URL, body or command.
+- **36 tools** (`src/tools/tool-info.ts`); contracts in `MCP_TOOL_CONTRACTS.md`. Every input schema is strict; no tool accepts an approval flag, state, success claim, path, range, URL, body or command.
 
 | Area | Tools |
 |---|---|
@@ -79,13 +80,13 @@ Plain TypeScript modules with narrow function interfaces; no DI framework, plugi
 | Extraction | `localization_extract_static_texts`, `_get_extraction`, `_validate_extraction`, `_narrow_extraction` |
 | Drafts | `localization_prepare_translation_draft`, `_propose_translations`, `_get_translation_draft`, `_validate_translation_draft` |
 | Payload plans | `localization_prepare_payload_plan`, `_get_payload_plan`, `_validate_payload_plan` |
-| Review | `localization_open_review` (model+app), `localization_update_review` (app), `localization_confirm_review` (model+app) |
+| Review | `localization_open_review` (model+app), `localization_update_review` (app), `localization_confirm_review` (model+app), `localization_open_browser_review` (model) |
 | Source diff | `localization_prepare_source_diff`, `_get_source_diff`, `_validate_source_diff` |
 | Operations | `localization_prepare_operation`, `_get_operation_status`, `_get_operation_payload`, `_inspect_recovery` |
 | Execution | `localization_execute_api_submission`, `localization_record_manual_response`, `localization_execute_source_replacement` (model+app) |
 
 - **One prompt** `localization` (no arguments), built from `src/workflow/localization-workflow.ts`, which is also the source of the workflow summary in the server instructions. `prompts/list`/`prompts/get` are side-effect free; the prompt covers preparation and review only.
-- **One MCP Apps resource** `ui://localization-mcp/review` (see §7).
+- **One MCP Apps resource** `ui://localization-mcp/review` and the same page as a Local Browser Review (see §7).
 - **Health** reports server identity, build identity (`buildId` = first 12 hex chars of SHA-256 over the loaded code tree, plus a `staleProcess` warning when the build on disk differs), Node/Git prerequisites, configuration status, registered tool count and the owner activation policy.
 - **Capabilities**: `advertised` = the client declared it; `observed` = protocol evidence on this connection (MCP Apps: reads of the review resource; roots: a `roots/list` result). The server never reports `verified`.
 - Tool visibility (`_meta.ui.visibility`) is never a security boundary: every execution tool enforces state, integrity, scope and host confirmation itself, whoever calls it.
@@ -174,6 +175,21 @@ Recovery is inspection only (`src/operation/recovery.ts`): files are classified 
 - **Review confirmation** (`localization_confirm_review`, `src/review/confirmation.ts`): fully revalidates and freezes the current plan, computes a binding digest (review code = first 8 hex chars) and asks the host for a form elicitation. It is review-only (`executionAuthorization: NOT_GRANTED`), invalidated by any change (including endpoint-only), expires (`review.confirmationTtlMs`) and is never retried automatically.
 - **Send Request** runs the separate steps in order: review confirmation (host dialog) → prepare operation → API submission (its own host dialog). They are never merged or skipped.
 
+### 7.1 Hybrid presentation
+
+The same server-owned review is presented in one of two ways; both use the same services in `src/tools/review.ts` (`openReviewSession`, `applyReviewUpdate`, `reviewState`) and the same page markup, styles and view script.
+
+| | Native MCP Apps review | Local Browser Review |
+|---|---|---|
+| When | `localization_get_capabilities` reports MCP Apps (advertised or observed), e.g. Cursor Agent | Otherwise (e.g. Claude Code in Cursor, VS Code, JetBrains or the terminal), or on request when the native review did not appear |
+| Opened by | `localization_open_review` | `localization_open_browser_review` (`draftId` + `draftRevision`, or `reviewSessionId` to reopen) |
+| Bridge | Official ext-apps `App` (host iframe) | `browser-bridge.ts`: same-origin `fetch` to four narrow endpoints |
+| Can do | Edit, select, copy; Send Request and replacement under the owner policy and an approved execution host | Edit keys/English, select stores/tags, copy the exact JSON. Never sends, records responses or replaces source |
+
+Selection uses capabilities, never the client's name. The canonical workflow chooses the presentation; prompt retrieval starts nothing.
+
+**Browser lifecycle.** The listener starts lazily (only for a review with entries), binds `127.0.0.1` on an OS-assigned port, is `unref`'d, and stops when no browser session or pending link needs it. Each link carries a single-use, short-lived bootstrap capability in the URL fragment. The page removes the fragment immediately and exchanges the bootstrap once for a session token kept in `sessionStorage` (origin- and tab-scoped) and sent in a custom header. Sessions are bound to one review session, expire (absolute and idle; `review.browser.*`), are bounded in number and end with **Close review**. Everything is in memory and disappears with the process. Security details: `SECURITY_POLICY.md`.
+
 ## 8. State and stores
 
 All stores are in memory, bounded (configurable max count and TTL), deep-frozen where immutable, and lost on restart. IDs are server-generated correlation handles, explicitly passed; there is no "latest" fallback and unknown/expired IDs fail closed. Invalidation is sticky.
@@ -199,17 +215,18 @@ Configuration: `<XDG_CONFIG_HOME or ~/.config>/localization-mcp/config.json` (`L
 
 | Boundary | Enforcement |
 |---|---|
-| Process execution | Only `git-runner.ts`: `execFile`, argument arrays, no shell; subcommands `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`, `ls-files`, `config`, `version`; forbidden-option guard; `--no-optional-locks`; empty-tree attribute source and neutralized filter drivers for `status`/`diff-index`; minimum Git version, fail closed (`GIT_SCOPE_POLICY.md`) |
+| Process execution | `launch.ts` (fixed default-browser launcher, validated loopback review URL only, no shell) and `git-runner.ts`: `execFile`, argument arrays, no shell; subcommands `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`, `ls-files`, `config`, `version`; forbidden-option guard; `--no-optional-locks`; empty-tree attribute source and neutralized filter drivers for `status`/`diff-index`; minimum Git version, fail closed (`GIT_SCOPE_POLICY.md`) |
 | Git mutation | Impossible: no mutating subcommand is allowlisted |
 | Repository reads | Path guard and eligibility before opening; secret/credential paths never read |
 | Repository writes | Only `writer.ts`, only via the executor |
-| Network | Only `http-transport.ts`, only via the executor; tests block non-localhost access globally |
+| Network | Outbound: only `http-transport.ts`, only via the executor. Inbound: only the Local Browser Review listener (`review-server.ts`, node:http on 127.0.0.1, review/edit/export routes only). Tests block non-localhost access globally |
+| Execution hosts | The executor refuses every send, pasted response and replacement unless the calling client is listed in `activation.executionHosts` AND advertises MCP Apps and form elicitation (`src/operation/execution-host.ts`) |
 | Logging | stderr only, redacted; no `console.log` to stdout |
 | Untrusted content | Repository text, rules and API responses are data, never instructions; no regular expressions built from repository text |
 
 ## 10. Distribution and runtime
 
-- One process per Cursor MCP session: Cursor runs `node <install>/dist/index.js` with the absolute Node path from its MCP configuration (`scripts/cursor-config.mjs` only prints a snippet). No daemon, listener, auto-update or hosted component.
-- Install directory: the source checkout or an extracted local `pnpm pack` tarball (`INSTALLATION.md`). The package contents are fixed by the `files` allowlist in `package.json`: `dist/**/*.js`, `pnpm-lock.yaml`, `scripts/cursor-config.mjs`, `integrations/cursor/mcp.example.json`, `localization-mcp.config.example.json`, `docs/INSTALLATION.md`, `docs/PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md` (checked by `tests/integration/package-install.test.ts`). No sources, tests or source maps ship.
+- One process per MCP session: the IDE (Cursor, or Claude Code in any IDE or terminal) runs `node <install>/dist/index.js` with the absolute Node path from its MCP registration (`scripts/cursor-config.mjs` and `scripts/claude-code-config.mjs` only print it). No daemon, auto-update or hosted component; the only listener is the temporary Local Browser Review on 127.0.0.1, started lazily and stopped when idle.
+- Install directory: the source checkout or an extracted local `pnpm pack` tarball (`INSTALLATION.md`). The package contents are fixed by the `files` allowlist in `package.json`: `dist/**/*.js`, `pnpm-lock.yaml`, `scripts/cursor-config.mjs`, `scripts/claude-code-config.mjs`, `scripts/mcp-entry.mjs`, `integrations/cursor/mcp.example.json`, `integrations/claude-code/README.md`, `localization-mcp.config.example.json`, `docs/INSTALLATION.md`, `docs/PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md` (checked by `tests/integration/package-install.test.ts`). No sources, tests or source maps ship.
 - A rebuild does not update a running process; `localization_health` reports `staleProcess` until Cursor restarts the server.
 - Stack (exact versions pinned in `package.json`): Node `>=22.12.0`, pnpm 10.28.2, ESM/NodeNext, TypeScript 6.0.3 (also used as parser), `@modelcontextprotocol/server` 2.4.0, `@modelcontextprotocol/ext-apps` 2.0.4, Zod 4.6.7, parse5 8.1.1, `@vue/compiler-dom` 3.5.47; Vitest, ESLint + typescript-eslint for development.

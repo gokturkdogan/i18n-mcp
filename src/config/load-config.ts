@@ -119,9 +119,9 @@ export function loadConfig(ctx: ConfigContext): LoadedConfig {
     return invalid(configPath, "Configuration failed validation.", issues);
   }
   const config = parsed.data;
-  if (!ownerOnly && (config.activation.stateDirectory !== "DISABLED" || config.activation.sourceWriter !== "DISABLED")) {
+  if (!ownerOnly && (config.activation.stateDirectory !== "DISABLED" || config.activation.sourceWriter !== "DISABLED" || config.activation.executionHosts.length > 0)) {
     warnings.push("Owner activation policy IGNORED: the config file must be owned by the current user and not group- or world-writable (chmod 600); execution stays DISABLED.");
-    config.activation = { stateDirectory: "DISABLED", sourceWriter: "DISABLED" };
+    config.activation = { stateDirectory: "DISABLED", sourceWriter: "DISABLED", executionHosts: [] };
   }
   return { ok: true, config, configPath, fileFound, appliedSources, warnings };
 }

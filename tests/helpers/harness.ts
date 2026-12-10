@@ -1,3 +1,4 @@
+import type { BrowserLauncher } from "../../src/browser/launch.js";
 import type { Transport } from "../../src/api/client.js";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -27,6 +28,10 @@ export interface HarnessOptions {
   git?: GitRunner;
   /** Inject the API transport (activation tests: the real Node transport in its TEST-ONLY loopback mode). */
   transport?: Transport;
+  /** The test client's self-reported clientInfo.name (default "test-client"). */
+  clientName?: string;
+  /** Browser launcher seam (default: records the request and never opens a real browser). */
+  browserLauncher?: BrowserLauncher;
 }
 
 /**
@@ -55,8 +60,9 @@ export async function connectHarness(options: HarnessOptions = {}) {
     cwd: PROJECT_ROOT,
     ...(options.git ? { git: options.git } : {}),
     ...(options.transport ? { transport: options.transport } : {}),
+    browserLauncher: options.browserLauncher ?? (() => Promise.resolve({ status: "FAILED" as const, detail: "tests never open a real browser" })),
   });
-  const client = new Client({ name: "test-client", version: "0.0.0" }, { capabilities: options.clientCapabilities ?? {} });
+  const client = new Client({ name: options.clientName ?? "test-client", version: "0.0.0" }, { capabilities: options.clientCapabilities ?? {} });
   options.setup?.(client);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);

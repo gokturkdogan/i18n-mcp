@@ -17,6 +17,8 @@ import type { Transport } from "../api/client.js";
 import type { createExecutionAuthorizationStore } from "../review/authorization.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import type { GitRunner } from "../git/git-runner.js";
+import type { BrowserLauncher } from "../browser/launch.js";
+import type { BrowserReviewRuntime } from "./browser-review.js";
 import type { Logger } from "../logging/logger.js";
 
 export interface ToolContext {
@@ -59,11 +61,15 @@ export interface ToolContext {
   homedir: string;
   cwd: string;
   git: GitRunner;
+  /** Lazily started Local Browser Review listener and its sessions (null until a browser review is opened). */
+  browserReview: BrowserReviewRuntime;
+  /** Fixed default-browser launcher (validated loopback review URLs only). */
+  browserLauncher: BrowserLauncher;
 }
 
 /** Owner activation policy from the owner-controlled config file (never from a tool input); fail closed when invalid. */
 export function activationPolicy(ctx: Pick<ToolContext, "loadedConfig">): Config["activation"] {
-  return ctx.loadedConfig.ok ? ctx.loadedConfig.config.activation : { stateDirectory: "DISABLED", sourceWriter: "DISABLED" };
+  return ctx.loadedConfig.ok ? ctx.loadedConfig.config.activation : { stateDirectory: "DISABLED", sourceWriter: "DISABLED", executionHosts: [] };
 }
 
 /** Tools other than health/capabilities fail closed when configuration is invalid. */
