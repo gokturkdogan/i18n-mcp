@@ -153,3 +153,13 @@ BLK-007 stays open: a successful synthetic elicitation does not establish truste
 | Decline / cancel / no elicitation | nothing sent or written; single-use authorization not issued | AC-122, AC-129 | NOT TESTED |
 
 Record owner observations here (Cursor version, OS, build id, accept/decline/cancel per dialog) after `MANUAL_SMOKE_TEST.md` "Final activation test". BLK-007 stays open until then.
+
+## Native MCP prompt `localization` (PHASE 12.2)
+
+| Item | Evidence | Cursor |
+|---|---|---|
+| prompts capability, prompts/list, prompts/get | Official SDK client in process + raw JSON-RPC against the compiled server (AC-142) | NOT TESTED in the GUI |
+| Client implementation | Static, read-only look at the installed Cursor 3.34.8 bundle (2026-12-10): its MCP extension contains `listPrompts` / `getPrompt` / `prompts/get` calls | Suggests discovery support; how it is presented (e.g. `/localization`, server prefix) and whether invoking it starts the agent workflow are NOT verified |
+| Clients without prompt support | Natural-language request (README "Daily use") | — |
+
+Record the owner's observation here: Cursor version, where the prompt appears, exact syntax shown, and whether one invocation opened the review.

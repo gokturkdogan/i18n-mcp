@@ -620,3 +620,16 @@ Browser harness (headless Google Chrome, real review HTML, host bridge stubbed t
 | 7 / 50 / 100 | 5 + 2 tags (light = dark) | 787 | 752 | 727 | 727 | 727 |
 
 60/60 layout measurements without horizontal overflow, clipped fields, nested scroll areas or visible technical detail; entries ≤220px, JSON ≤160px, all records present, last entry reachable and editable. 24/24 behaviour checks: no default store; Select all/Clear all; disabled-activation message; Copy = exact JSON; JSON withdrawn while an edit is unvalidated; automatic validation with inline error and focus kept; corrected key returns the JSON; long URL wraps; keyboard Tab order / Space / Enter; failed (not recorded, no dialog), partial (warn) and complete (success) pasted responses; API response ≤160px and uncut; recovery reachable; replacement offered only after confirmation; Send = 2 separate dialogs, 0 requests reached the refused loopback URL ("Nothing was sent"); replacement diff on request with its own dialog, only previewed text changed. Not verified: actual Cursor rendering and dialogs (owner, `MANUAL_SMOKE_TEST.md` top).
+
+## 23. PHASE 12.2 — Native MCP prompt integration (2026-12-10)
+
+Implemented (ADR-098, REQ-PRM-001, AC-142): exactly one native MCP prompt `localization` (title "Localization", description "Localize current Git changes and open the interactive Localization Review.", no arguments) registered with the installed SDK's `registerPrompt`; capability `prompts: { listChanged: false }`; the canonical workflow in `src/workflow/localization-workflow.ts` (13 ordered steps with the existing tools, ≤3 correction rounds, narrowing of unresolved occurrences, preparation and review only, one-line chat output, honest MCP Apps limitation) also feeds the server-instruction summary. No tool, dependency, IDE file, extension, sampling or AI provider added; 41 tools.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `pnpm check` | 0 | **665 passed** in 58 files (661 + 4 AC-142), 458.3 s; build **`1755636f1120`** |
+| `pnpm audit` | 0 | "No known vulnerabilities found" |
+
+Compiled server, official SDK client over stdio (a test host, not an IDE): `capabilities.prompts = {"listChanged":false}`; prompts/list = [`localization` / "Localization" / the description]; prompts/get = one `user` message (3 632 characters, the canonical text); 41 tools; health ready, build `1755636f1120`. Raw JSON-RPC test against `dist/index.js` gives the same. Fetching the prompt returns text only — it does not run the workflow.
+
+Actual IDE: NOT verified. A read-only look at the installed Cursor 3.34.8 bundle found `listPrompts`/`getPrompt` calls in its MCP extension (discovery support likely); presentation and invocation are for the owner to record (MANUAL_SMOKE_TEST step 3, CURSOR_COMPATIBILITY).

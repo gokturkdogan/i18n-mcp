@@ -110,6 +110,9 @@ Existing tests changed because the owner superseded their requirement (activatio
 
 Added after the compiled-server verification found two defects (PHASE_STATUS §17.3): a pasted TR-only response is recorded as REMOTE_PARTIAL (AC-126 TR-only test; the earlier "confirms none" expectation now reads "contains none" and applies only to foreign responses) and an accepted submission that provably sent nothing reports `outcome: NOT_SENT` (AC-131 connectivity test).
 
+### Native MCP prompt (PHASE 12.2)
+AC-142 (`tests/integration/prompts.test.ts`): capability, list, get, unknown name, tool count, workflow text constraints, no side effects (store sizes, repository snapshot, no tool-call log with a positive control) in process, and the same over raw JSON-RPC against the compiled server. Protocol-level only; IDE presentation is owner-verified (CURSOR_COMPATIBILITY).
+
 ### Compact everyday review (PHASE 12.1)
 AC-141 (`tests/unit/review-view.test.ts`, `tests/unit/api-client.test.ts`, AC-121 raw-response assertion). Changed expectations, all required by the owner's whitelist (no security assertion removed): the page notice text, the control IDs (`repo`, `scope-counts`, `apply`, `confirm`, `replacement-blockers`, mode radios removed; `entries-count`, `replace-open`, `replace-review`, `copy-response`, `api-check` added), the Send button markup, the replacement button label, the CSS selectors of AC-140, and the Send call shape (the view now passes the freshly prepared operation's id and hash). Browser verification extended (scratch harness `verify2.mjs`, headless Chrome): heights for 1/7/50/100 entries × 280–480px × light/dark × 0/5 stores, plus 24 behaviour checks (PHASE_STATUS §22).
 

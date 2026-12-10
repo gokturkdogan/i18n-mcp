@@ -37,7 +37,7 @@ Merge **only** the printed `"localization-mcp"` entry into `~/.cursor/mcp.json` 
 
 ## Daily use — one prompt
 
-In the Cursor Agent, inside your frontend repository with uncommitted changes:
+The server ships its own workflow as the native MCP prompt **`localization`** ("Localize current Git changes and open the interactive Localization Review"; no arguments, nothing to install per developer). In clients that show MCP prompts (often as a `/` command, e.g. `/localization` — the exact syntax depends on the client and is not verified for every IDE), pick it in the chat. Elsewhere, ask in natural language, inside your frontend repository with uncommitted changes:
 
 > Use localization-mcp to localize the newly added or modified static user-facing text in my current Git changes. Follow this repository's i18n rules, generate unique new localization keys and natural English translations, preserve the original Turkish values, and open the interactive localization review. Do not modify existing localization expressions or unrelated code.
 

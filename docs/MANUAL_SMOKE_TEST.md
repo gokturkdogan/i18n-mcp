@@ -8,7 +8,7 @@ Purpose: the owner's final verification. Parts 1–6 use only the **synthetic** 
 cd ~/Desktop/Projects/i18n-mcp
 git status --short                                # your committed tree; nothing unexpected
 pnpm install --frozen-lockfile
-pnpm check                                        # expect exit 0 and 661 tests passed (PHASE_STATUS §22)
+pnpm check                                        # expect exit 0 and 665 tests passed (PHASE_STATUS §23)
 pnpm audit                                        # expect "No known vulnerabilities found"
 node scripts/cursor-config.mjs                    # prints the Cursor entry and "build <id>"; writes nothing
 ```
@@ -24,7 +24,7 @@ If the build differs or a stale warning appears: quit Cursor again (⌘Q) — `I
 
 ## 3. Compact review with the policies disabled (synthetic fixture)
 
-Create the fixture (PHASE 11 Step 1 script below) and send the PHASE 11 Step 2 prompt. The Agent must validate every key itself (bounded corrections) before opening the review. In the review (PHASE 11 Step 3 and Step 4 are superseded by this list):
+Create the fixture (PHASE 11 Step 1 script below) and open it as the Cursor workspace. **Native prompt (PHASE 12.2):** in a new Agent chat type `/` and look for the Localization MCP prompt "localization" / "Localization" (record exactly how Cursor shows it, e.g. `/localization` or with a server prefix); select it and send without extra text. Expected: the Agent runs the workflow and the review opens with one short chat line. If the prompt does not appear, record that and use the PHASE 11 Step 2 natural-language prompt instead. The Agent must validate every key itself (bounded corrections) before opening the review. In the review (PHASE 11 Step 3 and Step 4 are superseded by this list):
 1. **Default view only:** "Localization 11 keys" (or the number shown), the entries list (key / TR / EN / checkbox), Stores (none ticked), Tags (`atlas`), JSON Output (empty: "Select at least one store."), a collapsed "API settings", a disabled **Send Request**. No section letters, build IDs, paths, candidate IDs, mode selector, Apply/Confirm buttons, diff or operation panels. If the Agent left texts out, a one-line note says how many.
 2. **Stores and tags:** "Select all" ticks all five (button turns into "Clear all"), JSON appears with "55 records"; untick two stores; add tag `cop_locales` (Enter) and remove it with ×.
 3. **Edit:** change one key to `productCard.info.title` (an existing key) and wait ~1 s: a short red message "This key already exists…", JSON/Copy/Send withdrawn. Change it to a new valid key and click elsewhere: the message disappears and the JSON returns with the new key — no Apply button.

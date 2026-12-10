@@ -35,7 +35,9 @@ import { registerCapabilitiesTool } from "../tools/capabilities.js";
 import type { ToolContext } from "../tools/context.js";
 import { registerHealthTool } from "../tools/health.js";
 import { registerWorkspaceProbeTool } from "../tools/workspace-probe.js";
+import { registerLocalizationPrompt } from "../prompts/localization-prompt.js";
 import { CURRENT_PHASE, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
+import { LOCALIZATION_WORKFLOW_SUMMARY } from "../workflow/localization-workflow.js";
 
 export interface ServerDependencies {
   logger: Logger;
@@ -52,9 +54,7 @@ export interface ServerDependencies {
 
 export const SERVER_INSTRUCTIONS = [
   `${SERVER_TITLE} ${CURRENT_PHASE}: localizes newly added or modified static user-facing text in the developer's current Git changes (HTML and Vue SFC).`,
-  "Workflow: localization_scan_git_scope (workspacePath = the open repository, absolute) → localization_discover_repository → localization_extract_static_texts → localization_prepare_translation_draft → localization_propose_translations (a meaningful NEW key and a natural English translation per candidate; never reuse an existing key; never change Turkish).",
-  "Validate the complete draft BEFORE opening the review — the developer must not have to fix generated keys: when a proposal is REJECTED or UNRESOLVED, propose a different compliant key yourself (read the reasons; at most 3 correction rounds). If some occurrences are still not LOCALLY_VALIDATED after that, narrow them out with localization_narrow_extraction (keeping every resolved occurrence), prepare a new draft from the narrowed extraction, propose the validated keys again, and tell the developer how many texts could not be localized and why — never silently. Never put an unvalidated entry into a review or payload; never bypass a validation or analysis failure.",
-  "Then localization_open_review with the LOCALLY_VALIDATED draft: the compact review shows keys, Turkish and English, stores, tags, the exact JSON with Copy and one Send Request action (the developer confirms in host dialogs); it reports how many detected texts were left out.",
+  LOCALIZATION_WORKFLOW_SUMMARY,
   "Stop and report when there are no eligible changes or texts, unsupported syntax, stale evidence or unresolved proposals; never fabricate a result.",
   "Execution happens only through localization_prepare_operation, localization_execute_api_submission, localization_record_manual_response and localization_execute_source_replacement — each asks the HOST to show a confirmation dialog to the developer; an agent statement or tool argument is never approval.",
   "Never bypass the server: do not send the JSON with curl or other commands, do not edit source files, do not run Git commands to complete a localization.",
@@ -74,7 +74,7 @@ export const SERVER_INSTRUCTIONS = [
 export function createLocalizationServer(deps: ServerDependencies): { server: McpServer; observations: Observations; context: ToolContext } {
   const server = new McpServer(
     { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
-    { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
+    { capabilities: { tools: {}, resources: {}, prompts: { listChanged: false } }, instructions: SERVER_INSTRUCTIONS },
   );
   const observations = createObservations();
   const effectiveConfig = deps.loadedConfig.ok ? deps.loadedConfig.config : defaultConfig();
@@ -137,6 +137,8 @@ export function createLocalizationServer(deps: ServerDependencies): { server: Mc
   registerSourceDiffTools(ctx);
   registerOperationTools(ctx);
   registerExecutionTools(ctx);
+  // The single native MCP prompt (no tool): the canonical workflow, distributed with the server (PHASE 12.2).
+  registerLocalizationPrompt(server);
   registerReviewTools(ctx);
 
   return { server, observations, context: ctx };

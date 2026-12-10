@@ -315,3 +315,10 @@ The server treats app-only tools as **untrusted callers** too (the server cannot
 - Review state `extraction.notInReview`: occurrences of the root extraction left out of the review before it opened (null when unknown); the view shows "N detected texts could not be localized and are not included".
 - `localization_execute_api_submission.rawResponse` (above). The API dialog also names the dynamic-key residual risk when it applies (OD-059).
 - No tool was added or removed (41).
+
+### Native prompt (PHASE 12.2, ADR-098)
+| Prompt | Arguments | prompts/get result | Side effects |
+|---|---|---|---|
+| `localization` (title "Localization") | none | one `user` message: the canonical workflow text (`localizationPromptText()` in `src/workflow/localization-workflow.ts`) | none (no tool, no repository read, no state, no authorization) |
+
+Server capability: `prompts: { listChanged: false }`. The prompt is not a tool (still 41 tools).
