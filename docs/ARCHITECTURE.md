@@ -225,9 +225,10 @@ Known coupling: `payload/plan-store.ts` imports types from `api/` while `api/des
 | `REMOTE_OUTCOME_UNKNOWN` | `MANUAL_RESPONSE_CONFIRMED` / `REMOTE_PARTIAL` (pasted response after an independent resubmission) |
 | `REMOTE_PARTIAL` | `MANUAL_RESPONSE_CONFIRMED` |
 | `DIRECT_RESPONSE_CONFIRMED` | `REPLACEMENT_IN_PROGRESS` (within the same one-click run) |
+| `MANUAL_RESPONSE_CONFIRMED` | none: a pasted response is owner-provided evidence only and never leads to source replacement |
 | `REPLACEMENT_IN_PROGRESS` | `COMPLETED` · `RECOVERY_REQUIRED` (partial write or interruption) · `BLOCKED` (failed before any write) |
 
-A successful run moves `PREPARED` → `SUBMISSION_IN_PROGRESS` → `DIRECT_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS` → `COMPLETED`. The table still permits `MANUAL_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS`, but no code path starts it. Each `*_IN_PROGRESS` state is entered at most once per operation. The one-click run state (`VALIDATING`, `SENDING`, `LOCALIZING`, `COMPLETED`, `FAILED`, `UNKNOWN_REMOTE`, `API_OK_SOURCE_NOT_CHANGED`, `RECOVERY_REQUIRED`) is in memory; the operation record remains authoritative.
+A successful run moves `PREPARED` → `SUBMISSION_IN_PROGRESS` → `DIRECT_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS` → `COMPLETED`. `DIRECT_RESPONSE_CONFIRMED` is the only state that leads to `REPLACEMENT_IN_PROGRESS`; the replacement gate (R3) and the executor also refuse a replacement after `MANUAL_RESPONSE_CONFIRMED`. Each `*_IN_PROGRESS` state is entered at most once per operation. The one-click run state (`VALIDATING`, `SENDING`, `LOCALIZING`, `COMPLETED`, `FAILED`, `UNKNOWN_REMOTE`, `API_OK_SOURCE_NOT_CHANGED`, `RECOVERY_REQUIRED`) is in memory; the operation record remains authoritative.
 
 - Nothing is retried, rolled back, repaired or recovered with Git. API submission and source replacement are **not** an atomic transaction.
 - Interrupted runs of earlier processes are detected read-only (`interrupted.ts`) and block Send Request for that repository until the owner inspects them with `localization_inspect_recovery` and follows [OPERATIONS.md](OPERATIONS.md) §F. Recovery is inspection only (`recovery.ts`); there is no preimage backup.

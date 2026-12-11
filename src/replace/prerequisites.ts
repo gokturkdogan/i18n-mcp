@@ -50,7 +50,8 @@ export interface ReplacementGateDecision {
 export function evaluateReplacementGate(i: ReplacementGateInput): ReplacementGateDecision {
   const p = (id: string, title: string, ok: boolean, detail: string): ReplacementPrerequisite => ({ id, title, status: ok ? "SATISFIED" : "NOT_SATISFIED", detail });
   const op = i.operation;
-  const responseOk = !!op && op.boundToThisDiff && op.responseConfirmed && op.responseOutcome === "CONFIRMED" && !op.sourceEvidenceStale;
+  // Only the direct response of the one-click Send Request authorizes a replacement; a pasted (manual) response never does.
+  const responseOk = !!op && op.state === "DIRECT_RESPONSE_CONFIRMED" && op.boundToThisDiff && op.responseConfirmed && op.responseOutcome === "CONFIRMED" && !op.sourceEvidenceStale;
   const prerequisites: ReplacementPrerequisite[] = [
     p("R1", "Current, fully revalidated source diff", i.replacementValid, i.replacementValid ? "revalidated" : "stale, superseded, expired or not revalidated"),
     p("R2", "Every selected occurrence has an exact supported edit", i.eligibility === "ELIGIBLE", i.eligibility === "ELIGIBLE" ? "all selected occurrences replaceable" : `eligibility ${i.eligibility}: narrow blocked occurrences out first`),
@@ -58,7 +59,7 @@ export function evaluateReplacementGate(i: ReplacementGateInput): ReplacementGat
       "R3",
       "Complete confirmed bulkupsert response for every key and selected brand (direct response of the one-click Send Request), bound to this diff",
       responseOk,
-      !op ? "no localization operation is bound to this source diff" : !op.boundToThisDiff ? "the operation is bound to a different source diff" : op.sourceEvidenceStale ? "source evidence changed after the response" : `operation ${op.state}, response ${op.responseOutcome}`,
+      !op ? "no localization operation is bound to this source diff" : !op.boundToThisDiff ? "the operation is bound to a different source diff" : op.sourceEvidenceStale ? "source evidence changed after the response" : op.state === "MANUAL_RESPONSE_CONFIRMED" ? "a pasted (manual) response never leads to source localization" : `operation ${op.state}, response ${op.responseOutcome}`,
     ),
     p("R4", "Owner source-writer policy that preserves file metadata", writerPolicyUsable(i.writerPolicy).ok, writerPolicyUsable(i.writerPolicy).detail),
     p("R5", "Durable operation records and cross-process locks", i.durableRecords, i.durableRecords ? "enabled" : "activation.stateDirectory is not ENABLED"),

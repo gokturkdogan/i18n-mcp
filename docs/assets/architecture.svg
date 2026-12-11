@@ -53,7 +53,7 @@
     <rect x="34" y="84" width="162" height="86" rx="9" class="card"/>
     <text x="48" y="108" class="h2">Agent</text>
     <text x="48" y="127" class="p"><tspan class="m">localization</tspan> prompt</text>
-    <text x="48" y="143" class="p">calls 34 tools, proposes</text>
+    <text x="48" y="143" class="p">calls MCP tools, proposes</text>
     <text x="48" y="158" class="p">keys + English</text>
     <rect x="34" y="182" width="162" height="86" rx="9" class="card"/>
     <text x="48" y="206" class="h2">Review app</text>

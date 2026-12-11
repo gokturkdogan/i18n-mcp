@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { TOOL_INFO } from "../../src/tools/tool-info.js";
 import { PROJECT_ROOT } from "../helpers/harness.js";
 
 /**
@@ -103,6 +105,14 @@ describe("Documentation integrity", () => {
     expect(outside).toEqual([]);
   });
 
+  it("diagrams carry no implementation counts, and every tool count stated in a document is the current one", () => {
+    for (const svg of readdirSync(resolve(PROJECT_ROOT, "docs/assets")).filter((n) => n.endsWith(".svg")))
+      expect(read(`docs/assets/${svg}`), svg).not.toMatch(/\b\d+\s+(?:tools?|prompts?|tests?|files?)\b/i);
+    const stated = markdownFiles().flatMap((f) => [...read(f).matchAll(/\b(\d+)(?:\*\*)?\s+(?:strict\s+)?tools\b/g)].map((m) => `${f}: ${m[1] as string}`));
+    expect(stated.length).toBeGreaterThan(0);
+    expect(stated.filter((s) => !s.endsWith(`: ${TOOL_INFO.length}`))).toEqual([]);
+  });
+
   it("every documentation asset is referenced by a document (no orphaned images)", () => {
     const referenced = new Set(markdownFiles().flatMap((f) => localTargets(f).map((t) => relative(PROJECT_ROOT, resolve(PROJECT_ROOT, dirname(f), t)))));
     const assets = readdirSync(resolve(PROJECT_ROOT, "docs/assets")).map((n) => join("docs", "assets", n));
@@ -125,5 +135,32 @@ describe("Documentation integrity", () => {
     };
     walk(resolve(PROJECT_ROOT, "src"));
     expect(missing).toEqual([]);
+  });
+
+  it("documents named in runtime strings are shipped in the package (installed users can open them)", () => {
+    const packaged = packagedMatcher();
+    const named: string[] = [];
+    const walk = (dir: string): void => {
+      for (const n of readdirSync(dir)) {
+        const f = join(dir, n);
+        if (statSync(f).isDirectory()) walk(f);
+        else if (f.endsWith(".ts")) {
+          // String and template literals only (parsed, never executed): comments are maintainer notes, not runtime text.
+          const visit = (node: ts.Node): void => {
+            if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+              for (const m of node.text.matchAll(/\b(docs\/)?([A-Z][A-Z_]+\.md)\b/g)) {
+                const name = m[2] as string;
+                if (TARGET_RULE_FILES.has(name)) continue; // rule files of TARGET repositories, not our documents
+                const rel = m[1] || existsSync(resolve(PROJECT_ROOT, "docs", name)) ? `docs/${name}` : name;
+                if (!packaged(rel)) named.push(`${relative(PROJECT_ROOT, f)}: ${rel}`);
+              }
+            ts.forEachChild(node, visit);
+          };
+          visit(ts.createSourceFile(f, readFileSync(f, "utf8"), ts.ScriptTarget.Latest, true));
+        }
+      }
+    };
+    walk(resolve(PROJECT_ROOT, "src"));
+    expect(named).toEqual([]);
   });
 });

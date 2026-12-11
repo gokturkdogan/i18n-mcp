@@ -21,8 +21,8 @@ To run the server from your checkout in an IDE, follow [docs/INSTALLATION.md](do
 | `pnpm dev` | Compiles in watch mode |
 | `pnpm start` | `node dist/index.js` (stdio; waits for an MCP client) |
 | `pnpm typecheck` / `pnpm lint` | Strict type check / ESLint |
-| `pnpm test` | Builds `dist/` (global setup) and runs all Vitest tests (max 6 workers) |
-| `pnpm check` | typecheck → lint → build → test (the required quality gate) |
+| `pnpm test` | Builds `dist/` (global setup) and runs all Vitest tests (max 4 workers) |
+| `pnpm check` | typecheck → lint → build → test (the required quality gate); unattended: `caffeinate -ims pnpm check`, so that macOS does not sleep during the run ([docs/TESTING.md](docs/TESTING.md) §1) |
 | `pnpm cursor-config` / `pnpm claude-code-config` / `pnpm activation-config` | Print IDE registration or activation commands; they write nothing |
 | `pnpm pack --pack-destination <dir>` | Local package for inspection (never publish) |
 | `pnpm audit` | Dependency audit against the configured registry |

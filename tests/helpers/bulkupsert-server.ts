@@ -22,13 +22,16 @@ export interface ReceivedRequest {
   body: string;
 }
 
-export type Reply = { status: number; body: string; headers?: Record<string, string>; delayMs?: number; before?: () => void } | "HANG" | "DESTROY";
+/** `release`: the answer is held until the test settles this promise (explicit synchronization instead of a fixed delay). */
+export type Reply = { status: number; body: string; headers?: Record<string, string>; delayMs?: number; release?: Promise<unknown>; before?: () => void } | "HANG" | "DESTROY";
 
 export interface TestApiServer {
   url: string;
   requests: ReceivedRequest[];
   /** Replace the reply strategy (default: complete success for whatever was posted). */
   reply: (fn: (req: ReceivedRequest) => Reply) => void;
+  /** Resolves as soon as `count` requests have been received in full (event-driven); rejects after `timeoutMs`. */
+  received: (count: number, timeoutMs: number) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -67,6 +70,7 @@ export function upsertResponse(body: string, opt: { languages?: Array<"tr" | "en
 
 export async function startTestApiServer(): Promise<TestApiServer> {
   const requests: ReceivedRequest[] = [];
+  const waiters: Array<{ count: number; resolve: () => void }> = [];
   let strategy: (req: ReceivedRequest) => Reply = (req) => ({ status: 200, body: upsertResponse(req.body), headers: { "content-type": "application/json" } });
   const server: Server = createServer((req: IncomingMessage, res) => {
     const chunks: Buffer[] = [];
@@ -74,6 +78,10 @@ export async function startTestApiServer(): Promise<TestApiServer> {
     req.on("end", () => {
       const received: ReceivedRequest = { method: req.method ?? "", path: req.url ?? "", headers: { ...req.headers }, body: Buffer.concat(chunks).toString("utf8") };
       requests.push(received);
+      for (const w of waiters.splice(0)) {
+        if (requests.length >= w.count) w.resolve();
+        else waiters.push(w);
+      }
       const r = strategy(received);
       if (r === "HANG") return;
       if (r === "DESTROY") {
@@ -85,7 +93,8 @@ export async function startTestApiServer(): Promise<TestApiServer> {
         res.writeHead(r.status, r.headers ?? { "content-type": "application/json" });
         res.end(r.body);
       };
-      if (r.delayMs) setTimeout(answer, r.delayMs);
+      if (r.release) void r.release.then(answer, answer);
+      else if (r.delayMs) setTimeout(answer, r.delayMs);
       else answer();
     });
   });
@@ -98,6 +107,23 @@ export async function startTestApiServer(): Promise<TestApiServer> {
     reply: (fn) => {
       strategy = fn;
     },
+    received: (count, timeoutMs) =>
+      new Promise<void>((resolve, reject) => {
+        if (requests.length >= count) return resolve();
+        const timer = setTimeout(() => {
+          const i = waiters.indexOf(w);
+          if (i >= 0) waiters.splice(i, 1);
+          reject(new Error(`the test API received ${requests.length} of ${count} expected request(s) within ${timeoutMs} ms`));
+        }, timeoutMs);
+        const w = {
+          count,
+          resolve: () => {
+            clearTimeout(timer);
+            resolve();
+          },
+        };
+        waiters.push(w);
+      }),
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

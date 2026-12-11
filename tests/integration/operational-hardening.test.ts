@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -160,7 +160,10 @@ describe("REQ-REC-017 interrupted operations of earlier processes (AC-155)", { t
   });
 
   it("AC-155 a run in progress in this server blocks another review of the same repository (ACTIVE, not interrupted) and frees it when finished", async () => {
-    const f = await oneClickFixture(cleanups);
+    // The test API holds its answer until the test releases it, and the client waits for it far longer than the
+    // test needs (test configuration within the schema bounds), so the first run is provably IN PROGRESS — holding
+    // the repository lock — while the second review is exercised. No fixed delay or polling window decides the result.
+    const f = await oneClickFixture(cleanups, { config: { api: { timeoutMs: 120_000 } } });
     // A second review of the SAME repository (different keys: the first draft reserves its keys in this process).
     const p2 = await pipeline(f.h, f.repo, (tr, comp, i) => C.keyFor(tr, comp, i));
     const open2 = await call<{ reviewSessionId: string }>(f.h, "localization_open_browser_review", { draftId: p2.draftId, draftRevision: p2.revision });
@@ -168,17 +171,56 @@ describe("REQ-REC-017 interrupted operations of earlier processes (AC-155)", { t
     const s2 = f.launcher.sessions[1];
     if (!s2) throw new Error("second session");
     const b2 = browserClient(s2.port, s2.token);
-    await b2.update({ brandIds: ["divarese"], tags: ["atlas", "second"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: f.api.url });
-    f.api.reply((req) => ({ status: 200, body: upsertResponse(req.body), delayMs: 1500 }));
+    const ready2 = await b2.update({ brandIds: ["divarese"], tags: ["atlas", "second"], workflowMode: "DIRECT_API_SUBMISSION", endpoint: f.api.url });
+    expect(ready2.structuredContent.directSubmission).toEqual({ enabled: true, reasons: [] });
+    const capability2 = ready2.browser.capability;
+    expect(capability2).not.toBeNull();
+    const before = snapshotRepo(f.repo.root);
+
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    cleanups.push(() => release());
+    f.api.reply((req) => ({ status: 200, body: upsertResponse(req.body), release: held }));
     expect((await f.browser.execute(f.selected.browser.capability)).status).toBe(202);
-    for (let i = 0; i < 200 && f.api.requests.length === 0; i += 1) await new Promise((r) => setTimeout(r, 20));
+    // Barrier: the POST has arrived, so the first run passed its revalidation and holds the repository lock.
+    await f.api.received(1, 180_000);
+
+    const commonDir = realpathSync(join(f.repo.root, ".git"));
+    const lockPath = join(f.stateRoot, "locks", lockName(commonDir));
+    const lock = JSON.parse(readFileSync(lockPath, "utf8")) as { pid: number; operationId: string; purpose: string };
+    expect(lock).toMatchObject({ pid: process.pid, purpose: "API_SUBMISSION" });
+    const first = await f.browser.state();
+    expect(first.structuredContent.execution).toMatchObject({ status: "SENDING", running: true, operationId: lock.operationId });
+    const health = await call<{ storedOperations: { inProgress: Array<{ operationId: string; classification: string; inProgress: string }> } }>(f.h, "localization_health", {});
+    expect(health.sc.storedOperations.inProgress).toEqual([expect.objectContaining({ operationId: lock.operationId, classification: "ACTIVE_IN_THIS_SERVER", inProgress: "SUBMISSION" })]);
+
     const during = await b2.state();
     expect(during.structuredContent.directSubmission.enabled).toBe(false);
-    expect(during.structuredContent.directSubmission.reasons.join(" ")).toMatch(/another Send Request is running for this repository \(operation [0-9a-f-]+\)/);
+    expect(during.structuredContent.directSubmission.reasons.join(" ")).toMatch(new RegExp(`another Send Request is running for this repository \\(operation ${lock.operationId}\\)`));
     expect(during.structuredContent.directSubmission.reasons.join(" ")).not.toMatch(/interrupted/);
-    await f.browser.waitDone();
+    expect(during.browser.capability).toBeNull();
+    // Even the capability issued to the second review before the run started cannot send while it runs.
+    const refused = await b2.execute(capability2);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatch(/Not sent: .*another Send Request is running for this repository/);
+    expect(f.api.requests).toHaveLength(1);
+
+    release();
+    const done = await f.browser.waitDone();
+    expect(done.structuredContent.execution).toMatchObject({ status: "COMPLETED", operationId: lock.operationId, api: { outcome: "CONFIRMED" } });
+    // Exactly one POST, of the first review's exact JSON; the second review never sent and never started a run.
+    expect(f.api.requests).toHaveLength(1);
+    expect(f.api.requests[0]?.body).toBe(f.selected.structuredContent.plan?.json);
     const after = await b2.state();
+    expect(after.structuredContent.execution).toBeNull();
     expect(after.structuredContent.directSubmission.reasons.join(" ")).not.toMatch(/another Send Request is running|interrupted/);
+    // The lock is released and no record is left in progress; only the first review's file was localized.
+    expect(existsSync(lockPath)).toBe(false);
+    const h2 = await call<{ storedOperations: { inProgressTotal: number } }>(f.h, "localization_health", {});
+    expect(h2.sc.storedOperations.inProgressTotal).toBe(0);
+    const now = snapshotRepo(f.repo.root);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])].filter((k) => now[k] !== before[k]);
+    expect(changed).toEqual([PD]);
     expect(read(f.repo, PD)).not.toContain("<p>Ücretsiz Kargo</p>");
   });
 });

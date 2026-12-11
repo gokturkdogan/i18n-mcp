@@ -65,6 +65,9 @@ const manualOutcomes: Rule[] = [
  *   chose to submit again independently) can move the operation on.
  * - A stale source diff after a confirmed response does NOT change the state: the API result and the JSON are kept and
  *   only the replacement is refused.
+ * - Only DIRECT_RESPONSE_CONFIRMED (complete verified response of the one-click Send Request) leads to
+ *   REPLACEMENT_IN_PROGRESS. MANUAL_RESPONSE_CONFIRMED (a pasted, host-confirmed response) is owner-provided evidence
+ *   only and has no outgoing transition: it never grants source-writing authority.
  * - Terminal states have no outgoing transitions (inspection only).
  */
 export const TRANSITIONS: Readonly<Record<OperationState, readonly Rule[]>> = Object.freeze({
@@ -86,7 +89,7 @@ export const TRANSITIONS: Readonly<Record<OperationState, readonly Rule[]>> = Ob
   REMOTE_OUTCOME_UNKNOWN: manualOutcomes,
   REMOTE_PARTIAL: [{ to: "MANUAL_RESPONSE_CONFIRMED", evidence: "MANUAL_RESPONSE", when: manual("CONFIRMED") }],
   DIRECT_RESPONSE_CONFIRMED: [{ to: "REPLACEMENT_IN_PROGRESS", evidence: "REPLACEMENT_AUTHORIZATION_CONSUMED" }],
-  MANUAL_RESPONSE_CONFIRMED: [{ to: "REPLACEMENT_IN_PROGRESS", evidence: "REPLACEMENT_AUTHORIZATION_CONSUMED" }],
+  MANUAL_RESPONSE_CONFIRMED: [],
   REPLACEMENT_IN_PROGRESS: [
     { to: "COMPLETED", evidence: "WRITER_REPORT", when: writer("COMPLETE") },
     { to: "RECOVERY_REQUIRED", evidence: "WRITER_REPORT", when: writer("PARTIAL") },

@@ -8,7 +8,7 @@ How Localization MCP is verified: the automated suites that run on every change,
 
 ```bash
 pnpm check     # typecheck → lint → build → test; required before every change is reported done
-pnpm test      # builds dist/ (tests/setup/global-build.ts), then runs all Vitest files (max 6 workers)
+pnpm test      # builds dist/ (tests/setup/global-build.ts), then runs all Vitest files (max 4 workers)
 pnpm vitest run tests/integration/one-click.test.ts    # a single file while iterating
 ```
 
@@ -20,6 +20,8 @@ pnpm vitest run tests/integration/one-click.test.ts    # a single file while ite
 | Network guard | `tests/setup/network-guard.ts` | Every non-loopback `fetch` or TCP connection fails the test (AC-025) |
 
 Requirement IDs (`INV-`, `REQ-`, `AC-`) appear in `describe`/`it` names, so `grep -rn "AC-150" tests` finds the coverage of a criterion.
+
+**Run the full suite on an awake Mac.** Test-runner timeouts are wall-clock limits. When macOS sleeps (idle sleep, closed lid) or stays in DarkWake (display off, reduced activity) during a run, every process pauses or slows down, and long integration tests then exceed their limits although nothing is wrong. Keep the Mac awake for unattended runs with `caffeinate -ims pnpm check` (a power assertion for the duration of the command only; it changes no settings). Check `pmset -g log | grep -E " (Sleep|DarkWake|Wake) "` when a full run fails with timeouts only. Never raise test timeouts, retry tests or change product timeouts to absorb a suspended machine.
 
 ### 1.1 Fixtures and simulators
 
@@ -80,6 +82,7 @@ Documentation must say which kind of evidence supports a claim and must never up
 | Real company API request | Not executed (Part B needs approval) |
 | Compatibility with the Atlas repository | Unverified (deferred by the owner) |
 | `pnpm install --prod --frozen-lockfile` from the registry in a package directory | Manual only; the automated package test links the existing `node_modules` instead |
+| Contributor instruction loading (Claude Code: `CLAUDE.md` with the imported `AGENTS.md`; Cursor: `.cursor/rules/project.mdc`) | File structure automated (`governance.test.ts`); actual loading by each IDE not human-verified (§4) |
 
 ## 3. Manual acceptance
 
@@ -189,274 +192,25 @@ Instruction loading is client behaviour and is not covered by automated tests (`
 
 ### Appendix A — Synthetic fixture ("Atelier Nuxt")
 
-The same files as the automated end-to-end fixture `tests/helpers/e2e-fixture.ts` (`E2E_HEAD`, `E2E_COMMITTED_INFOLIST`, `E2E_WORKING`). If you change one, change the other in the same pull request.
+**Maintainers only** — needs a source checkout with `pnpm install` done; users of the installed package never need it. The fixture is not copied here: it is the automated end-to-end fixture itself, `e2eRepo()` in `tests/helpers/e2e-fixture.ts`, which is the single source of its files, Git states and hand-written expectations. The procedure below only materialises it in a folder you can open in the IDE.
 
+Safety: it creates a new synthetic repository (no company code, endpoints or credentials; `.env.local` holds a placeholder), runs Git only inside that new folder with an isolated identity and no global or system Git configuration, and sends nothing. Run it from this repository's root; never inside a real repository.
 
 ```bash
 set -euo pipefail
-R="$HOME/lmcp-final-smoke/atelier-nuxt"
-rm -rf "$HOME/lmcp-final-smoke" && mkdir -p "$R" && cd "$R"
-export GIT_AUTHOR_NAME=Smoke GIT_AUTHOR_EMAIL=smoke@example.invalid GIT_COMMITTER_NAME=Smoke GIT_COMMITTER_EMAIL=smoke@example.invalid
-git init -q -b main
-w() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
-w package.json <<'EOF'
-{
-  "name": "atelier-nuxt",
-  "private": true,
-  "dependencies": {
-    "nuxt": "^4.3.0",
-    "vue": "^3.5.27",
-    "@nuxtjs/i18n": "^10.2.1"
-  }
-}
-EOF
-w nuxt.config.ts <<'EOF'
-export default defineNuxtConfig({
-  modules: ['@nuxtjs/i18n'],
-  i18n: { defaultLocale: 'tr', strategy: 'prefix_except_default' },
-})
-EOF
-printf 'generated/\n.env\n' > .gitignore
-w app/app.vue <<'EOF'
-<template>
-  <NuxtPage />
-</template>
-EOF
-w .cursor/rules/i18n.mdc <<'EOF'
----
-description: Localization rules
-globs: app/**/*.{vue,ts}
----
-- i18n anahtarları `feature.subGroup.element` formatında olmalı; her segment camelCase.
-- Şablonlarda `$t` yerine `useI18n()` içindeki `t` kullanın.
-EOF
-w .cursor/rules/checkout.mdc <<'EOF'
----
-description: Checkout localization
-globs: app/components/checkout/**
----
-- Checkout bileşenlerindeki i18n anahtarları `checkout` ile başlamalı.
-EOF
-w app/components/checkout/CheckoutSummary.vue <<'EOF'
-<template>
-  <section class="checkout-summary">
-    <h2>{{ translate('checkout.summary.title') }}</h2>
-    <p>{{ translate('checkout.summary.total') }}</p>
-  </section>
-</template>
-
-<script setup lang="ts">
-const { t: translate } = useI18n()
-</script>
-EOF
-w app/components/product/ProductCard.vue <<'EOF'
-<template>
-  <article class="product-card">
-    <h2>{{ t('productCard.info.title') }}</h2>
-    <p class="stock">Stokta Var</p>
-    <span class="season">Yeni Sezon</span>
-    <button :aria-label="t('productCard.actions.close')">×</button>
-    <button>{{ t('productCard.actions.addToCart') }}</button>
-  </article>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w app/components/promo/PromoBanner.vue <<'EOF'
-<template>
-  <section class="promo-banner">
-    <h2>{{ $t('promoBanner.info.title') }}</h2>
-  </section>
-</template>
-
-<script setup lang="ts">
-import { computed } from 'vue'
-
-const visible = computed(() => true)
-</script>
-EOF
-w app/components/legacy/LegacyNotice.vue <<'EOF'
-<template>
-  <div class="legacy-notice">
-    <p>{{ $t('legacyNotice.info.title') }}</p>
-  </div>
-</template>
-
-<script lang="ts">
-export default { name: 'LegacyNotice' }
-</script>
-EOF
-w app/components/layout/AppFooter.vue <<'EOF'
-<template>
-  <footer class="app-footer">
-    <p class="copyright">Tüm hakları saklıdır</p>
-    <a href="/contact">İletişim</a>
-    <p>{{ t('footer.links.help') }}</p>
-    <a href="/about">Hakkımızda</a>
-  </footer>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w app/components/info/InfoList.vue <<'EOF'
-<template>
-  <ul class="info-list">
-    <li>Hızlı Teslimat</li>
-  </ul>
-  <p>{{ t('infoList.legacy.note') }}</p>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w app/components/campaign/CampaignBanner.vue <<'EOF'
-<template>
-  <section class="campaign-banner">
-    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>
-  </section>
-</template>
-
-<script setup lang="ts">
-const props = defineProps<{ variant: string }>()
-const variant = props.variant
-const { t } = useI18n()
-</script>
-EOF
-git add -A && git commit -q -m initial
-# A change already committed before invocation (never a candidate):
-w app/components/info/InfoList.vue <<'EOF'
-<template>
-  <ul class="info-list">
-    <li>Hızlı Teslimat</li>
-    <li>Kolay İade</li>
-  </ul>
-  <p>{{ t('infoList.legacy.note') }}</p>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-git commit -q -am "add Kolay İade"
-# Working-tree changes (staged, unstaged, untracked, ignored, secret):
-w app/components/checkout/CheckoutSummary.vue <<'EOF'
-<template>
-  <section class="checkout-summary">
-    <h2>{{ translate('checkout.summary.title') }}</h2>
-    <p>Kargo Bedava</p>
-    <p class="stock-note">Stokta Var</p>
-    <p>{{ translate('checkout.summary.total') }}</p>
-  </section>
-</template>
-
-<script setup lang="ts">
-const { t: translate } = useI18n()
-</script>
-EOF
-w app/components/product/ProductCard.vue <<'EOF'
-<template>
-  <article class="product-card">
-    <h2>{{ t('productCard.info.title') }}</h2>
-    <h3>Ürün Özellikleri</h3>
-    <p class="stock">Stokta Var</p>
-    <span class="season">Yeni Koleksiyon</span>
-    <p>Kargo Bedava</p>
-    <input placeholder="Ürün Ara" type="search" data-testid="product-search">
-    <button aria-label="Paylaş">↗</button>
-    <button :aria-label="t('productCard.actions.close')">×</button>
-    <button class="primary">{{ t('productCard.actions.addToCart') }}</button>
-    <button>Favorilere Ekle</button>
-  </article>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-const toastText = 'Favorilere eklendi'
-</script>
-EOF
-w app/components/product/ProductBadge.vue <<'EOF'
-<template>
-  <span class="badge">Çok Satan</span>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w app/components/promo/PromoBanner.vue <<'EOF'
-<template>
-  <section class="promo-banner">
-    <h2>{{ $t('promoBanner.info.title') }}</h2>
-    <p>Sınırlı Süre</p>
-  </section>
-</template>
-
-<script setup lang="ts">
-import { computed } from 'vue'
-
-const visible = computed(() => true)
-</script>
-EOF
-w app/components/legacy/LegacyNotice.vue <<'EOF'
-<template>
-  <div class="legacy-notice">
-    <p>{{ $t('legacyNotice.info.title') }}</p>
-    <p>Eski Sürüm</p>
-  </div>
-</template>
-
-<script lang="ts">
-export default { name: 'LegacyNotice' }
-</script>
-EOF
-w app/components/layout/AppFooter.vue <<'EOF'
-<template>
-  <footer class="app-footer">
-      <p class="copyright">Tüm hakları saklıdır</p>
-    <a href="/about">Hakkımızda</a>
-    <a href="/contact">İletişim</a>
-    <p>{{ t('footer.links.help') }}</p>
-  </footer>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w app/components/info/InfoList.vue <<'EOF'
-<template>
-  <ul class="info-list">
-    <li>Hızlı Teslimat</li>
-    <li>Hızlı Teslimat</li>
-    <li>Kolay İade</li>
-  </ul>
-</template>
-
-<script setup lang="ts">
-const { t } = useI18n()
-</script>
-EOF
-w generated/Strings.vue <<'EOF'
-<template>
-  <p>Üretilmiş Metin</p>
-</template>
-EOF
-printf 'LOCALIZATION_TOKEN=synthetic-placeholder-not-a-secret\n' > .env.local
-git add app/components/checkout/CheckoutSummary.vue
-# A staged change that is reverted in the working tree (no net change against HEAD):
-cp app/components/campaign/CampaignBanner.vue "$HOME/lmcp-final-smoke/banner.vue"
-printf '%s\n' '<template>' '  <section class="campaign-banner">' '    <h3>{{ t(`campaign.banner.${variant}`) }}</h3>' '    <p>Geçici Metin</p>' '  </section>' '</template>' '' '<script setup lang="ts">' 'const props = defineProps<{ variant: string }>()' 'const variant = props.variant' 'const { t } = useI18n()' '</script>' > app/components/campaign/CampaignBanner.vue
-git add app/components/campaign/CampaignBanner.vue
-mv "$HOME/lmcp-final-smoke/banner.vue" app/components/campaign/CampaignBanner.vue
-find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 > "$HOME/lmcp-final-smoke/before.sha256"
+S="$HOME/lmcp-final-smoke"; B="$(mktemp -d)"
+rm -rf "$S" && mkdir -p "$S"
+pnpm exec tsc --ignoreConfig --outDir "$B" --rootDir . --module nodenext --moduleResolution nodenext --target es2023 --types node --skipLibCheck tests/helpers/e2e-fixture.ts
+printf '{"type":"module"}\n' > "$B/package.json"
+R="$(TMPDIR="$S" node --input-type=module -e "const { e2eRepo } = await import('$B/tests/helpers/e2e-fixture.js'); console.log(e2eRepo().root)")"
+mv "$R" "$S/atelier-nuxt" && rmdir "$(dirname "$R")" && rm -rf "$B"
+cd "$S/atelier-nuxt"
+find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum -a 256 > "$S/before.sha256"
 git status --short
 ```
-Expected `git status --short`: `M ` CheckoutSummary (staged), `MM` CampaignBanner (staged change reverted in the working tree), ` M` AppFooter, InfoList, LegacyNotice, ProductCard, PromoBanner, `??` ProductBadge.vue and `.env.local` (`generated/` ignored).
+Expected `git status --short`: `M ` CheckoutSummary (staged), `MM` CampaignBanner (staged change reverted in the working tree), ` M` AppFooter, InfoList, LegacyNotice, ProductCard, PromoBanner, `??` ProductBadge.vue and `.env.local` (`generated/` ignored). HEAD has two commits (`initial`, then the committed InfoList change).
+
+Cleanup after the test: close the folder in the IDE, then `rm -rf "$HOME/lmcp-final-smoke"`.
 
 ### Appendix B — Natural-language prompt and expected extraction
 

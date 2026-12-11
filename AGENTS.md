@@ -90,7 +90,7 @@ Do not duplicate business logic in another module, and do not add a second imple
 
 ## 5. Engineering standards
 
-- TypeScript 6.0.3 (strict, pinned), ESM/NodeNext, pnpm, Vitest (max 6 workers), zod. MCP SDK: `@modelcontextprotocol/server` v2 + `@modelcontextprotocol/ext-apps`; never add the v1 `@modelcontextprotocol/sdk`.
+- TypeScript 6.0.3 (strict, pinned), ESM/NodeNext, pnpm, Vitest (max 4 workers), zod. MCP SDK: `@modelcontextprotocol/server` v2 + `@modelcontextprotocol/ext-apps`; never add the v1 `@modelcontextprotocol/sdk`.
 - Use the typed error codes in `src/errors.ts`; server-owned identities and state; deterministic business rules.
 - Minimal, focused changes; no speculative abstractions, unrelated refactoring, broad reformatting or renaming of runtime modules.
 - stdout is reserved for the MCP protocol: no `console.log` in server code; log to stderr through `src/logging/`.

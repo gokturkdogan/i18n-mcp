@@ -146,6 +146,8 @@ Where the review appears: with activation, always in your default browser; witho
 
 **Workspace resolution** never uses the server's working directory. Sources are the `workspacePath` tool argument (absolute), `LOCALIZATION_MCP_WORKSPACE` and MCP roots. An uninterpolated `${workspaceFolder}` is ignored (`localization_probe_workspace` shows `uninterpolatedPlaceholder: true`); sources naming different repositories fail with `WORKSPACE_AMBIGUOUS`; relative paths, the home directory and `/` are refused; several roots without an explicit source are never resolved by picking one. If you see the placeholder, remove the `env` block and let the agent pass `workspacePath` — the `localization` prompt does that when needed.
 
+**Capabilities.** `localization_get_capabilities` reports only what the client advertised or what the server observed; it never marks a capability verified. Whether the review, its buttons and host dialogs really work in your IDE is confirmed only by using them as described above: the review opens where expected, **Copy** copies the JSON, and Send Request either works or says why it is disabled.
+
 Problems: [OPERATIONS.md](OPERATIONS.md) §G.
 
 ## 8. Upgrade and rollback

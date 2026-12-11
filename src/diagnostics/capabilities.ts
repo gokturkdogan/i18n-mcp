@@ -42,7 +42,7 @@ export interface CapabilityReportInput {
   tools: ToolInfo[];
 }
 
-const VERIFY_NOTE = "Server-side evidence only. Verification is a manual test in the IDE (docs/TESTING.md).";
+const VERIFY_NOTE = "Server-side evidence only. Verification is a manual check in the IDE (docs/INSTALLATION.md §7).";
 
 function entry(advertised: boolean | null, observed: string | null, note: string): CapabilityEntry {
   const status: EvidenceStatus = advertised === null ? "unknown" : !advertised ? (observed ? "observed" : "unsupported") : observed ? "observed" : "advertised";

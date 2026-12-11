@@ -125,6 +125,8 @@ const git = createGitRunner({ env: { ...process.env, HOME: isolatedGitHome() } }
 export interface OneClickOptions {
   withCard?: boolean;
   activation?: Record<string, unknown>;
+  /** Additional test configuration (e.g. a longer test-API response window); merged over the activated defaults. */
+  config?: Record<string, unknown>;
   answers?: DialogAnswer[];
   extra?: Partial<HarnessOptions>;
   /** Extra repository edits before the scan (e.g. unsupported contexts). */
@@ -141,7 +143,7 @@ export async function oneClickFixture(cleanups: Array<() => Promise<void> | void
   const api = await startTestApiServer();
   cleanups.push(api.close);
   const t = testLauncher();
-  const { h, dialogs, stateRoot } = await activatedHarness(api, { ...(o.answers ? { answers: o.answers } : {}), ...(o.activation ? { activation: o.activation } : {}), extra: { git, browserLauncher: t.launcher, ...o.extra } });
+  const { h, dialogs, stateRoot } = await activatedHarness(api, { ...(o.answers ? { answers: o.answers } : {}), ...(o.activation ? { activation: o.activation } : {}), ...(o.config ? { config: o.config } : {}), extra: { git, browserLauncher: t.launcher, ...o.extra } });
   cleanups.push(h.close);
   const repo = replaceRepo();
   cleanups.push(repo.cleanup);

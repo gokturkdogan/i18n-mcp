@@ -162,7 +162,14 @@ describe("REQ-REP-001 / INV-008 replacement execution prerequisites (activation:
     const d = evaluateReplacementGate(base);
     expect(d).toMatchObject({ status: "READY", blockers: [] });
     expect(d.prerequisites.find((p) => p.id === "R6")).toMatchObject({ status: "AT_EXECUTION" });
-    expect(evaluateReplacementGate({ ...base, operation: { ...confirmedOp, state: "MANUAL_RESPONSE_CONFIRMED" } }).status).toBe("READY");
+  });
+
+  it("REQ-ACT-005 AC-136 a host-confirmed pasted (manual) response never makes the source replacement READY", () => {
+    const manualOp = { ...confirmedOp, state: "MANUAL_RESPONSE_CONFIRMED" };
+    const d = evaluateReplacementGate({ ...base, operation: manualOp });
+    expect(d.status).toBe("BLOCKED");
+    expect(unmet({ operation: manualOp })).toEqual(["R3"]);
+    expect(d.blockers.join(" ")).toMatch(/pasted \(manual\) response never leads to source localization/);
   });
 
   it("AC-136 no operation, partial / unknown responses, another diff, stale sources, a disabled writer or no durable records block; superseded read-back/create-only evidence is not required", () => {

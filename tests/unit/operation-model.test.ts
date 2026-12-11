@@ -71,6 +71,27 @@ describe("REQ-REC-007 operation state machine (explicit transitions, evidence, t
     expect(store.transition(c2.operation.operationId, "SUBMISSION_IN_PROGRESS", { kind: "API_AUTHORIZATION_CONSUMED" })).toMatchObject({ ok: false, reason: expect.stringMatching(/never repeated/) as unknown });
   });
 
+  it("REQ-ACT-005 AC-135 a host-confirmed pasted response (MANUAL_RESPONSE_CONFIRMED) never leads to source replacement: no such transition exists and the store refuses it", () => {
+    expect(TRANSITIONS.MANUAL_RESPONSE_CONFIRMED).toEqual([]);
+    expect(allowedTransition("MANUAL_RESPONSE_CONFIRMED", "REPLACEMENT_IN_PROGRESS", { kind: "REPLACEMENT_AUTHORIZATION_CONSUMED" })).toBe(false);
+    // The only way into source replacement is a complete verified DIRECT response.
+    const into = OPERATION_STATES.filter((from) => TRANSITIONS[from].some((r) => r.to === "REPLACEMENT_IN_PROGRESS"));
+    expect(into).toEqual(["DIRECT_RESPONSE_CONFIRMED"]);
+    // The state itself stays (stored records keep parsing) and is not reinterpreted as terminal.
+    expect(OPERATION_STATES).toContain("MANUAL_RESPONSE_CONFIRMED");
+    expect(TERMINAL_STATES.has("MANUAL_RESPONSE_CONFIRMED")).toBe(false);
+
+    const store = createOperationStore({ maxOperations: 4, ttlMs: 60_000 });
+    const c = store.create(identity, { json: "[]", sha256: H, records: expected });
+    if (!c.ok) throw new Error("x");
+    const id = c.operation.operationId;
+    expect(store.transition(id, "EXPORTED", { kind: "EXPORT_OBSERVED" }).ok).toBe(true);
+    expect(store.transition(id, "MANUAL_RESPONSE_CONFIRMED", { kind: "MANUAL_RESPONSE", outcome: "CONFIRMED" }).ok).toBe(true);
+    expect(store.transition(id, "REPLACEMENT_IN_PROGRESS", { kind: "REPLACEMENT_AUTHORIZATION_CONSUMED" })).toMatchObject({ ok: false, reason: expect.stringMatching(/MANUAL_RESPONSE_CONFIRMED → REPLACEMENT_IN_PROGRESS .* not allowed/) as unknown });
+    expect(c.operation.state).toBe("MANUAL_RESPONSE_CONFIRMED");
+    expect(c.operation.history.map((x) => `${x.from}>${x.to}`)).toEqual(["PREPARED>EXPORTED", "EXPORTED>MANUAL_RESPONSE_CONFIRMED"]);
+  });
+
   it("bounded retention: expiry, eviction of terminal operations only, refusal when every operation is in progress", () => {
     let t = 0;
     const store = createOperationStore({ maxOperations: 2, ttlMs: 1_000, now: () => t });
@@ -144,6 +165,14 @@ describe("REQ-REC-010 recovery manifest codec (strict, bounded, checksummed, no 
     expect(parseManifest("x".repeat(MANIFEST_MAX_BYTES + 1))).toMatchObject({ ok: false, reason: "TOO_LARGE" });
     for (const path of ["../outside.vue", "/etc/passwd", "a/./b", "a//b"]) expect(() => serializeManifest({ ...m, files: [{ ...m.files[0] as OperationManifest["files"][number], path }] })).toThrow();
     expect(() => serializeManifest({ ...m, secret: "x" } as unknown as OperationManifest)).toThrow();
+  });
+
+  it("REQ-ACT-005 a stored MANUAL_RESPONSE_CONFIRMED record still parses unchanged and is classified as settled (historical compatibility, nothing resumed)", () => {
+    const manual: OperationManifest = { ...m, state: "MANUAL_RESPONSE_CONFIRMED", inProgress: null, files: [] };
+    expect(parseManifest(serializeManifest(manual))).toEqual({ ok: true, manifest: manual });
+    const backing = new Map<string, string>();
+    createManifestStore(backing, "SIMULATED_DURABLE_TEST").save(manual);
+    expect(classifyStoredManifests(createManifestStore(backing)).map((x) => x.status)).toEqual(["SETTLED"]);
   });
 
   it("classifies interrupted, settled and corrupt records after a simulated restart; nothing is resumed", () => {
