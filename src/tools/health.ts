@@ -110,7 +110,7 @@ export function registerHealthTool(ctx: ToolContext): void {
           `Execution: one-click Send Request ${srcAvailable ? `available (API once + automatic ${policy.sourceWriter} source localization)` : "DISABLED"} · source writer ${srcAvailable ? policy.sourceWriter : policy.sourceWriter === "ATOMIC_SAME_DIRECTORY" ? "REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)" : "DISABLED"} · Git mutation DISABLED`,
           `Owner activation policy: stateDirectory ${policy.stateDirectory}${ctx.stateDir ? " (open)" : ` (${ctx.stateDirProblem ?? "unavailable"})`} · sourceWriter ${policy.sourceWriter}`,
           ...(stored.inProgressTotal || stored.corrupt || stored.problem
-            ? [`Stored operations: ${stored.inProgressTotal} left in progress (${stored.inProgress.map((o) => `${o.operationId} ${o.inProgress} ${o.classification}`).join("; ")})${stored.corrupt ? ` · ${stored.corrupt} unreadable record(s)` : ""}${stored.problem ? ` · ${stored.problem}` : ""} — inspect with localization_inspect_recovery; nothing is resumed automatically (PRODUCTION_ACTIVATION.md §F)`]
+            ? [`Stored operations: ${stored.inProgressTotal} left in progress (${stored.inProgress.map((o) => `${o.operationId} ${o.inProgress} ${o.classification}`).join("; ")})${stored.corrupt ? ` · ${stored.corrupt} unreadable record(s)` : ""}${stored.problem ? ` · ${stored.problem}` : ""} — inspect with localization_inspect_recovery; nothing is resumed automatically (docs/OPERATIONS.md §F)`]
             : []),
           "API connectivity: not checked by health",
         ].join("\n");

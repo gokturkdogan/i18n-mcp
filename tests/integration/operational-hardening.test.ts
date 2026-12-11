@@ -12,7 +12,7 @@ import { call, pipeline } from "../helpers/replace-fixture.js";
 import { snapshotRepo } from "../helpers/temp-repo.js";
 
 /**
- * PHASE 13.3.1 operational hardening: interrupted operations of earlier processes are detected READ-ONLY and block
+ * Operational hardening: interrupted operations of earlier processes are detected READ-ONLY and block
  * Send Request (REQ-REC-017, AC-155); browser launch outcomes are reported precisely without duplicate launches
  * (REQ-UI-020, AC-158). Real server, real loopback review listener, isolated loopback test API, temporary owner state.
  * Nothing here deletes or steals a lock: the only lock removal is the test playing the OWNER's documented manual step.
@@ -108,7 +108,7 @@ describe("REQ-REC-017 interrupted operations of earlier processes (AC-155)", { t
     for (let i = 0; i < 3; i += 1) await f.browser.state(); // polling never resumes anything
     expect(snapshotRepo(f.repo.root)).toEqual(before);
     expect(f.api.requests).toHaveLength(0);
-    // The owner, after inspecting, removes ONLY the lock file (PRODUCTION_ACTIVATION.md §F).
+    // The owner, after inspecting, removes ONLY the lock file (docs/OPERATIONS.md §F).
     writeFileSync(planted.lockPath, ""); // (make sure an empty lock is still UNCERTAIN and blocks)
     expect((await f.browser.state()).structuredContent.directSubmission.reasons.join(" ")).toMatch(/execution lock cannot be evaluated safely \(empty lock file/);
     const { rmSync } = await import("node:fs");

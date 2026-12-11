@@ -24,8 +24,12 @@ node_modules/
 *.key
 *.p12
 
+# Package archives (pnpm pack output; never committed or published from here)
+*.tgz
+
 # Local configuration copies (real config lives in the per-user config directory)
 /localization-mcp.config.json
+/authorized-destinations.json
 /config.local.json
 
 # Local runtime state and diagnostic artifacts (may contain private paths)
@@ -49,6 +53,13 @@ pnpm-debug.log*
 Thumbs.db
 Desktop.ini
 ehthumbs.db
+
+# Personal agent instructions and settings. The shared governance files AGENTS.md,
+# CLAUDE.md and .cursor/rules/project.mdc are tracked and must never be ignored.
+CLAUDE.local.md
+/.claude/settings.local.json
+/.cursor/*
+!/.cursor/rules/
 
 # Editor and IDE files (preserved from the previous template where relevant)
 .vscode/*

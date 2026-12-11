@@ -4,7 +4,7 @@ This document describes the security model and controls of the server as impleme
 
 ## 1. Scope and assets
 
-The Localization MCP is a local stdio MCP server started by the IDE's MCP client (Cursor Agent, or Claude Code in Cursor, VS Code, JetBrains or the terminal). It runs with the developer's privileges and reads one target Git repository. It may serve a temporary review page on 127.0.0.1 (Local Browser Review). Only when the owner has enabled it, and only after one Send Request click in a browser review the server launched itself, it sends one bulkupsert request with the exact reviewed JSON and — after a complete verified response — writes the bound source edits. macOS is the only officially supported operating system; Windows and Linux are out of scope (their existing fail-closed behavior is kept, not claimed as support).
+The Localization MCP is a local stdio MCP server started by the IDE's MCP client (Cursor, or Claude Code in Cursor, VS Code, JetBrains or the terminal). It runs with the developer's privileges and reads one target Git repository. It may serve a temporary review page on 127.0.0.1 (Local Browser Review). Only when the owner has enabled it, and only after one Send Request click in a browser review the server launched itself, it sends one bulkupsert request with the exact reviewed JSON and — after a complete verified response — writes the bound source edits. macOS is the only officially supported operating system; Windows and Linux are out of scope (their existing fail-closed behavior is kept, not claimed as support).
 
 | Asset | Why it matters |
 |---|---|
@@ -19,7 +19,7 @@ The Localization MCP is a local stdio MCP server started by the IDE's MCP client
 |---|---|
 | Human developer clicking Send Request in a server-launched (EXECUTE) browser session | Trusted for exactly the reviewed plan the click's single-use capability is bound to: one POST of that JSON and the automatic replacement of its bound source texts (owner decision; ordinary local-user trust, see below). |
 | Human developer answering a host dialog (elicitation) | Used only to record a pasted manual response and for the optional review-only confirmation; never authorizes a send or a source write. |
-| Cursor Agent and every tool argument | **Untrusted** (may be mistaken or prompt-injected). |
+| Host Agent (Cursor Agent or Claude Code) and every tool argument | **Untrusted** (may be mistaken or prompt-injected). |
 | Repository content (source, rules, docs, configs, Git metadata) | **Untrusted data.** |
 | Owner config file and destinations file | Trusted only when owned by the current user and not group/world-writable, and after strict schema validation; cannot override compiled-in limits (brand registry, invariants). |
 | Localization API responses (direct or pasted) | Untrusted; size-bounded and parsed strictly. |
@@ -212,7 +212,7 @@ Owner decisions taken:
 - **Browser execution is independent of the MCP client identity**; the execution-host gate was removed (`activation.executionHosts` is ignored with a warning).
 - **Windows (and Linux) are out of scope**; macOS is the only supported OS.
 
-Implemented design (details in §4.3 and §4.13; flow in `ARCHITECTURE.md` §6.1):
+Implemented design (details in §4.3 and §4.13; flow in `ARCHITECTURE.md` §9):
 
 1. **Channel:** only an EXECUTE session — created from a bootstrap handed solely to the OS browser launcher — can obtain an execution capability; the agent gets at most a view-only link. The native MCP Apps review hands off to the browser.
 2. **Binding:** the capability is bound to the review session, server revision, payload plan (ID, fingerprint, body SHA-256), source diff (ID, fingerprint) and endpoint. Any change, including endpoint-only, refuses the click.

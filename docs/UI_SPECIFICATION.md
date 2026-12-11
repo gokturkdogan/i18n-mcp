@@ -14,18 +14,11 @@ Implementation:
 
 Tests: `tests/unit/review-view.test.ts`, `tests/unit/page-shared.test.ts`, `tests/unit/browser-bridge.test.ts`, `tests/integration/browser-review.test.ts`, `tests/integration/one-click.test.ts`.
 
-## Screenshots
+## Screenshot
 
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="assets/review-demo.gif" alt="Animated walkthrough of the review" width="210"><br><sub><b>Walkthrough</b></sub></td>
-    <td align="center" width="25%"><img src="assets/review-light.png" alt="Review, light theme" width="210"><br><sub>Light</sub></td>
-    <td align="center" width="25%"><img src="assets/review-dark.png" alt="Review, dark theme" width="210"><br><sub>Dark</sub></td>
-    <td align="center" width="25%"><img src="assets/review-api-response.png" alt="Response checked record by record" width="210"><br><sub>Response check</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="assets/review-light.png" alt="The compact review in the light theme: entries with key, Turkish and English, stores, tags, JSON output with Copy, API settings and Send Request" width="320"></p>
 
-<sub>Real review page and compiled server on a synthetic repository; the API response shown is a synthetic illustration.</sub>
+<sub>The real review page and compiled server on a synthetic repository, with sending turned off. The page follows the OS light/dark theme.</sub>
 
 ## 1. Principles
 
@@ -215,7 +208,7 @@ The remaining host form elicitations (`src/review/confirmation.ts`, `src/tools/e
 | Pasted response (`localization_record_manual_response`) | Operation, payload hash, records, brands, tags, confirmed/missing/mismatched counts | Submitted exactly this exported JSON; the text is that request's response | Records the response; sends nothing; no source change |
 | Review confirmation (`localization_confirm_review`, optional, not used by the view) | Review code, repository/branch, entries (key: TR → EN, first 12), brands with tenant/store, tags, records, body hash prefix, mode and endpoint (not sent here), source-diff summary, PARTIAL warning, dynamic-key risk, upsert notice | Reviewed exactly this plan; reviewed English and key names; PARTIAL acknowledgement when applicable | Review-only (`executionAuthorization: NOT_GRANTED`), bound to the frozen plan's binding digest, in memory, expiring (default 15 min); an answer for a review that changed meanwhile is discarded |
 
-A review confirmation never authorizes an API request or a source write, and Send Request neither requires nor consumes one. Owner activation policy: `docs/PRODUCTION_ACTIVATION.md`.
+A review confirmation never authorizes an API request or a source write, and Send Request neither requires nor consumes one. Owner activation policy: `OPERATIONS.md` §A.
 
 ## 7. Rendering security
 

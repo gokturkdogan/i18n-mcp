@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Document status | Implemented; the Vue/Nuxt support Vue/Nuxt/vue-i18n extensions implemented (automated evidence on synthetic fixtures); owner review pending |
+| Document status | Implemented, including the Vue/Nuxt/vue-i18n extensions (automated evidence on synthetic fixtures); owner review pending |
 | Requirements | REQ-RULE-001…012, REQ-KEY-001…003, REQ-KEY-010…016, AC-022, AC-026…AC-032 |
-| Decisions |; open:, |
+| Open points | Known unsupported patterns (§14) and future responsibilities (§15) |
 
-Authoritative semantics of rules discovery, framework/mechanism discovery, the existing key index, the key conflict checker and repository profiles. Tool shapes: `MCP_TOOL_CONTRACTS.md` Git execution and scope semantics remain in `GIT_SCOPE_POLICY.md`.
+Authoritative semantics of rules discovery, framework/mechanism discovery, the existing key index, the key conflict checker and repository profiles. Tool shapes: `MCP_TOOL_CONTRACTS.md`; Git execution and scope semantics remain in `GIT_SCOPE_POLICY.md`.
 
 ## 1. What repository intelligence does and does not do
 

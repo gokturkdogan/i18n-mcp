@@ -7,7 +7,7 @@
 
 ## 1. Purpose
 
-Define exactly which files and source ranges future localization phases may touch, how that scope is locked into an immutable server-owned snapshot, and how it is revalidated. Enforces INV-003 (no out-of-scope modification) and INV-012 (no Git mutation). The Git scope engine is strictly read-only.
+Define exactly which files and source ranges the later workflow steps (extraction, replacement) may touch, how that scope is locked into an immutable server-owned snapshot, and how it is revalidated. Enforces INV-003 (no out-of-scope modification) and INV-012 (no Git mutation). The Git scope engine is strictly read-only.
 
 ## 2. Three boundaries (REQ-GIT-013)
 
@@ -82,9 +82,9 @@ Remaining limitations: Git still reads the developer's global and system configu
 | Required features | `--attr-source`, `--no-lazy-fetch`, `--no-optional-locks`, `-c` overrides used above, `status --porcelain=v2 -z`, `diff-index --raw -z --find-renames --find-copies`, `check-ignore --stdin -z`, `ls-files -z -v`, `rev-parse --show-object-format --git-path` |
 | Enforcement | Before the first Git call, the runner executes `git version` **with every global hardening option**; an unknown option (exit 129), an unparseable version or a version below the minimum makes every call fail with `GIT_UNSUPPORTED` |
 | Fallback | None — the runner never retries with weaker options |
-| Windows / Linux | Not verified; the minimum and the probe apply unchanged. `O_NOFOLLOW` is unavailable on Windows (see §14) |
+| Windows / Linux | Not supported platforms (macOS only). The code keeps the same minimum and probe there, which is not a support claim. `O_NOFOLLOW` is unavailable on Windows (see §14) |
 
-Lowering the minimum requires running the test suite (including the hostile-configuration tests) on that Git version and recording it here.
+Lowering the minimum requires explicit owner approval, running the test suite (including the hostile-configuration tests) on that Git version and recording it here.
 
 ## 5. Repository states (REQ-GIT-004)
 
@@ -257,7 +257,7 @@ Statuses: `VALID`, `STALE`, `EXPIRED`, `UNKNOWN_SCOPE`, `REPOSITORY_UNAVAILABLE`
 | `gitTimeoutMs` / `maxGitOutputBytes` | 15 s / 32 MiB | `GIT_FAILURE` / `LIMIT_EXCEEDED` |
 | `maxScopes` / `ttlMs` | 16 / 30 min | oldest evicted / `EXPIRED` |
 | `maxConcurrentOperations` | 2 | `SCOPE_BUSY` (retryable) |
-| `maxResponseFiles` | 200 | response lists truncated with explicit `…Truncated: true`, `totals {files, excluded, returnedFiles, returnedExcluded}` and `inventoryComplete: true`; the stored scope is always complete and future phases consume it by `scopeId`, never from a response |
+| `maxResponseFiles` | 200 | response lists truncated with explicit `…Truncated: true`, `totals {files, excluded, returnedFiles, returnedExcluded}` and `inventoryComplete: true`; the stored scope is always complete and later steps consume it by `scopeId`, never from a response |
 
 ## 14. Known limitations
 

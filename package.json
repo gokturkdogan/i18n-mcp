@@ -2,7 +2,7 @@
   "name": "localization-mcp",
   "version": "0.12.0",
   "private": true,
-  "description": "Local stdio MCP server for Cursor that localizes Git-scoped static text changes in Beymen frontend repositories (reviewed JSON export; one-click Send Request with automatic source localization, off by default).",
+  "description": "Local stdio MCP server for Cursor and Claude Code that localizes Git-scoped static text changes in Beymen frontend repositories (reviewed JSON export; one-click Send Request with automatic source localization, off by default).",
   "license": "UNLICENSED",
   "type": "module",
   "main": "dist/index.js",
@@ -14,12 +14,10 @@
     "scripts/activation-config.mjs",
     "scripts/mcp-entry.mjs",
     "integrations/cursor/mcp.example.json",
-    "integrations/claude-code/README.md",
     "localization-mcp.config.example.json",
     "docs/INSTALLATION.md",
-    "docs/QUICK_START.md",
+    "docs/OPERATIONS.md",
     "docs/assets/*.svg",
-    "docs/PRODUCTION_ACTIVATION.md",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {

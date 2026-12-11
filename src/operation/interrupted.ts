@@ -6,7 +6,7 @@ import type { OperationState } from "./model.js";
 import { inspectStateLock, lockName, type StateDirectory } from "./state-dir.js";
 
 /**
- * READ-ONLY detection of execution locks and stored operations left by earlier MCP processes (PRODUCTION_ACTIVATION §F).
+ * READ-ONLY detection of execution locks and stored operations left by earlier MCP processes (docs/OPERATIONS.md §F).
  *
  * Nothing here deletes, steals, expires or replaces a lock, resends a request or resumes a replacement: it only reads the
  * private state directory and reports. Evidence rules:
@@ -105,9 +105,9 @@ export function repositoryBlocker(s: RepositoryExecutionStatus): string | null {
     case "ACTIVE_IN_OTHER_PROCESS":
       return `another localization run holds this repository's execution lock (operation ${s.operationId}, process ${s.pid}, since ${s.since}); wait until it finishes. If no other IDE or Claude Code session is sending, the owner inspects it with localization_inspect_recovery`;
     case "INTERRUPTED":
-      return `an earlier run was interrupted (operation ${s.operationId}${s.record ? `, ${s.record.inProgress === "SUBMISSION" ? "remote outcome unknown" : s.record.inProgress === "REPLACEMENT" ? "source localization interrupted" : s.record.state}` : ""}); its repository lock is kept and nothing is sent until the owner resolves it — localization_inspect_recovery, then PRODUCTION_ACTIVATION.md §F`;
+      return `an earlier run was interrupted (operation ${s.operationId}${s.record ? `, ${s.record.inProgress === "SUBMISSION" ? "remote outcome unknown" : s.record.inProgress === "REPLACEMENT" ? "source localization interrupted" : s.record.state}` : ""}); its repository lock is kept and nothing is sent until the owner resolves it — localization_inspect_recovery, then docs/OPERATIONS.md §F`;
     case "UNCERTAIN":
-      return `the repository's execution lock cannot be evaluated safely (${s.reason}); nothing is sent until the owner inspects it — localization_inspect_recovery${s.operationId ? ` (operation ${s.operationId})` : ""}, then PRODUCTION_ACTIVATION.md §F`;
+      return `the repository's execution lock cannot be evaluated safely (${s.reason}); nothing is sent until the owner inspects it — localization_inspect_recovery${s.operationId ? ` (operation ${s.operationId})` : ""}, then docs/OPERATIONS.md §F`;
   }
 }
 

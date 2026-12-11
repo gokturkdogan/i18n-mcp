@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Document status | extraction accepted within limitations (owner, 2026-12-07); the Vue/Nuxt support Vue SFC adapter implemented (automated evidence on synthetic fixtures); owner review pending |
+| Document status | HTML extraction accepted within its limitations (owner, 2026-12-07); the Vue SFC adapter is implemented with automated evidence on synthetic fixtures; owner review of the Vue part pending |
 | Requirements | REQ-GIT-005…007, REQ-GIT-011, REQ-EXT-001…017, AC-005, AC-037…AC-044, AC-046, AC-047 |
-| Decisions |,,; open:, |
+| Open points | Company-specific requirements in §12 |
 
-Authoritative semantics of extraction. Tool shapes: `MCP_TOOL_CONTRACTS.md` Git scope semantics: `GIT_SCOPE_POLICY.md`; repository profile: `REPOSITORY_INTELLIGENCE.md`.
+Authoritative semantics of extraction. Tool shapes: `MCP_TOOL_CONTRACTS.md`; Git scope semantics: `GIT_SCOPE_POLICY.md`; repository profile: `REPOSITORY_INTELLIGENCE.md`.
 
 ## 1. Scope of extraction
 

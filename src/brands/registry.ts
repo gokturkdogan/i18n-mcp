@@ -1,5 +1,5 @@
 /**
- * Authoritative brand registry (BRAND_REGISTRY.md §2, REQ-BRAND-001…003).
+ * Authoritative brand registry (API_CONTRACT.md §3, REQ-BRAND-001…003).
  *
  * The ONLY definition of brand mappings in the code base: a frozen constant,
  * not configuration, so neither a config file, a tool argument nor the agent

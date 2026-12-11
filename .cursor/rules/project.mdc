@@ -1,0 +1,19 @@
+---
+description: Localization MCP repository governance — read AGENTS.md before planning or editing any file
+globs:
+alwaysApply: true
+---
+
+# Localization MCP — Cursor project rule
+
+Before planning or editing any file in this repository, open and read `AGENTS.md` at the repository root in full (@AGENTS.md). It is the authoritative governance for this repository; this rule is only a summary and does not replace it. Do not assume `AGENTS.md` is already in your context because its name appears here: read it.
+
+Minimum rules that always apply:
+
+- Never send requests to the real company localization API or any company host during development; tests use isolated loopback servers only.
+- Never modify files outside this repository, except isolated temporary test fixtures. Never edit `~/.cursor/mcp.json` or other IDE/agent configuration.
+- Never weaken a security invariant (`INV-…`, `AGENTS.md` §3) and never redesign the architecture without explicit owner approval (`AGENTS.md` §8). On a conflict, stop and ask.
+- No MCP tool or agent action may submit to the localization API or write source files; only the one Send Request click in the server-launched browser review does. Never add a tool, endpoint or bypass that changes this.
+- Run `pnpm check` (typecheck, lint, build, test) before reporting a result, and report the actual outcome.
+- Review and update the affected authoritative documents in `docs/` (ownership table in `CONTRIBUTING.md`) whenever behaviour changes.
+- Do not stage, commit, push or publish unless explicitly asked.

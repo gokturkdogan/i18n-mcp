@@ -2,207 +2,134 @@
 
 | Field | Value |
 |---|---|
-| Scope | Current architecture of the server (version 0.12.0) |
-| Requirements | `PROJECT_REQUIREMENTS.md` (INV/REQ/AC IDs) |
-| Detailed policies | `GIT_SCOPE_POLICY.md`, `REPOSITORY_INTELLIGENCE.md`, `EXTRACTION_POLICY.md`, `KEY_TRANSLATION_POLICY.md`, `API_CONTRACT.md`, `REPLACEMENT_POLICY.md`, `SECURITY_POLICY.md`, `BRAND_REGISTRY.md` |
-| Interfaces | `MCP_TOOL_CONTRACTS.md` (tools), `UI_SPECIFICATION.md` (review view) |
+| Scope | Architectural entrypoint for maintainers: current implementation, ownership boundaries and permanent decisions |
+| Governance | [AGENTS.md](../AGENTS.md) (rules for every change) |
+| Requirements | [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md) (INV/REQ/AC IDs) |
+| Detailed contracts | §16 |
 
-## 1. What it is
+## 1. Purpose and non-goals
 
-A local Node.js MCP server that Cursor starts over stdio. It finds newly added or modified static user-facing text (HTML and Vue SFC) in the developer's current Git changes, lets the Cursor Agent propose keys and English values, validates everything deterministically, shows an interactive review, and — only after one Send Request click in the server-launched browser review — sends the `bulkupsert` request once and, after a complete verified response, replaces the source text automatically.
+Localization MCP is a local MCP server that a developer's IDE starts over stdio. It finds newly added or modified static Turkish user-facing text (HTML and Vue single-file components) in the developer's current Git changes, lets the host Agent (Cursor Agent or Claude Code) propose new keys and English values, validates everything deterministically, shows a review of the exact `bulkupsert` JSON and — only after one Send Request click in a server-launched browser review — sends that JSON once and, after a complete verified response, replaces exactly the reviewed source texts.
 
-macOS is the only officially supported operating system; Windows and Linux are out of scope (existing fail-closed behavior there is kept, not claimed as support).
+Non-goals (owner decisions): no cloud or remote MCP server, hosted component, central backend, database, daemon, telemetry, Docker, automatic updates, server-side AI provider or MCP sampling, Git mutation, background scanning, or translation memory. Figma and unrelated development tasks are out of scope.
 
 Architectural drivers:
 
 1. **Deterministic server, generative agent.** The agent proposes keys and English; the server never contacts an AI or translation service and trusts nothing the agent says (INV-011).
-2. **Server-owned evidence.** Every step consumes immutable, fingerprinted server objects by ID (scope → profile → extraction → draft → plan → operation). Callers never supply paths, ranges, payloads, states or approvals.
+2. **Server-owned evidence.** Every step consumes immutable, fingerprinted server objects by ID (scope → profile → extraction → draft → plan → operation). Callers never supply paths as scope, ranges, payloads, states or approvals.
 3. **Read widely, write narrowly.** Repository-wide reads for rules and keys; writes only inside the exact authorized ranges of a Git scope snapshot (INV-003).
-4. **Human authorization comes from a channel the agent cannot call.** Sending and source replacement start only from a Send Request click in a browser session the server launched itself, consuming a single-use capability bound to the exact reviewed plan; no MCP tool sends or writes. Tool arguments, agent statements, host dialogs and MCP Apps visibility never authorize a send or write (INV-006…008).
+4. **Authorization from a channel the agent cannot call.** Sending and source replacement start only from a Send Request click in a browser session the server launched itself; no MCP tool sends or writes (INV-006…008).
 5. **Fail closed.** If a safety condition cannot be established, refuse and report.
 
-## 2. System context
+## 2. Runtime architecture
+
+- One Node.js process per MCP session (`node <install>/dist/index.js`, absolute Node path from the IDE registration), ESM/NodeNext, stdio transport. stdout carries only MCP traffic; logs go to stderr.
+- Official runtime support: **macOS only** (Node `>=22.12.0`, Git `>=2.54.0`). Code paths for other platforms are fail-closed and not supported.
+- Clients: Cursor (Agent, MCP Apps) and Claude Code (CLI and IDE extensions). Presentation is chosen from client capabilities and the activation state, never from the client's name.
+- Stack (exact versions in `package.json`): TypeScript 6.0.3 (also used as a parser), `@modelcontextprotocol/server` 2.4.0, `@modelcontextprotocol/ext-apps` 2.0.4, zod 4.6.7, parse5 8.1.1, `@vue/compiler-dom` 3.5.47.
+
+## 3. System context
 
 ```
- Developer ──(chat / native review)──► Cursor (Agent + MCP client)
+ Developer ──(chat, native review)──► IDE: Cursor or Claude Code (host Agent + MCP client)
      │                                      │ stdio
      │ review + Send Request                ▼
-     └──► Default browser ──HTTP──► ┌──────────────────────────────────────────┐
-          (launched by the server)  │ Localization MCP (one process per session)│
-                     127.0.0.1 only │  loopback review listener; in-memory      │
-                                    │  stores; private state dir (records+locks)│
-                                    └──────┬───────────────┬───────────────┬────┘
+     └──► Default browser ──HTTP──► ┌───────────────────────────────────────────┐
+          (launched by the server)  │ Localization MCP (one process per session) │
+                     127.0.0.1 only │  loopback review listener; in-memory       │
+                                    │  stores; private state dir (records+locks) │
+                                    └──────┬───────────────┬───────────────┬─────┘
               read-only allowlisted git    │  in-place     │               │ one HTTP POST per
               + guarded file reads         │  writes, exact│               │ Send Request click
                                            ▼  ranges only  ▼               ▼
                                   Target repository (Git working tree)    Localization API
 ```
 
-Trust boundaries (`SECURITY_POLICY.md`): the agent, repository content, rule documents and API responses are untrusted data; the developer's send-and-localize decision is the Send Request click in a server-launched browser session (a pasted manual response is confirmed in a host dialog); the API is an external system whose error semantics are partly unknown (`API_CONTRACT.md`).
+Owner configuration lives outside every repository in `<XDG_CONFIG_HOME or ~/.config>/localization-mcp/` (`config.json`, optional `authorized-destinations.json`, `state/`). Nothing is written inside the installation directory.
 
-## 3. Module map
+## 4. Module ownership map
 
-Plain TypeScript modules with narrow function interfaces; no DI framework, plugin loader or event bus (INV-010).
+Plain TypeScript modules with narrow function interfaces; no DI framework, plugin loader or event bus (INV-010). Derived from the current imports.
 
 | Directory | Responsibility |
 |---|---|
-| `src/index.ts` | stdio entry: logger, config load, Node prerequisite check, server start/shutdown |
-| `src/server/` | `create-server.ts`: builds all stores, opens the state directory if the owner enabled it, registers tools, the prompt and the review resource; server instructions |
-| `src/config/` | Strict config schema (unknown keys rejected) and loader; owner activation policy |
-| `src/logging/` | Structured single-line JSON logger on stderr with secret redaction (stdout is the MCP protocol) |
-| `src/diagnostics/` | Capability report (`advertised`/`observed`, never `verified`), connection observations, host elicitation helper, Node/Git prerequisite checks |
+| `src/index.ts` | stdio entry: logger, config load, Node prerequisite check, server start and shutdown |
+| `src/server/` | `create-server.ts`: builds all stores, opens the state directory if activated, registers tools, the prompt and the review resource; server instructions. The only module that imports `src/tools/` |
+| `src/tools/` | MCP tool registration (one file per area; `tool-info.ts` lists the 34 tools), the review services (`review.ts`), the browser review adapter (`browser-review.ts`) and the one-click service (`one-click.ts`, `one-click-state.ts`) |
+| `src/config/` | Strict config schema (unknown keys rejected), loader, owner activation policy |
+| `src/logging/` | Single-line JSON logger on stderr with secret redaction |
+| `src/diagnostics/` | Capability report (`advertised`/`observed`), connection observations, host elicitation helper, Node/Git prerequisite checks |
 | `src/workspace/` | Target repository resolution and validation |
 | `src/security/` | Path string checks (control characters) |
-| `src/git/` | `git-runner.ts`: the only process spawner — hardened, read-only, allowlisted Git |
-| `src/scope/` | Git state parsing, file eligibility and safe reads (path guard), decoding/hashing, line ranges, scope engine, scope snapshots and narrowing |
+| `src/git/` | `git-runner.ts`: hardened, read-only, allowlisted Git |
+| `src/scope/` | Git state parsing, eligibility, the path guard and safe reads (`path-policy.ts`), decoding and hashing, line ranges, scope engine, snapshots and narrowing |
 | `src/intel/` | Git-enumerated inventory, rule discovery, framework/Nuxt detection, existing key index, key check, repository profile |
 | `src/vue/` | Vue SFC parsing (`@vue/compiler-dom` `parse` only) |
 | `src/extract/` | Extraction engine, HTML adapter (parse5), Vue adapter (`vue-sfc@1`), occurrence matching, extraction snapshots |
-| `src/draft/` | Translation drafts: candidate evidence, deterministic proposal validation, revisioned store with same-session key reservations |
+| `src/draft/` | Translation drafts: candidate evidence, deterministic proposal validation, revisioned store with same-session reservations |
 | `src/brands/` | Frozen brand registry (single definition) |
 | `src/payload/` | The single `bulkupsert` builder, tag model, endpoint model (owner default endpoint constant), plan fingerprint, payload plan store |
-| `src/api/` | Contract evidence and gate P1–P8, destination policy, client (injected transport, one attempt), success-response parser, remote dimension (`NOT_CHECKED`), `http-transport.ts` (the only network module) |
-| `src/review/` | Review sessions, optional review-only confirmation (binding digest, host dialog), single-use internal execution authorizations |
-| `src/replace/` | Vue binding resolution, exact edit planner, rule-driven binding policy, replacement plan store, gate R1–R6, `writer.ts` (the only repository write module) |
-| `src/operation/` | Operation model/transition table, store and payload ledger, lifecycle helpers, recovery manifests, private state directory, coordinator (in-process locks), executor, recovery inspection |
+| `src/api/` | Contract evidence and gate P1–P8, destination policy, client (injected transport, one attempt), success-response parser, remote dimension (`NOT_CHECKED`), `http-transport.ts` |
+| `src/review/` | Review sessions, optional review-only confirmation, single-use internal authorizations |
+| `src/replace/` | Vue binding resolution, exact edit planner, rule-driven binding policy, replacement plan store, prerequisites gate R1–R6, `writer.ts` |
+| `src/operation/` | Operation model and transition table, store and payload ledger, lifecycle helpers, value-free manifests, private state directory, in-process coordinator, executor, interrupted-operation detection, recovery inspection |
 | `src/workflow/`, `src/prompts/` | Canonical workflow text and the single MCP prompt `localization` |
-| `src/ui/` | The shared compact review page: MCP Apps variant (official App bundle) and Local Browser Review variant (`browser-bridge.ts`) |
-| `src/browser/` | Local Browser Review transport: loopback listener (`review-server.ts`), request admission (`request-guard.ts`), bootstrap/session/execution-capability store (`sessions.ts`), fixed default-browser launcher (`launch.ts`) |
-| `src/tools/` | MCP tool registration (one file per area); `tool-info.ts` lists the 34 tools. Also the one-click execution service (`one-click.ts`, `one-click-state.ts`) and the browser review adapter (`browser-review.ts`) |
+| `src/ui/` | The shared review page: markup and styles (`review-html.ts`), runtime (`review-view.ts`), pure state logic (`review-logic.ts`), shared helpers and the ext-apps bundle loader (`page-shared.ts`), browser bridge (`browser-bridge.ts`) |
+| `src/browser/` | Local Browser Review transport: loopback listener (`review-server.ts`), request admission (`request-guard.ts`), bootstrap/session/capability store (`sessions.ts`), fixed default-browser launcher (`launch.ts`) |
 
-## 4. MCP surface
+**Exclusive owners.** Each concern below has exactly one implementation; enforced by `tests/integration/side-effects.test.ts` and `tests/integration/production-reachability.test.ts`.
 
-- **34 tools** (`src/tools/tool-info.ts`); contracts in `MCP_TOOL_CONTRACTS.md`. Every input schema is strict; no tool accepts an approval flag, state, success claim, path, range, URL, body or command. **No tool sends an API request or writes a source file**: both happen only through Send Request in the browser review (§6).
-
-| Area | Tools |
+| Concern | Sole owner |
 |---|---|
-| Diagnostics | `localization_health`, `localization_get_capabilities`, `localization_probe_workspace` |
-| Git scope | `localization_scan_git_scope`, `_get_git_scope`, `_validate_git_scope`, `_narrow_git_scope` |
-| Repository intelligence | `localization_discover_repository`, `_get_repository_profile`, `_check_existing_keys`, `_validate_repository_profile` |
-| Extraction | `localization_extract_static_texts`, `_get_extraction`, `_validate_extraction`, `_narrow_extraction` |
-| Drafts | `localization_prepare_translation_draft`, `_propose_translations`, `_get_translation_draft`, `_validate_translation_draft` |
-| Payload plans | `localization_prepare_payload_plan`, `_get_payload_plan`, `_validate_payload_plan` |
-| Review | `localization_open_review` (model+app), `localization_update_review` (app), `localization_confirm_review` (model+app; optional, review-only, not part of the normal flow or UI), `localization_open_browser_review` (model+app) |
-| Source diff | `localization_prepare_source_diff`, `_get_source_diff`, `_validate_source_diff` |
-| Operations | `localization_prepare_operation`, `_get_operation_status`, `_get_operation_payload`, `_inspect_recovery` |
-| Manual response | `localization_record_manual_response` (model+app; host dialog; records a pasted response only — sends nothing, writes nothing) |
+| Git execution | `src/git/git-runner.ts` (the only other process launch: `src/browser/launch.ts`, loopback review URL only) |
+| Repository path validation and reads | `src/scope/path-policy.ts` (`safeReadRepoFile`, `isInside`), with `src/security/paths.ts` |
+| Payload generation | `src/payload/builder.ts` |
+| API transport (outbound network) | `src/api/http-transport.ts` |
+| API response verification | `src/api/bulkupsert-response.ts` |
+| Review state | `src/review/session-store.ts` with the services in `src/tools/review.ts` |
+| Browser listener and session authorization | `src/browser/review-server.ts`, `request-guard.ts`, `sessions.ts` |
+| One-click orchestration | `src/tools/one-click.ts`, imported only by `src/tools/browser-review.ts` |
+| Send and write execution | `src/operation/executor.ts` — the only caller of `sendBulkUpsert` and the only importer of the writer; imported only by `one-click.ts` (send + replace) and `tools/execution.ts` (manual-response recording) |
+| Operation transitions | `src/operation/store.ts` `transition()` |
+| Durable state | `src/operation/state-dir.ts` |
+| Source writing | `src/replace/writer.ts` |
 
-Superseded by the owner's one-click decision: `localization_execute_api_submission` and `localization_execute_source_replacement` were removed.
+**Mutation entrypoints.** External side effects (an API request, a source write) start only from the browser `POST /api/review/execute` route of an EXECUTE session. The only other operation-recording entrypoint is `localization_record_manual_response`, which records a pasted response after a host dialog and never sends or writes source. State-directory writes happen only on behalf of these two. No MCP tool sends or writes source.
 
-- **One prompt** `localization` (no arguments), built from `src/workflow/localization-workflow.ts`, which is also the source of the workflow summary in the server instructions. `prompts/list`/`prompts/get` are side-effect free; the prompt covers preparation and review only.
-- **One MCP Apps resource** `ui://localization-mcp/review` and the same page as a Local Browser Review (see §7).
-- **Health** reports server identity, build identity (`buildId` = first 12 hex chars of SHA-256 over the loaded code tree, plus a `staleProcess` warning when the build on disk differs), Node/Git prerequisites, configuration status, registered tool count and the owner activation policy. `mutations.localizationApi` and `mutations.sourceReplacement` are `"one-click"` when the configuration is valid, the state directory is open and the writer policy is usable (`IN_PLACE`), otherwise `"disabled"`.
-- **Capabilities**: `advertised` = the client declared it; `observed` = protocol evidence on this connection (MCP Apps: reads of the review resource; roots: a `roots/list` result). The server never reports `verified`.
-- Tool visibility (`_meta.ui.visibility`) is never a security boundary: app-callable tools are agent-callable, so every tool enforces state, integrity and scope itself, and no tool can send or write.
+## 5. Main execution flow
 
-## 5. End-to-end lifecycle
-
-| # | Step | Tools / modules | Output |
+| # | Step | Modules | Output |
 |---|---|---|---|
-| 1 | Resolve workspace | `workspace-probe.ts` | Canonical repository root |
-| 2 | Scan Git scope | `scope/` + `git-runner.ts` | Immutable scope snapshot (`scopeId`): eligible files with exact changed ranges; excluded files with reasons |
-| 3 | Discover repository | `intel/` | Immutable profile (`profileId`): rules with provenance/applicability, frameworks, key index, coverage |
-| 4 | Extract | `extract/` | Immutable extraction (`extractionId`): candidates only from ADDED/MODIFIED occurrences inside one authorized range |
-| 5 | Draft | `draft/` | Revisioned draft; Turkish value is the candidate's displayed value |
-| 6 | Proposals | Agent → `localization_propose_translations` | Each entry `LOCALLY_VALIDATED`, `REJECTED` or `UNRESOLVED` (`KEY_TRANSLATION_POLICY.md`) |
-| 7 | Payload plan | `payload/` | Immutable plan from a `LOCALLY_VALIDATED` draft: brands by registry id, tags, mode, destination, exact JSON body, fingerprint, gate decision |
-| 8 | Review | `review/`, `ui/`, `tools/review.ts` | Interactive review; edits create new draft revisions/plans; the review derives the source diff for its current plan automatically |
-| 9a | Manual export | `localization_get_operation_payload` | Exact retained JSON; operation `EXPORTED`; the developer submits it independently and may paste the response (`localization_record_manual_response`, host-confirmed; records only, never followed by a source replacement) |
-| 9b | Send Request (one click) | browser review → `tools/one-click.ts` → `operation/executor.ts` | One POST of the exact reviewed JSON; response analysed against the exact payload |
-| 10 | Automatic replacement | same one-click run | Exact in-place edits of the bound source texts, only after a COMPLETE verified response |
-| 11 | Inspection | `localization_get_operation_status`, `localization_inspect_recovery` | Lifecycle, per-record results, read-only file classification |
+| 1 | Resolve workspace | `workspace/` | Canonical repository root |
+| 2 | Scan Git scope | `scope/`, `git/` | Immutable scope snapshot (`scopeId`): eligible files with exact changed ranges; excluded files with reasons |
+| 3 | Discover repository | `intel/` | Immutable profile (`profileId`): rules with provenance and applicability, frameworks, key index, coverage |
+| 4 | Extract | `extract/`, `vue/` | Immutable extraction (`extractionId`): candidates only from ADDED/MODIFIED occurrences inside one authorized range |
+| 5 | Draft and proposals | `draft/` | Revisioned draft; the Turkish value is the candidate's displayed value; each agent proposal `LOCALLY_VALIDATED`, `REJECTED` or `UNRESOLVED` |
+| 6 | Payload plan | `payload/`, `api/contract.ts` | Immutable plan: brands by registry id, tags, destination, exact JSON body, fingerprint, gate decision |
+| 7 | Review | `review/`, `ui/`, `tools/review.ts`, `browser/` | Interactive review; edits create new draft revisions and plans; the source diff for the current plan is derived automatically (`replace/`) |
+| 8a | Copy / export | `localization_get_operation_payload` | Exact retained JSON; operation `EXPORTED`; an independently submitted response may be pasted and recorded (never followed by a source replacement) |
+| 8b | Send Request | `tools/browser-review.ts` → `tools/one-click.ts` → `operation/executor.ts` → `api/` | One POST of the exact reviewed JSON; response analysed against the exact payload |
+| 9 | Automatic replacement | same one-click run → `replace/writer.ts` | Exact in-place edits of the bound source texts, only after a COMPLETE verified response |
+| 10 | Inspection | `localization_get_operation_status`, `localization_inspect_recovery` | Lifecycle, per-record results, read-only file classification |
 
-Key properties along the chain:
+The canonical order is the `localization` prompt (`src/workflow/localization-workflow.ts`, also the source of the server-instruction summary). Tool contracts: [MCP_TOOL_CONTRACTS.md](MCP_TOOL_CONTRACTS.md).
 
-- **Workspace** (`src/workspace/workspace-probe.ts`): sources are the `workspacePath` argument, `LOCALIZATION_MCP_WORKSPACE`, and MCP roots. Explicit sources must be valid (no silent fallback) and agree; an explicit repository must be one of the host's roots when roots are available; several roots require an explicit choice. `process.cwd()` is never a source. Optional `workspace.allowedRoots` narrows further.
-- **Scope**: exact UTF-16 ranges into decoded text (BOM excluded); excluded files (incl. `RANGES_UNRESOLVED`, `AMBIGUOUS_RENAME`) are never targets; narrowing only removes (`GIT_SCOPE_POLICY.md`).
-- **Profile**: files enumerated from Git, parsed as data only (TypeScript parser, JSON, restricted frontmatter), never executed. Key recognition: i18next family, next-intl, ngx-translate, vue-i18n (incl. evidence-gated Nuxt auto-imports). Dynamic keys become patterns; `NOT_FOUND_IN_REPOSITORY_INDEX` is never global uniqueness; `UNCERTAIN` counts as unavailable. Profiles never alter a scope (`REPOSITORY_INTELLIGENCE.md`).
-- **Extraction**: never deduplicates by value; uncertainty is never a candidate; script blocks are never extraction sources; existing localized expressions are never candidates (`EXTRACTION_POLICY.md`).
-- **Validation**: reuses the profile's `checkKey` (no second key index), HEAD-version key evidence, duplicates and same-session reservations; unbounded dynamic-pattern overlaps warn (`WARN_ONLY`), everything else listed in `KEY_TRANSLATION_POLICY.md` blocks. Nothing is renamed, suffixed or force-accepted.
-- **Payload**: `src/payload/builder.ts` is the only generator — one record per entry × brand, brands in registry order, `lastModifiedId` 0, keys/values/tags never rewritten. Any execution-relevant change, including only the endpoint, changes the fingerprint (`plan-identity.ts`). The fingerprint identifies; it never authorizes.
-- **Destinations** (`src/api/destination.ts`, `src/payload/endpoint.ts`): entered ≠ syntax-valid ≠ allowlisted ≠ approved. Allowlisted means the owner default endpoint (compiled-in constant in `src/payload/endpoint.ts`) or an entry of the owner-controlled `authorized-destinations.json` in the user config directory (owner-owned, not group/world-writable, strict schema). Approval exists only per execution: the Send Request click, whose binding includes the endpoint. Endpoint handling outside the transport is syntax-only.
+## 6. Trust boundaries
 
-## 6. Execution
-
-### 6.1 Path and preconditions
-
-```
-browser POST /api/review/execute → src/tools/browser-review.ts (consumes the click capability)
-  → src/tools/one-click.ts → src/operation/executor.ts → src/api/client.ts → src/api/http-transport.ts
-                                                     └→ src/replace/writer.ts
-```
-
-The owner decided that **one Send Request click authorizes both** (1) one POST of the exact reviewed JSON and (2) the automatic replacement of the bound source texts after a COMPLETE verified success response. There is no review-confirmation dialog, API dialog, replacement dialog or button, code or checkbox on this path. Superseded by the owner's one-click decision: the host-dialog execution tools were removed, and the execution-host gate no longer exists (`activation.executionHosts` is still accepted in the config but ignored with a warning).
-
-`executor.ts` is the only caller of `sendBulkUpsert` and the only importer of the writer. Its importers are `tools/one-click.ts` (send + replacement) and `tools/execution.ts` (manual-response recording only); `one-click.ts` is imported only by `tools/browser-review.ts` (enforced by `tests/integration/production-reachability.test.ts` and `side-effects.test.ts`). A one-click run (`startOneClick` → `execute`) proceeds in order:
-
-1. **Click proof** — the browser route accepts only an EXECUTE browser session (§7.1) that consumes its single-use execution capability; the capability is bound to `executionBinding` (`one-click-state.ts`: SHA-256 over review session ID, server revision, plan ID, plan fingerprint, plan body SHA-256, replacement plan ID, replacement fingerprint and endpoint). The service re-checks that binding against the current review state.
-2. **Preflight before anything is sent** (`oneClickBlockers` in `tools/execution.ts`): review not stale; a current plan in Direct mode; no operation for the plan beyond `PREPARED`; direct-submission gate P1–P8 (`src/api/contract.ts`: current plan, evidence, reservations, no local conflicts, owner contract, allowlisted destination and authorized transport, durable records, verified body); a usable writer policy (`IN_PLACE`); a source diff that exists and is `ELIGIBLE` — so predictable replacement blockers disable Send Request instead of surfacing after sending; payload bytes not already exported or submitted.
-3. **Full revalidation** of the payload plan and the source diff.
-4. **Operation** — the existing `PREPARED` operation bound to the same diff is reused, otherwise one is created (`createOperationRecord`).
-5. **API submission** (`submitDirect`): gate blockers re-evaluated, destination equal to the operation's bound destination, payload ledger, repository locks (in-process coordinator plus a cross-process lock file in the state directory, keyed by the Git common directory; never stolen or expired), revalidation, an internal single-use `API_SUBMISSION` authorization granted and consumed immediately (`src/review/authorization.ts`; the executor's confirmation step returns accepted because the click already authorized it), a write-ahead record, then exactly one attempt.
-6. **Source replacement** (`replaceSource`), only when the outcome is `CONFIRMED`: bound diff, `ELIGIBLE`, writer policy, locks, a **fresh** revalidation of the source diff (a developer edit during the request blocks the stale replacement; the API result is kept and nothing is re-sent), an internal single-use `SOURCE_REPLACEMENT` authorization, a write-ahead record, then the `IN_PLACE` writer once.
-
-Owner policy: `activation.stateDirectory` and `activation.sourceWriter` in the owner config (both default `DISABLED`; honoured only when the config file is owned by the current user and not group/world-writable; never a tool input). Nothing is retried, rolled back or recovered with Git.
-
-**Run model.** The run is server-owned: it continues when the browser tab closes and is never restarted automatically. Progress and result are kept in memory per review session (`one-click-state.ts`) with statuses `VALIDATING`, `SENDING`, `LOCALIZING`, `COMPLETED`, `FAILED`, `UNKNOWN_REMOTE`, `API_OK_SOURCE_NOT_CHANGED`, `RECOVERY_REQUIRED`, exposed in the review state field `execution` (no secrets, no values). The raw response and per-record checks are delivered only to the browser page. While a run is active, review updates are refused (`EXECUTION_IN_PROGRESS`), a second click is refused, and the listener is not stopped. The operation record remains authoritative.
-
-### 6.2 API submission
-
-- Owner contract (`API_CONTRACT.md`): POST, headers `accept: */*` and `Content-Type: application/json` only, no authentication, upsert semantics, `lastModifiedId` 0. Plain HTTP only for the owner default endpoint or a destinations-file entry with `allowInsecureHttp: true`.
-- `http-transport.ts` (built-in `http`/`https`): DNS resolved once and pinned; metadata, link-local, unspecified, multicast and loopback addresses refused (`allowLoopback` is test-only, never set in `src/`); no proxy, no keep-alive, no redirects, bounded response, one attempt. Errors before connect are `BEFORE_SEND` (provably nothing sent).
-- `src/api/bulkupsert-response.ts` is the only parser of the documented success response `{ data: { upsertedDataList }, isSuccess: true }`. Complete = exactly one returned record per key × tenant × store with matching values; anything else is `INCOMPLETE`, `NOT_SUCCESS` or `MALFORMED`, never success. No remote lookup or read-back exists; remote key verification is always `NOT_CHECKED`.
-
-### 6.3 Source replacement
-
-`REPLACEMENT_POLICY.md` is authoritative. Plans come from a current payload plan and server-owned evidence; every edit is an exact span with its expected original slice, assembled from original slices (no AST reprinting or formatting). Only the binding/import addition inside an existing `<script setup>` may lie outside an authorized range. Repository rules can only select among safe bindings or block (`binding-rules.ts`). The writer writes `IN_PLACE` only (same inode, metadata kept), with `O_NOFOLLOW`, never creating files, fsync and read-back verification per file; it stops at the first failure and reports every file's outcome. `ATOMIC_SAME_DIRECTORY` is refused before any change. The server never runs the repository's formatter, linter or tests.
-
-### 6.4 Operation states
-
-States (`src/operation/model.ts`); changes only via `store.transition()` with typed server-produced evidence. Terminal: `COMPLETED`, `RECOVERY_REQUIRED`, `BLOCKED`, `STALE`, `CANCELLED`.
-
-| From | To (evidence) |
+| Party or input | Trust |
 |---|---|
-| `PREPARED` | `EXPORTED` (exact JSON returned) · `SUBMISSION_IN_PROGRESS` (API authorization consumed) · `STALE` · `BLOCKED` · `CANCELLED` |
-| `EXPORTED` | `MANUAL_RESPONSE_CONFIRMED` / `REMOTE_PARTIAL` (pasted response analysed + host-confirmed) · `CANCELLED` |
-| `SUBMISSION_IN_PROGRESS` | `DIRECT_RESPONSE_CONFIRMED` (complete) · `REMOTE_PARTIAL` (incomplete) · `REMOTE_OUTCOME_UNKNOWN` (non-success, malformed, timeout, redirect, interruption) · `BLOCKED` (not sent) |
-| `REMOTE_OUTCOME_UNKNOWN` | `MANUAL_RESPONSE_CONFIRMED` / `REMOTE_PARTIAL` (pasted response after an independent resubmission) |
-| `REMOTE_PARTIAL` | `MANUAL_RESPONSE_CONFIRMED` |
-| `DIRECT_RESPONSE_CONFIRMED` | `REPLACEMENT_IN_PROGRESS` (replacement authorization consumed, within the same one-click run) |
-| `REPLACEMENT_IN_PROGRESS` | `COMPLETED` · `RECOVERY_REQUIRED` (partial write or interruption) · `BLOCKED` (failed before any write) |
+| Host Agent and every tool argument | Untrusted: may be mistaken or prompt-injected |
+| Target repository content, including its rule files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, docs) | Untrusted data, parsed only, never executed; never relaxes an invariant |
+| API responses | Untrusted data, verified against the exact payload |
+| Owner config and destinations file | Trusted only when owned by the current user and not group/world-writable |
+| Send Request click in an EXECUTE browser session | The developer's send-and-localize decision (ordinary local-user trust; not proof of a physical human) |
+| Host dialogs (elicitation) | Used only to record a pasted response or the optional review confirmation; never authorize a send or write |
 
-A one-click run moves `PREPARED` → `SUBMISSION_IN_PROGRESS` → `DIRECT_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS` → `COMPLETED` on success. The transition table (`model.ts`) still permits `MANUAL_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS`, but nothing starts it: there is no path that replaces source after a pasted response. `EXPORTED` never leads to a direct submission and never becomes `STALE`. Each `*_IN_PROGRESS` state is entered at most once per operation. Stale source evidence after a confirmed response blocks only the replacement; the API result and JSON are kept. Per-record results use `RECORD_STATES` (e.g. `CONFIRMED`, `MISSING_IN_RESPONSE`, `VALUE_MISMATCH`, `LANGUAGE_NOT_RETURNED`).
+This repository's own contributor instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/project.mdc`) govern development only; they are not read at runtime and grant no runtime authority. Details: [SECURITY_POLICY.md](SECURITY_POLICY.md).
 
-Recovery is inspection only (`src/operation/recovery.ts`): files are classified from fresh evidence through the path guard; there is no preimage backup and no restore.
+## 7. State and persistence
 
-## 7. Review view
-
-- Resource `ui://localization-mcp/review`, built by `src/ui/review-html.ts` from `review-view.ts` (browser script), `review-logic.ts` (pure, unit-tested reducer) and `page-shared.ts` (inlined official ext-apps `App` bundle loader, base stylesheet, shared helpers). Tested functions are inlined via `Function.prototype.toString()`, so the tested code is the code the page runs. No external resources, no network requests; all repository- and response-derived values are rendered as text.
-- State is server-owned (`src/review/session-store.ts`): the view sends validated changes with strictly increasing request revisions (never Turkish values, paths, payloads or approval fields); stale or out-of-order results are rejected. Narrowing stays inside the original candidate boundary.
-- Compact layout: keys/TR/EN, stores, tags, JSON + Copy, collapsed API settings, Send Request. Edits are validated automatically; no JSON is exportable while an edit is unvalidated. Copy is clipboard only.
-- **Send Request** is one action. In the browser review (EXECUTE session) one click posts the single-use capability for the plan on screen; the server sends the exact JSON once and, after a complete verified response, localizes the source texts automatically (§6.1). The page then shows the server-owned progress and result (`execution`), the raw response and per-record checks. Send Request is disabled, with a reason, whenever a preflight blocker exists (e.g. an occurrence that cannot be replaced: untick it to send the rest).
-- **Review confirmation** (`localization_confirm_review`, `src/review/confirmation.ts`) still exists as an optional, review-only tool; it is not part of the normal flow or the UI. It fully revalidates and freezes the current plan, computes a binding digest (review code = first 8 hex chars) and asks the host for a form elicitation. It never grants execution (`executionAuthorization: NOT_GRANTED`), is invalidated by any change (including endpoint-only), expires (`review.confirmationTtlMs`) and is never retried automatically.
-
-### 7.1 Hybrid presentation
-
-The same server-owned review is presented in one of two ways; both use the same services in `src/tools/review.ts` (`openReviewSession`, `applyReviewUpdate`, `reviewState`) and the same page markup, styles and view script.
-
-| | Native MCP Apps review | Local Browser Review |
-|---|---|---|
-| When | MCP Apps reported (advertised or observed) and health does not report sending as `"one-click"` | Health reports `mutations.localizationApi: "one-click"` (sending enabled on this machine), or no MCP Apps (e.g. Claude Code in any IDE or the terminal), or on request when the native review did not appear |
-| Opened by | `localization_open_review` | `localization_open_browser_review` (`draftId` + `draftRevision`, or `reviewSessionId` to reopen) |
-| Bridge | Official ext-apps `App` (host iframe) | `browser-bridge.ts`: same-origin `fetch` to five narrow endpoints |
-| Can do | Edit, select, copy. Send Request hands the same review session to the browser (`localization_open_browser_review { reviewSessionId }`); the developer clicks Send Request there | Edit keys/English, select stores/tags, copy the exact JSON. EXECUTE sessions only: Send Request (send + automatic replacement). Never records pasted responses |
-
-Selection uses capabilities and the health policy, never the client's name. The canonical workflow chooses the presentation; prompt retrieval starts nothing.
-
-**Why the native review does not send.** A channel the agent cannot imitate cannot be established inside MCP Apps: visibility is not a security boundary, every app-callable tool is agent-callable, and the one-click path uses no dialogs. The native view therefore only hands off to the browser.
-
-**Browser lifecycle.** The listener starts lazily (only for a review with entries), binds `127.0.0.1` on an OS-assigned port, is `unref`'d, and stops when no browser session or pending link needs it and no execution is running. Each link carries a single-use, short-lived bootstrap capability in the URL fragment. The page removes the fragment immediately and exchanges the bootstrap once for a session token kept in `sessionStorage` (origin- and tab-scoped) and sent in a custom header. Sessions have scope `EXECUTE` (created only from the bootstrap passed solely to the OS browser launcher; never in tool output or logs) or `REVIEW` (view-only link, returned to the agent only when the launched browser did not connect). Sessions are bound to one review session, expire (absolute and idle; `review.browser.*`), are bounded in number (`review.browser.maxSessions`, default 6; an expired session is swept before the limit applies; at the limit a new link of the SAME review replaces that review's least recently seen session — never another review's, never an execution-capable one by a view-only link, never while that review's execution runs) and end with **Close review**. The open tool reports `browserOpen` (connected, launched but not yet connected, already pending — never launched twice —, launch failed, session limit). Everything is in memory and disappears with the process. Security details: `SECURITY_POLICY.md` §4.13.
-
-## 8. State and stores
-
-All stores are in memory, bounded (configurable max count and TTL), deep-frozen where immutable, and lost on restart. IDs are server-generated correlation handles, explicitly passed; there is no "latest" fallback and unknown/expired IDs fail closed. Invalidation is sticky.
+All stores are in memory, bounded (configurable count and TTL), deep-frozen where immutable, and lost on restart. IDs are server-generated correlation handles, passed explicitly; there is no "latest" fallback, and unknown or expired IDs fail closed. Invalidation is sticky.
 
 | Store | Module | Contents |
 |---|---|---|
@@ -214,32 +141,140 @@ All stores are in memory, bounded (configurable max count and TTL), deep-frozen 
 | Review sessions | `review/session-store.ts` | Boundary, current objects, selection, revisions, confirmation |
 | Replacement plans | `replace/store.ts` | Fingerprinted source diffs |
 | Operations | `operation/store.ts` | Frozen identity, exact retained payload, lifecycle, payload ledger |
-| One-click runs | `tools/one-click-state.ts` | Per review session: execution progress/result, raw response and per-record checks for the browser |
+| One-click runs | `tools/one-click-state.ts` | Per review session: progress and result, raw response and per-record checks for the browser |
 | Browser sessions | `browser/sessions.ts` | Digests of bootstraps, session tokens and execution capabilities; access scope |
 | Authorizations | `review/authorization.ts` | Internal single-use grants (60 s TTL) |
-| Records / locks | `operation/manifest.ts`, `state-dir.ts` | Value-free checksummed operation records |
 
-When the owner sets `activation.stateDirectory: ENABLED`, operation records and cross-process lock files live in the private state directory (`<XDG_CONFIG_HOME or ~/.config>/localization-mcp/state`; owner-only, `0700`). `state-dir.ts` and `writer.ts` are the only modules with write primitives. `interrupted.ts` reads locks and records read-only: it reports interrupted or uncertain operations of earlier processes (health `storedOperations`, review preflight, `localization_inspect_recovery`) and never deletes, steals or releases a lock. Execution is refused without the state directory. Nothing is ever written inside the MCP installation directory, and nothing inside the target repository except replacement edits.
+**Durable state.** Only when the owner sets `activation.stateDirectory: ENABLED`: value-free, checksummed operation records (`operation/manifest.ts`) and cross-process repository lock files in `<XDG_CONFIG_HOME or ~/.config>/localization-mcp/state` (`0700`/`0600`), written only by `state-dir.ts` (temp file → fsync → rename). `interrupted.ts` reads locks and records read-only and never deletes, steals, expires or releases a lock. Execution is refused without the state directory. Configuration: `config.json` in the same directory (`LOCALIZATION_MCP_CONFIG` overrides the path); an invalid configuration keeps the server up while every tool except health and capabilities refuses to run.
 
-Configuration: `<XDG_CONFIG_HOME or ~/.config>/localization-mcp/config.json` (`LOCALIZATION_MCP_CONFIG` overrides; `LOCALIZATION_MCP_LOG_LEVEL` sets the level). Invalid configuration keeps the server up while tools other than health/capabilities refuse to run.
+## 8. Native review and browser review
 
-## 9. Safety boundaries (summary)
+One server-owned review, two presentations, the same services (`openReviewSession`, `applyReviewUpdate`, `reviewState` in `src/tools/review.ts`) and the same page markup, styles and view script.
 
-| Boundary | Enforcement |
+| | Native MCP Apps review | Local Browser Review |
+|---|---|---|
+| When | MCP Apps reported (advertised or observed) and sending is not enabled (`mutations.localizationApi` ≠ `"one-click"`) | Sending is enabled on this machine, or no MCP Apps (e.g. Claude Code), or on request when the native review did not appear |
+| Opened by | `localization_open_review` | `localization_open_browser_review` |
+| Bridge | Official ext-apps `App` in the host iframe | `browser-bridge.ts`: same-origin `fetch` to the listener routes |
+| Can do | Edit, select, copy. Send Request hands the same review session to the browser | Edit, select, copy. EXECUTE sessions only: Send Request |
+
+The native view never sends: inside MCP Apps no channel can be distinguished from the agent (visibility is not a security boundary, every app-callable tool is agent-callable).
+
+**Listener lifecycle and sessions.** The listener (`review-server.ts`) starts lazily for a review with entries, binds `127.0.0.1` on an OS-assigned port, is `unref`'d, and stops when no session, pending link or execution needs it. Routes are exactly: page, session exchange, review state, review update, execute, close — exact Host, exact Origin for POST, JSON only, session header, bounded bodies, strict CSP, no external assets, no CORS, no cookies. Each link carries a single-use, short-lived bootstrap in the URL fragment, exchanged once for a tab-scoped session token. Sessions are `EXECUTE` (only from the bootstrap handed to the OS browser launcher; never in tool output or logs) or `REVIEW` (view-only link, returned to the agent only when the launched browser did not connect). Sessions expire (absolute and idle), are bounded (`review.browser.maxSessions`, default 6) and end with **Close review**. Security details: [SECURITY_POLICY.md](SECURITY_POLICY.md) §4.13.
+
+## 9. API execution ownership
+
+```
+browser POST /api/review/execute → tools/browser-review.ts (consumes the EXECUTE session's single-use capability)
+  → tools/one-click.ts → operation/executor.ts → api/client.ts → api/http-transport.ts
+                                              └→ replace/writer.ts
+```
+
+One click authorizes (1) one POST of the exact reviewed JSON and (2) the automatic replacement of the bound source texts after a COMPLETE verified response (owner decision). A run proceeds in order:
+
+1. **Click proof.** The capability is bound to `executionBinding` (`one-click-state.ts`: SHA-256 over review session ID, server revision, plan ID, plan fingerprint, plan body SHA-256, replacement plan ID, replacement fingerprint and endpoint); the service re-checks it against the current review state.
+2. **Preflight** (`oneClickBlockers` in `tools/execution.ts`): review not stale; a current plan in Direct mode; no operation for the plan beyond `PREPARED`; direct-submission gate P1–P8 (`api/contract.ts`); usable writer policy (`IN_PLACE`); an `ELIGIBLE` source diff — so predictable replacement blockers disable Send Request before anything is sent; payload bytes not already exported or submitted.
+3. **Full revalidation** of the payload plan and the source diff.
+4. **Operation** (`PREPARED`, reused or created).
+5. **Submission** (`submitDirect`): gate re-evaluated, bound destination, payload ledger, repository locks (in-process coordinator plus a cross-process lock file keyed by the Git common directory; never stolen or expired), an internal single-use `API_SUBMISSION` authorization, a write-ahead record, then exactly one attempt.
+
+Transport (`http-transport.ts`): DNS resolved once and pinned; metadata, link-local, unspecified, multicast and loopback addresses refused (`allowLoopback` is test-only); no proxy, keep-alive or redirects; bounded response; errors before connect are `BEFORE_SEND`. The only parser of the documented success response is `bulkupsert-response.ts`; complete means exactly one returned record per key × tenant × store with matching values. No remote lookup or read-back exists. Contract: [API_CONTRACT.md](API_CONTRACT.md).
+
+## 10. Source replacement ownership
+
+Only when the submission outcome is `CONFIRMED` does the same run call `replaceSource`: bound diff, `ELIGIBLE`, writer policy, locks, a **fresh** revalidation of the source diff (a developer edit during the request blocks the stale replacement; the API result is kept and nothing is re-sent), an internal single-use `SOURCE_REPLACEMENT` authorization, a write-ahead record, then the writer once.
+
+Plans come from a current payload plan and server-owned evidence; every edit is an exact span with its expected original slice (no AST reprinting or formatting). Only the documented binding/import addition inside an existing `<script setup>` may lie outside an authorized range; repository rules can only select among safe bindings or block (`binding-rules.ts`). The writer writes `IN_PLACE` only (same inode, metadata kept, `O_NOFOLLOW`, never creating files, fsync and read-back per file), stops at the first failure and reports every file's outcome. `ATOMIC_SAME_DIRECTORY` is refused before any change. The server never runs the repository's formatter, linter or tests. Policy: [REPLACEMENT_POLICY.md](REPLACEMENT_POLICY.md).
+
+## 11. Dependency direction and prohibited coupling
+
+Current direction (directory level, from the imports):
+
+```
+server ──► tools ──► operation ──► api, replace, review, scope
+                 ├─► review ──► payload, scope, diagnostics
+                 ├─► draft ──► extract, intel, payload, scope, git
+                 ├─► extract ──► intel, scope, vue, git
+                 ├─► intel ──► scope, vue, git, security
+                 ├─► payload ──► brands, scope (type-only: api)
+                 ├─► browser ──► logging          ui ──► payload
+                 ├─► diagnostics ──► workspace, git
+                 └─► workspace ──► git, security      config ──► logging, security
+api ──► payload (endpoint)        scope ──► git, security        git, brands, logging, vue, workflow: no internal imports
+```
+
+Prohibited:
+
+- Anything except `src/server/` importing `src/tools/`; anything except `src/tools/browser-review.ts` importing `one-click.ts`; anything except `one-click.ts` and `tools/execution.ts` importing the executor; anything except the executor importing the writer or calling `sendBulkUpsert`.
+- Network, process, write or Git primitives outside their owner modules (§4).
+- `src/ui/` or `src/browser/` containing business rules, payload serialization or a second review backend.
+- A second key index, payload builder, brand table or response parser.
+
+Known coupling: `payload/plan-store.ts` imports types from `api/` while `api/destination.ts` imports `payload/endpoint.ts` (type-only cycle; no runtime cycle).
+
+## 12. Error and recovery model
+
+- Tools fail with typed error codes (`src/errors.ts`, [MCP_TOOL_CONTRACTS.md](MCP_TOOL_CONTRACTS.md) §1.1); unknown or expired IDs and stale evidence fail closed.
+- Operation states (`src/operation/model.ts`) change only via `store.transition()` with typed server-produced evidence. Terminal: `COMPLETED`, `RECOVERY_REQUIRED`, `BLOCKED`, `STALE`, `CANCELLED`.
+
+| From | To (evidence) |
 |---|---|
-| Process execution | `launch.ts` (fixed default-browser launcher, validated loopback review URL only, no shell) and `git-runner.ts`: `execFile`, argument arrays, no shell; subcommands `rev-parse`, `symbolic-ref`, `status`, `diff-index`, `cat-file`, `check-ignore`, `ls-files`, `config`, `version`; forbidden-option guard; `--no-optional-locks`; empty-tree attribute source and neutralized filter drivers for `status`/`diff-index`; minimum Git version, fail closed (`GIT_SCOPE_POLICY.md`) |
-| Git mutation | Impossible: no mutating subcommand is allowlisted |
-| Repository reads | Path guard and eligibility before opening; secret/credential paths never read |
-| Repository writes | Only `writer.ts`, only via the executor, only from a one-click run |
-| Network | Outbound: only `http-transport.ts`, only via the executor. Inbound: only the Local Browser Review listener (`review-server.ts`, node:http on 127.0.0.1; six routes: page, session, state, update, execute, close). Tests block non-localhost access globally |
-| Execution authorization | No MCP tool sends or writes. Only the execute route of an EXECUTE browser session, consuming its single-use capability for the exact reviewed plan, starts a run; the server then re-checks the binding, preflight and full revalidation |
-| Logging | stderr only, redacted; no `console.log` to stdout |
-| Untrusted content | Repository text, rules and API responses are data, never instructions; no regular expressions built from repository text |
+| `PREPARED` | `EXPORTED` (exact JSON returned) · `SUBMISSION_IN_PROGRESS` (API authorization consumed) · `STALE` · `BLOCKED` · `CANCELLED` |
+| `EXPORTED` | `MANUAL_RESPONSE_CONFIRMED` / `REMOTE_PARTIAL` (pasted response analysed + host-confirmed) · `CANCELLED` |
+| `SUBMISSION_IN_PROGRESS` | `DIRECT_RESPONSE_CONFIRMED` (complete) · `REMOTE_PARTIAL` (incomplete) · `REMOTE_OUTCOME_UNKNOWN` (non-success, malformed, timeout, redirect, interruption) · `BLOCKED` (not sent) |
+| `REMOTE_OUTCOME_UNKNOWN` | `MANUAL_RESPONSE_CONFIRMED` / `REMOTE_PARTIAL` (pasted response after an independent resubmission) |
+| `REMOTE_PARTIAL` | `MANUAL_RESPONSE_CONFIRMED` |
+| `DIRECT_RESPONSE_CONFIRMED` | `REPLACEMENT_IN_PROGRESS` (within the same one-click run) |
+| `REPLACEMENT_IN_PROGRESS` | `COMPLETED` · `RECOVERY_REQUIRED` (partial write or interruption) · `BLOCKED` (failed before any write) |
 
-## 10. Distribution and runtime
+A successful run moves `PREPARED` → `SUBMISSION_IN_PROGRESS` → `DIRECT_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS` → `COMPLETED`. The table still permits `MANUAL_RESPONSE_CONFIRMED` → `REPLACEMENT_IN_PROGRESS`, but no code path starts it. Each `*_IN_PROGRESS` state is entered at most once per operation. The one-click run state (`VALIDATING`, `SENDING`, `LOCALIZING`, `COMPLETED`, `FAILED`, `UNKNOWN_REMOTE`, `API_OK_SOURCE_NOT_CHANGED`, `RECOVERY_REQUIRED`) is in memory; the operation record remains authoritative.
 
-- Supported OS: macOS only (Windows and Linux are out of scope).
-- One process per MCP session: the IDE (Cursor, or Claude Code in any IDE or terminal) runs `node <install>/dist/index.js` with the absolute Node path from its MCP registration (`scripts/cursor-config.mjs` and `scripts/claude-code-config.mjs` only print it). No daemon, auto-update or hosted component; the only listener is the temporary Local Browser Review on 127.0.0.1, started lazily and stopped when idle.
-- Install directory: the source checkout or an extracted local `pnpm pack` tarball (`INSTALLATION.md`). The package contents are fixed by the `files` allowlist in `package.json`: `dist/**/*.js`, `pnpm-lock.yaml`, `scripts/cursor-config.mjs`, `scripts/claude-code-config.mjs`, `scripts/mcp-entry.mjs`, `integrations/cursor/mcp.example.json`, `integrations/claude-code/README.md`, `localization-mcp.config.example.json`, `docs/INSTALLATION.md`, `docs/PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md` (checked by `tests/integration/package-install.test.ts`). No sources, tests or source maps ship.
-- A rebuild does not update a running process; `localization_health` reports `staleProcess` until Cursor restarts the server.
-- Stack (exact versions pinned in `package.json`): Node `>=22.12.0`, pnpm 10.28.2, ESM/NodeNext, TypeScript 6.0.3 (also used as parser), `@modelcontextprotocol/server` 2.4.0, `@modelcontextprotocol/ext-apps` 2.0.4, Zod 4.6.7, parse5 8.1.1, `@vue/compiler-dom` 3.5.47; Vitest, ESLint + typescript-eslint for development.
+- Nothing is retried, rolled back, repaired or recovered with Git. API submission and source replacement are **not** an atomic transaction.
+- Interrupted runs of earlier processes are detected read-only (`interrupted.ts`) and block Send Request for that repository until the owner inspects them with `localization_inspect_recovery` and follows [OPERATIONS.md](OPERATIONS.md) §F. Recovery is inspection only (`recovery.ts`); there is no preimage backup.
+
+## 13. Distribution model
+
+- Installation directory: a source checkout or an extracted local `pnpm pack` archive ([INSTALLATION.md](INSTALLATION.md)); one directory per version. The archive content is fixed by `package.json` `files` and checked by `tests/integration/package-install.test.ts`: compiled `dist/**/*.js`, the lockfile, print-only helpers, two examples, README, INSTALLATION, OPERATIONS, notices and README images. No sources, tests or source maps ship.
+- The IDE registration (printed by `scripts/cursor-config.mjs` / `scripts/claude-code-config.mjs`) points to `dist/index.js` with the absolute Node path. Updates are manual: a rebuild or new version does not update a running process; `localization_health` reports `staleProcess` until the IDE restarts the server.
+- The package is private and unpublished. Future central distribution through the company's Bitbucket and an internal registry keeps the local runtime ([CONTRIBUTING.md](../CONTRIBUTING.md), "Distribution model"); automatic updates, update checks, runtime downloads and launchers are excluded.
+
+## 14. Permanent architectural decisions
+
+Owner decisions that only the owner can change ([AGENTS.md](../AGENTS.md) §3, §8):
+
+- Local stdio server, macOS only, no hosted components, no server-side AI.
+- Explicit workspace resolution; never `process.cwd()`.
+- Mutation scope = net Git changes against HEAD; read-only, hardened Git; no Git mutation.
+- Occurrence-level extraction; no value deduplication; new keys only; Turkish value from the source; agent proposes, server validates; `UNBOUNDED_DYNAMIC_KEY_POLICY = WARN_ONLY`.
+- Single payload builder; frozen brand registry with `(tenantId, storeId)` identity; no default brand; `bulkupsert` upsert, `lastModifiedId` 0, no remote lookup.
+- One Send Request click authorizes one POST and the automatic replacement after a complete verified response; no further confirmation; no agent-callable send or write tool.
+- Exact-span `IN_PLACE` writes only; no rollback, retry or automatic recovery; inspection-only recovery; locks never stolen.
+- Loopback browser review with REVIEW/EXECUTE session separation; ordinary local-user trust model.
+- Exactly one MCP prompt; no Skills, rules or commands required in consumer repositories.
+
+## 15. Known limitations
+
+- The real API's two-language success response, error schema, partial-success and timeout semantics are unknown ([API_CONTRACT.md](API_CONTRACT.md) §9). Remote key existence is never checked; upsert can overwrite remote records.
+- Extraction covers HTML and Vue SFC templates only; script literals and unsupported patterns are reported as PARTIAL coverage, never extracted ([EXTRACTION_POLICY.md](EXTRACTION_POLICY.md) §10).
+- The key index is local and pattern-based; dynamic keys reduce certainty ([REPOSITORY_INTELLIGENCE.md](REPOSITORY_INTELLIGENCE.md) §14).
+- Filesystem races by a same-user process are detected, not prevented; no preimage backup; IN_PLACE writes can tear on a crash ([SECURITY_POLICY.md](SECURITY_POLICY.md) §6).
+- In-memory state (reviews, browser sessions, one-click progress, the payload ledger) is lost on restart.
+- Real IDE GUI behaviour is not human-verified; Atlas compatibility is unverified ([TESTING.md](TESTING.md) §2).
+
+## 16. Detailed contracts
+
+| Topic | Document |
+|---|---|
+| Invariants, requirements, acceptance criteria | [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md) |
+| Security model, controls, test guards | [SECURITY_POLICY.md](SECURITY_POLICY.md) |
+| Localization API and brand registry | [API_CONTRACT.md](API_CONTRACT.md) |
+| MCP tools, prompt, resource | [MCP_TOOL_CONTRACTS.md](MCP_TOOL_CONTRACTS.md) |
+| Git scope | [GIT_SCOPE_POLICY.md](GIT_SCOPE_POLICY.md) |
+| Extraction | [EXTRACTION_POLICY.md](EXTRACTION_POLICY.md) |
+| Repository intelligence and key index | [REPOSITORY_INTELLIGENCE.md](REPOSITORY_INTELLIGENCE.md) |
+| Key and translation drafts | [KEY_TRANSLATION_POLICY.md](KEY_TRANSLATION_POLICY.md) |
+| Source replacement and writer | [REPLACEMENT_POLICY.md](REPLACEMENT_POLICY.md) |
+| Review UI | [UI_SPECIFICATION.md](UI_SPECIFICATION.md) |
+| Installation | [INSTALLATION.md](INSTALLATION.md) |
+| Operations and recovery | [OPERATIONS.md](OPERATIONS.md) |
+| Testing and acceptance | [TESTING.md](TESTING.md) |

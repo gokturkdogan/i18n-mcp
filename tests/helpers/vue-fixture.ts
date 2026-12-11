@@ -4,7 +4,7 @@ import { fixtureRepo, type FixtureRepo } from "./temp-repo.js";
  * "Lumen Nuxt Shop" — a SYNTHETIC Vue 3 / Nuxt 4 / @nuxtjs/i18n project.
  * Written from scratch for tests: no company source code, no real endpoints, no credentials.
  * Messages are loaded at runtime by a plugin (setLocaleMessage) like an API-driven project; the
- * loader is never executed by the MCP. Also used by docs/MANUAL_SMOKE_TEST.md (scripted copy).
+ * loader is never executed by the MCP. (The manual acceptance fixture in docs/TESTING.md mirrors e2e-fixture.ts, not this one.)
  */
 export const NUXT_BASELINE: Record<string, string> = {
   "package.json": JSON.stringify({ name: "lumen-nuxt-shop", private: true, dependencies: { nuxt: "^4.3.0", vue: "^3.5.27", "@nuxtjs/i18n": "^10.2.1" } }, null, 2) + "\n",

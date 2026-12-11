@@ -18,8 +18,8 @@ function built(input: Parameters<typeof buildBulkUpsertPayload>[0]): BuiltPayloa
 }
 
 describe("REQ-BRAND-001…003 single authoritative brand registry", () => {
-  it("matches BRAND_REGISTRY.md §2 exactly (no duplicate registry)", () => {
-    const doc = readFileSync(resolve(PROJECT_ROOT, "docs/BRAND_REGISTRY.md"), "utf8");
+  it("matches the brand registry table in API_CONTRACT.md §3 exactly (no duplicate registry)", () => {
+    const doc = readFileSync(resolve(PROJECT_ROOT, "docs/API_CONTRACT.md"), "utf8");
     const rows = [...doc.matchAll(/^\| (\d) \| `([a-z-]+)` \| ([^|]+) \| (\d+) \| (\d+) \|$/gm)].map((m) => ({ id: m[2], displayName: (m[3] as string).trim(), tenantId: Number(m[4]), storeId: Number(m[5]) }));
     expect(BRANDS).toEqual(rows);
     expect(Object.isFrozen(BRANDS) && BRANDS.every((b) => Object.isFrozen(b))).toBe(true);

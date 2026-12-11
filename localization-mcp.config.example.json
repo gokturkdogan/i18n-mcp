@@ -13,7 +13,6 @@
   },
   "activation": {
     "stateDirectory": "DISABLED",
-    "sourceWriter": "DISABLED",
-    "executionHosts": []
+    "sourceWriter": "DISABLED"
   }
 }

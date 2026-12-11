@@ -7,6 +7,36 @@
 
 This document is the single source of truth for **what** the system must do. Detailed design lives in the referenced documents; this file deliberately keeps each requirement to one statement to avoid duplication. IDs are stable (tests reference them) and are never renumbered or reused; gaps are retired IDs.
 
+## Navigation
+
+| IDs | Topic | Section |
+|---|---|---|
+| INV-001…012 | Project invariants (override everything else) | §4 |
+| REQ-WS | Workspace resolution | §5.1 |
+| REQ-GIT | Git scope isolation | §5.2 |
+| REQ-RULE | Repository intelligence and rules | §5.3 |
+| REQ-KEY | Existing key index and uniqueness | §5.4 |
+| REQ-EXT | Static text extraction | §5.5 |
+| REQ-TR | Translation and key proposals | §5.6 |
+| REQ-BRAND | Brands | §5.7 |
+| REQ-API | Localization API | §5.8 |
+| REQ-UI, REQ-PRM | Review UI, native prompt | §5.9 |
+| REQ-APR | Approval and execution integrity | §5.10 |
+| REQ-REP | Scoped code replacement | §5.11 |
+| REQ-REC | Partial success, operations and recovery | §5.12 |
+| REQ-PAY | Payload export, tags and endpoint | §5.12a |
+| REQ-SEC | Security | §5.13 |
+| REQ-INS | Installation | §5.13a |
+| REQ-ACT | One-click execution | §5.13b |
+| REQ-NFR | Non-functional | §5.14 |
+| AC-001…158 | System acceptance criteria | §6 |
+
+Acceptance criteria by topic (§6): foundation and cross-cutting safety AC-001…025 · repository intelligence AC-026…032, AC-045, AC-048, AC-049 · payload, tags, endpoint AC-033…036, AC-057…063 · extraction AC-037…047 · drafts AC-050…056, AC-139 · review and confirmation AC-064…075, AC-113, AC-140, AC-141 · source diff and writer AC-076…087, AC-108…110 · operations and recovery AC-089…105, AC-107, AC-155, AC-156 · end-to-end AC-111, AC-112 · packaging and installation AC-114…120, AC-149 · API execution contract AC-122…138 · prompt AC-142 · browser review AC-143…148, AC-157, AC-158 · one-click AC-150…154.
+
+Retired acceptance criteria (never reused): AC-088, AC-090, AC-091, AC-092, AC-106, AC-121, AC-124.
+
+To find the tests for an ID: `grep -rn "AC-150" tests` — test names carry the IDs they verify. When a requirement changes, edit its row in place and keep the ID; when it is removed, delete the row and list the ID as retired here.
+
 ## 1. Provenance labels
 
 | Label | Meaning |
@@ -17,7 +47,7 @@ This document is the single source of truth for **what** the system must do. Det
 
 ## 2. Purpose and scope
 
-**[OWNER]** Localization MCP is a standalone, locally executed MCP server, consumed primarily through Cursor IDE, that — after frontend implementation is complete and on explicit manual invocation — finds newly introduced static Turkish user-facing texts inside the developer's current Git working tree changes, obtains contextual English translations and new repository-compliant keys via the Cursor Agent, lets a human review the exact JSON payload for selected brands, and then does one of two things. Either it exports that JSON, or, on one Send Request click, it submits the JSON once to the existing localization API (`bulkupsert`), records the documented success response as persistence evidence and, after a complete verified response, automatically replaces the static texts with the new keys inside the locked Git scope only.
+**[OWNER]** Localization MCP is a standalone, locally executed MCP server, consumed through supported MCP clients (Cursor and Claude Code), that — after frontend implementation is complete and on explicit manual invocation — finds newly introduced static Turkish user-facing texts inside the developer's current Git working tree changes, obtains contextual English translations and new repository-compliant keys via the Cursor Agent, lets a human review the exact JSON payload for selected brands, and then does one of two things. Either it exports that JSON, or, on one Send Request click, it submits the JSON once to the existing localization API (`bulkupsert`), records the documented success response as persistence evidence and, after a complete verified response, automatically replaces the static texts with the new keys inside the locked Git scope only.
 
 **Supported platform [OWNER]:** macOS is the only officially supported operating system.
 
@@ -56,7 +86,7 @@ Invariants override every other requirement, repository rule, agent instruction 
 | **INV-008** | Replace static source text only after a complete confirmed `bulkupsert` response covers every new key for **every** selected brand. The replacement then runs automatically in the same Send Request operation. Partial, unknown, failed or pasted responses never change source. |
 | **INV-009** | Preserve design, CSS, layout, component behavior, business logic and unrelated source code. |
 | **INV-010** | No speculative architecture, unnecessary abstractions, excessive dependencies or premature optimization. Security, correctness and maintainability take precedence over feature count. |
-| **INV-011** | No separate OpenAI/Anthropic/Google/other paid AI API. Translation and key generation are orchestrated through the Cursor Agent's existing model and validated deterministically by the server. |
+| **INV-011** | No separate OpenAI/Anthropic/Google/other paid AI API. Translation and key generation are orchestrated through the host Agent's existing model (Cursor Agent or Claude Code) and validated deterministically by the server. |
 | **INV-012** | Never execute Git commit, push, stash, reset, checkout, clean, rebase or staging. Preserve the developer's index and working tree changes. |
 
 ## 5. Functional requirements
@@ -123,7 +153,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-KEY-004 | Reject a proposed key if it exists in repository definitions, is used anywhere in the repository, is introduced by other uncommitted changes, duplicates another key in the draft, or is reserved by another active draft. | [OWNER] | KEY_TRANSLATION_POLICY |
 | REQ-KEY-005 | Never reuse an existing key, even when its Turkish or English value is identical. | [OWNER] (INV-004) | KEY_TRANSLATION_POLICY |
 | REQ-KEY-006 | Generate meaningful alternatives from component, feature and context; no arbitrary numeric suffixes or random identifiers unless the repository rules require them. | [OWNER] | KEY_TRANSLATION_POLICY |
-| REQ-KEY-007 | Replicating one logical key across selected brands is intentional and is not a duplicate-key error. | [OWNER] | BRAND_REGISTRY |
+| REQ-KEY-007 | Replicating one logical key across selected brands is intentional and is not a duplicate-key error. | [OWNER] | API_CONTRACT §3 |
 | REQ-KEY-009 | Each independently eligible new occurrence receives its own new key; identical Turkish strings at different eligible locations never automatically share a key. | [OWNER] | KEY_TRANSLATION_POLICY |
 | REQ-KEY-010 | Index current working-tree content (staged, unstaged, untracked included) with per-observation Git-state provenance; static analysis only (no execution or evaluation). | [OWNER] | REPOSITORY_INTELLIGENCE |
 | REQ-KEY-011 | Keep raw and effective namespace-qualified key identity; no case folding, Unicode normalization or prefix removal; report potentially conflicting variants as uncertain. | [OWNER] | REPOSITORY_INTELLIGENCE |
@@ -165,7 +195,7 @@ Format: `ID — statement — label — detailed in`.
 | REQ-TR-001 | Source language `tr`; required target language `en`. | [OWNER] | — |
 | REQ-TR-002 | Preserve the original Turkish source value exactly (no editing; correction is [FUTURE]). | [OWNER] | — |
 | REQ-TR-003 | English translations are contextual, using repository terminology and Beymen e-commerce context. Owner examples are illustrative, not a fixed dictionary. | [OWNER] | KEY_TRANSLATION_POLICY |
-| REQ-TR-004 | Provide the Cursor Agent with a structured translation task containing only necessary candidate context. | [OWNER] | MCP_TOOL_CONTRACTS |
+| REQ-TR-004 | Provide the host Agent with a structured translation task containing only necessary candidate context. | [OWNER] | MCP_TOOL_CONTRACTS |
 | REQ-TR-005 | Validate agent output: candidate identity, exact original Turkish value, non-empty English value, key naming compliance, key uniqueness, required interpolation parameters, placeholder compatibility, formatting requirements. | [OWNER] | KEY_TRANSLATION_POLICY |
 | REQ-TR-006 | Never transmit credentials, unrelated repository content or sensitive configuration to the AI model. | [OWNER] | SECURITY_POLICY |
 | REQ-TR-007 | Proposed keys are validated deterministically against the repository-wide key index (incl. HEAD versions of changed files), the applicable repository naming rules, dynamic key patterns, duplicates within the draft and same-session reservations; known existing keys and rule violations are rejected, local uncertainty is never validated, nothing is renamed or force-accepted. Overlaps with only unbounded dynamic patterns warn visibly (owner policy `WARN_ONLY`). | [OWNER] | KEY_TRANSLATION_POLICY |
@@ -173,15 +203,15 @@ Format: `ID — statement — label — detailed in`.
 | REQ-TR-009 | Drafts are server-owned, immutable, revisioned, bounded and deterministic; only explicit validated proposal revisions exist; stale drafts never become valid again. | [OWNER] | KEY_TRANSLATION_POLICY |
 | REQ-TR-010 | Same-session reservations prevent different candidates or overlapping active drafts of the same repository from claiming the same new key within one MCP process; they are never presented as remote reservations. | [OWNER] | KEY_TRANSLATION_POLICY |
 | REQ-TR-011 | Local key uncertainty is distinguished from remote state; remote existence is NOT_CHECKED and never invented. | [OWNER] | KEY_TRANSLATION_POLICY |
-| REQ-TR-012 | Semantic proposals come from the Cursor Agent through ordinary tool calls; the server contacts no AI provider or translation service and requires no additional AI credential. | [OWNER] | KEY_TRANSLATION_POLICY |
+| REQ-TR-012 | Semantic proposals come from the host Agent (Cursor Agent or Claude Code) through ordinary tool calls; the server contacts no AI provider or translation service and requires no additional AI credential. | [OWNER] | KEY_TRANSLATION_POLICY |
 
 ### 5.7 Brands (REQ-BRAND)
 
 | ID | Requirement | Label | Detail |
 |---|---|---|---|
-| REQ-BRAND-001 | The five brands and mappings are defined exactly as in `BRAND_REGISTRY.md`, in a single typed central registry. | [OWNER] | BRAND_REGISTRY |
-| REQ-BRAND-002 | A brand is identified by internal brand ID and the composite `(tenantId, storeId)` pair; never by `storeId` alone. | [OWNER] | BRAND_REGISTRY |
-| REQ-BRAND-003 | No arbitrary mappings are generated; developers never enter `tenantId`/`storeId`. | [OWNER] | BRAND_REGISTRY |
+| REQ-BRAND-001 | The five brands and mappings are defined exactly as in `API_CONTRACT.md` §3, in a single typed central registry. | [OWNER] | API_CONTRACT §3 |
+| REQ-BRAND-002 | A brand is identified by internal brand ID and the composite `(tenantId, storeId)` pair; never by `storeId` alone. | [OWNER] | API_CONTRACT §3 |
+| REQ-BRAND-003 | No arbitrary mappings are generated; developers never enter `tenantId`/`storeId`. | [OWNER] | API_CONTRACT §3 |
 
 ### 5.8 Localization API (REQ-API)
 
@@ -191,8 +221,8 @@ Format: `ID — statement — label — detailed in`.
 | REQ-API-002 | Request body follows the owner contract (JSON array of `{key, storeId, tenantId, lastModifiedId, tag, values[{value, languageCode}]}`). | [OWNER] | API_CONTRACT |
 | REQ-API-003 | Every record contains exactly one `tr` and one `en` value. | [OWNER] | API_CONTRACT |
 | REQ-API-004 | `lastModifiedId` is `0`; `tag` is the developer-entered, validated tag array (default `["atlas"]`), never inferred. | [OWNER] | API_CONTRACT |
-| REQ-API-005 | Record count = approved logical keys × selected brands. | [OWNER] | BRAND_REGISTRY |
-| REQ-API-006 | Direct submission is unavailable (fail closed) unless the owner activation policy enables durable records and every direct-submission prerequisite (REQ-API-015) is satisfied. | [OWNER] | API_CONTRACT, PRODUCTION_ACTIVATION |
+| REQ-API-005 | Record count = approved logical keys × selected brands. | [OWNER] | API_CONTRACT §3 |
+| REQ-API-006 | Direct submission is unavailable (fail closed) unless the owner activation policy enables durable records and every direct-submission prerequisite (REQ-API-015) is satisfied. | [OWNER] | API_CONTRACT, OPERATIONS |
 | REQ-API-007 | `bulkupsert` upserts (existing remote records with the same key, tenant and store are updated); the review states this next to Send Request. Never send rollback, delete or compensating requests. | [OWNER] (INV-007) | API_CONTRACT |
 | REQ-API-008 | An HTTP 2xx response does not by itself establish success: only the documented success response, matched record by record, does. | [OWNER] | API_CONTRACT |
 | REQ-API-009 | Timeouts and interrupted requests are recorded as unknown outcomes; nothing is ever retried automatically. | [OWNER] | API_CONTRACT |
@@ -282,8 +312,8 @@ Format: `ID — statement — label — detailed in`.
 | REQ-REC-012 | The exact generated JSON stays available for the lifetime of its operation record after export, submission, replacement and partial failures — never regenerated, never replaced, labelled historical, never an authorization; held in bounded memory and never written to disk. | [OWNER] | MCP_TOOL_CONTRACTS |
 | REQ-REC-014 | Payload bytes that were exported or submitted by any operation are never submitted directly again — not through a new operation, a superseding plan or a direct state transition; the guard is bounded and fails closed when full. | [OWNER] | ARCHITECTURE |
 | REQ-REC-015 | The in-progress operation record is saved before any mutation; when it cannot be saved nothing is sent or written; a failed save after a transition is reported on the operation, never thrown over it. | [OWNER] | ARCHITECTURE |
-| REQ-REC-016 | Durable operation metadata and cross-process locks live only in a private owner-local state directory outside every repository (strict schemas, 0700/0600, no values or sources, never an authorization, no automatic expiry of unresolved records or locks), enabled only by the owner activation policy. | [OWNER] | SECURITY_POLICY, PRODUCTION_ACTIVATION |
-| REQ-REC-017 | Interrupted operations of earlier processes are detected READ-ONLY from the owner state directory: a repository execution lock whose recorded process does not exist on this host is INTERRUPTED (never proof that its request was not processed); a lock of a living process is ACTIVE whatever its age (PIDs may be reused); unreadable, malformed, foreign-host or mismatching lock/record evidence is UNCERTAIN. Any held lock disables Send Request in the review preflight with a concise recovery reason; health reports records left in progress; `localization_inspect_recovery` reports stored records of earlier processes and the repository lock. Nothing deletes, steals, expires or replaces a lock, resends a request or resumes a replacement. | [OWNER] | PRODUCTION_ACTIVATION, MCP_TOOL_CONTRACTS, ARCHITECTURE |
+| REQ-REC-016 | Durable operation metadata and cross-process locks live only in a private owner-local state directory outside every repository (strict schemas, 0700/0600, no values or sources, never an authorization, no automatic expiry of unresolved records or locks), enabled only by the owner activation policy. | [OWNER] | SECURITY_POLICY, OPERATIONS |
+| REQ-REC-017 | Interrupted operations of earlier processes are detected READ-ONLY from the owner state directory: a repository execution lock whose recorded process does not exist on this host is INTERRUPTED (never proof that its request was not processed); a lock of a living process is ACTIVE whatever its age (PIDs may be reused); unreadable, malformed, foreign-host or mismatching lock/record evidence is UNCERTAIN. Any held lock disables Send Request in the review preflight with a concise recovery reason; health reports records left in progress; `localization_inspect_recovery` reports stored records of earlier processes and the repository lock. Nothing deletes, steals, expires or replaces a lock, resends a request or resumes a replacement. | [OWNER] | OPERATIONS, MCP_TOOL_CONTRACTS, ARCHITECTURE |
 | REQ-REC-018 | An execution refused before any transport attempt (repository lock not acquired, repeated payload bytes, stale evidence) ends terminally (`BLOCKED` or `STALE`, remote `NOT_SUBMITTED`, no submission) in memory and in its durable record; it is never classified as sent, and a later operation for the same bytes is not refused because of it. | [OWNER] | ARCHITECTURE |
 
 ### 5.12a Payload export, tags and endpoint (REQ-PAY)
@@ -333,10 +363,10 @@ Format: `ID — statement — label — detailed in`.
 | REQ-ACT-001 | Requests follow the owner contract exactly: POST, `accept: */*`, `Content-Type: application/json`, no authentication, the exact immutable JSON from the single builder (`lastModifiedId` 0), to the reviewed allowlisted destination, once; no lookup or read-back request. | [OWNER] | API_CONTRACT |
 | REQ-ACT-002 | Persistence is evidenced only by the documented success response `{ data: { upsertedDataList }, isSuccess: true }`, parsed by one parser and matched record by record (key × tenantId × storeId, TR/EN by languageCode, tag/tags as a set); incomplete, failed, malformed, timed-out or redirected outcomes are PARTIAL/UNKNOWN, never success, never retried; a missing language is a reported coverage limitation. | [OWNER] | API_CONTRACT |
 | REQ-ACT-003 | The real transport is the only network module: built-in http/https, no credentials, pinned DNS, refused metadata/link-local/unspecified/multicast/loopback addresses (loopback test-only), private ranges allowed, no proxy, no redirects, bounded, one attempt. | [OWNER] | SECURITY_POLICY |
-| REQ-ACT-004 | API submission and source replacement happen only inside a one-click Send Request run (REQ-ACT-007), performed by the executor. Each step requires full revalidation, the owner activation policy from the owner config, repository locks, a write-ahead record and a single-use internal authorization of its own purpose. Recording a pasted response (`localization_record_manual_response`) requires a host-confirmed origin statement and sends nothing. Review confirmations, dialog answers, agent statements and tool arguments never authorize. | [OWNER] | PRODUCTION_ACTIVATION |
+| REQ-ACT-004 | API submission and source replacement happen only inside a one-click Send Request run (REQ-ACT-007), performed by the executor. Each step requires full revalidation, the owner activation policy from the owner config, repository locks, a write-ahead record and a single-use internal authorization of its own purpose. Recording a pasted response (`localization_record_manual_response`) requires a host-confirmed origin statement and sends nothing. Review confirmations, dialog answers, agent statements and tool arguments never authorize. | [OWNER] | OPERATIONS |
 | REQ-ACT-005 | Manual export stays independent; a pasted response is validated against the immutable exported payload with the same parser and recorded only after a host-confirmed origin statement (MANUAL_RESPONSE_CONFIRMED); nothing is sent and no source localization follows. | [OWNER] | API_CONTRACT |
-| REQ-ACT-006 | Source replacement requires a complete confirmed response bound to the current exact diff, the owner writer policy (in place; an atomic replace is refused before any change because it could discard file metadata) and durable records; stale sources block it while the API result and JSON are kept; no backups, rollback or Git recovery. | [OWNER] | REPLACEMENT_POLICY, PRODUCTION_ACTIVATION |
-| REQ-ACT-007 | One-click execution (owner decision): one Send Request click on the exact reviewed plan in the execution-capable review authorizes one POST of the exact reviewed JSON and, only after a complete verified response for every record, the automatic localization of exactly the bound source occurrences in the same operation. There is no review, API or replacement dialog, checkbox or one-time code. Before anything is sent, a preflight and full revalidation check the plan, destination, durable records, writer policy and an ELIGIBLE source diff. Predictable replacement blockers therefore keep Send Request disabled instead of surfacing after sending. A NOT_SENT, PARTIAL or UNKNOWN outcome never touches source. Nothing is ever retried or re-sent. The run is server-owned and reports its progress and final result in the review state. This supersedes the execution-host gate (`activation.executionHosts`, now ignored) and the separate host-confirmed execution tools. | [OWNER] | SECURITY_POLICY, PRODUCTION_ACTIVATION |
+| REQ-ACT-006 | Source replacement requires a complete confirmed response bound to the current exact diff, the owner writer policy (in place; an atomic replace is refused before any change because it could discard file metadata) and durable records; stale sources block it while the API result and JSON are kept; no backups, rollback or Git recovery. | [OWNER] | REPLACEMENT_POLICY, OPERATIONS |
+| REQ-ACT-007 | One-click execution (owner decision): one Send Request click on the exact reviewed plan in the execution-capable review authorizes one POST of the exact reviewed JSON and, only after a complete verified response for every record, the automatic localization of exactly the bound source occurrences in the same operation. There is no review, API or replacement dialog, checkbox or one-time code. Before anything is sent, a preflight and full revalidation check the plan, destination, durable records, writer policy and an ELIGIBLE source diff. Predictable replacement blockers therefore keep Send Request disabled instead of surfacing after sending. A NOT_SENT, PARTIAL or UNKNOWN outcome never touches source. Nothing is ever retried or re-sent. The run is server-owned and reports its progress and final result in the review state. This supersedes the execution-host gate (`activation.executionHosts`, now ignored) and the separate host-confirmed execution tools. | [OWNER] | SECURITY_POLICY, OPERATIONS |
 | REQ-ACT-008 | No agent-callable tool sends an API request or writes a source file: sending and source localization are reachable only through Send Request in the browser review. Neither the agent nor any MCP client (for example a Claude Code-like client with auto-accepted form elicitation) can send or write through tool calls or dialog answers. Only the developer's click in the browser can, whichever client opened the review. | [OWNER] | SECURITY_POLICY, MCP_TOOL_CONTRACTS |
 
 ### 5.14 Non-functional (REQ-NFR)

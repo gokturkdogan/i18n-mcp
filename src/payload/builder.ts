@@ -4,7 +4,7 @@ import { validateTags, type TagRejection } from "./tags.js";
 
 /**
  * Deterministic, side-effect-free `bulkupsert` payload builder
- * (API_CONTRACT.md, BRAND_REGISTRY.md). The ONLY payload generator: payload
+ * (API_CONTRACT.md §2–§3). The ONLY payload generator: payload
  * plans, the review and the API client all use its output.
  *
  * - one record per (logical entry × selected brand); entries in input order,

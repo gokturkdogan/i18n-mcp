@@ -1,60 +1,49 @@
-<p align="center">
-  <img src="docs/assets/hero.svg" alt="Localization MCP — static Turkish text in your Git changes becomes a localized expression with a new key and an English translation" width="100%">
-</p>
+# Localization MCP
 
-<p align="center"><b>Localize the static text you just wrote — without leaving Cursor.</b></p>
+Localization MCP is a local MCP server for frontend developers. It finds newly added or modified static Turkish text (HTML and Vue single-file components) in your current Git changes, lets your IDE's agent propose new localization keys and English translations, validates them, and shows a review of the exact `bulkupsert` JSON. One **Send Request** click sends that JSON once and, after a verified response, replaces exactly the reviewed texts in your source files.
 
-<p align="center">
-  <img src="docs/assets/features.svg" alt="Only your changes · Follows your repo · Server-validated · You decide" width="100%">
-</p>
+**Who it is for:** developers of the company's frontend repositories who use Cursor or Claude Code. Nothing has to be added to those repositories.
 
-## How it works
+**Supported:** macOS only · Node.js ≥ 22.12 · Git ≥ 2.54.0 · pnpm 10.28.2 · Cursor (Agent, MCP Apps) and Claude Code (CLI, or the extension in Cursor, VS Code or JetBrains).
 
 <p align="center">
   <img src="docs/assets/workflow.svg" alt="Scan, discover, extract, propose, validate, review, then one Send Request click that sends and localizes automatically" width="100%">
 </p>
 
-## The review
+## How it works
 
-Compact review of keys, Turkish/English, stores, tags and the exact JSON, with one Send Request.
+1. You write Turkish static text and leave it uncommitted.
+2. You run the `localization` prompt (or ask *"Localize my current Git changes and open the Localization Review."*).
+3. The agent proposes keys and English values through the server's tools; the server validates every key against your repository's rules and existing keys and never changes the Turkish text.
+4. The review shows keys, Turkish and English, stores, tags and the exact JSON. You can copy the JSON at any time.
+5. After a one-time activation, **Send Request** in the browser review sends the exact JSON once, checks the response record by record and, only after a complete success, localizes the reviewed source texts. Nothing is retried; if the response is not a complete success, your files are not changed. Git is never touched.
 
-## One click, safely
-
-<p align="center">
-  <img src="docs/assets/safety.svg" alt="Exact JSON → one Send Request click → one POST → complete response check → automatic source localization; off until the one-time activation" width="100%">
-</p>
-
-## Architecture
+No agent tool can send the request or edit your files: only the Send Request click in the review the server opened in your browser can. The server runs locally over stdio; there is no hosted service, database or extra AI provider.
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Cursor ↔ stdio ↔ Localization MCP server → target repository, owner config, localization API" width="100%">
+  <img src="docs/assets/architecture.svg" alt="The IDE talks to the local Localization MCP server over stdio; the server reads the target repository with read-only Git and, only after activation and one Send Request click, sends one bulkupsert request and writes exact source spans" width="100%">
 </p>
 
-## Quick start
-
-Developers install the packaged `.tgz` (no clone, no build): **[docs/QUICK_START.md](docs/QUICK_START.md)**. From a source checkout:
+## Getting started
 
 ```bash
-pnpm install --frozen-lockfile && pnpm build
-node scripts/cursor-config.mjs   # prints the Cursor entry — writes nothing
+node scripts/cursor-config.mjs        # Cursor: prints the ~/.cursor/mcp.json entry (writes nothing)
+node scripts/claude-code-config.mjs   # Claude Code: prints one `claude mcp add` command (writes nothing)
+node scripts/activation-config.mjs    # optional, once per Mac: enables Send Request (prints the commands)
 ```
 
-Merge the printed entry into `~/.cursor/mcp.json` → restart Cursor (⌘Q) → *“Call localization_health”* → then use the **`localization`** prompt in your frontend repository.
+Register the server, fully restart your IDE, ask the agent to *"Call localization_health"*, then run the `localization` prompt in your frontend repository. Step-by-step instructions, including package installation, upgrade and uninstall: **[docs/INSTALLATION.md](docs/INSTALLATION.md)**. Activation, troubleshooting and recovery: **[docs/OPERATIONS.md](docs/OPERATIONS.md)**.
 
-**Claude Code** (Cursor, VS Code, JetBrains, terminal): `node scripts/claude-code-config.mjs` prints one `claude mcp add --scope user …` command → run it → type `/` and pick the `localization` prompt.
+## Documentation
 
-**One-click sending** (once per Mac): `node scripts/activation-config.mjs` → run the printed commands → restart. Then **Send Request** in the review (opened in your browser) sends the exact JSON once and localizes the source texts automatically after a verified response.
-
-<sub>macOS only · Node.js ≥ 22.12 · pnpm 10.28.2 · Git ≥ 2.54.0 · Details: <a href="docs/INSTALLATION.md">INSTALLATION</a> · Owner policy: <a href="docs/PRODUCTION_ACTIVATION.md">PRODUCTION_ACTIVATION</a></sub>
-
-<details>
-<summary><b>Documentation</b> (in the repository; the installed package contains QUICK_START, INSTALLATION and PRODUCTION_ACTIVATION)</summary>
+The installed package contains this README, `docs/INSTALLATION.md`, `docs/OPERATIONS.md` and `THIRD_PARTY_NOTICES.md`. Everything else is in the source repository:
 
 | | |
 |---|---|
-| Setup | [QUICK_START](docs/QUICK_START.md) · [INSTALLATION](docs/INSTALLATION.md) · [OWNER_ACCEPTANCE](docs/OWNER_ACCEPTANCE.md) · [MANUAL_SMOKE_TEST](docs/MANUAL_SMOKE_TEST.md) · [PRODUCTION_ACTIVATION](docs/PRODUCTION_ACTIVATION.md) |
-| Design | [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROJECT_REQUIREMENTS](docs/PROJECT_REQUIREMENTS.md) · [SECURITY_POLICY](docs/SECURITY_POLICY.md) |
-| Policies | [GIT_SCOPE](docs/GIT_SCOPE_POLICY.md) · [EXTRACTION](docs/EXTRACTION_POLICY.md) · [REPOSITORY_INTELLIGENCE](docs/REPOSITORY_INTELLIGENCE.md) · [KEY_TRANSLATION](docs/KEY_TRANSLATION_POLICY.md) · [REPLACEMENT](docs/REPLACEMENT_POLICY.md) |
-| Interfaces | [MCP_TOOL_CONTRACTS](docs/MCP_TOOL_CONTRACTS.md) · [UI_SPECIFICATION](docs/UI_SPECIFICATION.md) (with review screenshots) · [API_CONTRACT](docs/API_CONTRACT.md) · [BRAND_REGISTRY](docs/BRAND_REGISTRY.md) |
-| Contributing | [CLAUDE.md](CLAUDE.md) — run `pnpm check` before every change |
-</details>
+| Contributing | `AGENTS.md` (engineering governance for humans and agents) · `CONTRIBUTING.md` · `SECURITY.md` · `CHANGELOG.md` |
+| Design | `docs/ARCHITECTURE.md` · `docs/PROJECT_REQUIREMENTS.md` · `docs/SECURITY_POLICY.md` |
+| Policies | `docs/GIT_SCOPE_POLICY.md` · `docs/EXTRACTION_POLICY.md` · `docs/REPOSITORY_INTELLIGENCE.md` · `docs/KEY_TRANSLATION_POLICY.md` · `docs/REPLACEMENT_POLICY.md` |
+| Interfaces | `docs/MCP_TOOL_CONTRACTS.md` · `docs/UI_SPECIFICATION.md` · `docs/API_CONTRACT.md` (incl. the brand registry) |
+| Verification | `docs/TESTING.md` |
+
+Localization MCP is internal software (`UNLICENSED`, private, not published). Third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

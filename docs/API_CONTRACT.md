@@ -85,9 +85,39 @@ Generation rules:
 - Rejected (reported, not repaired): control or invisible-format characters (incl. U+FEFF), a tag containing whitespace or a comma, more than 100 characters, more than 20 tags, input text over 2 000 characters.
 - At least one tag is required (a local product rule, not a known API requirement).
 
-## 3. Brands
+## 3. Brands (brand registry) [OWNER]
 
-Brands come only from the frozen registry `src/brands/registry.ts` (documented in `BRAND_REGISTRY.md`). They are selected by `brandId`; `tenantId` and `storeId` are taken from the registry and never accepted as tool input. A brand is identified by the pair `(tenantId, storeId)`, never by `storeId` alone. There is no default brand.
+The five brands below are the complete, authoritative set. No brand may be added, removed or remapped without an owner decision. The runtime values live only in the frozen constant `BRANDS` in `src/brands/registry.ts` (the diagnostic views reuse the same object); `tests/unit/payload-model.test.ts` compares it with this table, so code and document cannot drift.
+
+| Order | Brand ID | Display name | tenantId | storeId |
+|---:|---|---|---:|---:|
+| 1 | `beymen` | Beymen | 1 | 1 |
+| 2 | `beymen-club` | Beymen Club | 1 | 2 |
+| 3 | `beymen-beauty` | Beymen Beauty | 1 | 6 |
+| 4 | `network` | Network | 2 | 3 |
+| 5 | `divarese` | Divarese | 2 | 1 |
+
+"Order" is the display and payload order (the owner's listing order) [PROVISIONAL].
+
+**Identity rules** (REQ-BRAND-001…003):
+
+- Internal identity: `brandId` (unique, stable). API identity: the composite pair `(tenantId, storeId)`.
+- **`storeId` alone is never an identifier.** `beymen` and `divarese` both have `storeId = 1`, under tenants `1` and `2`. Any lookup, deduplication, verification or reporting keyed by `storeId` alone is a defect.
+- Brands are selected by `brandId` only; `tenantId` and `storeId` are taken from the registry and never accepted as tool input or entered by developers. Mappings are never generated or inferred. The registry is a typed constant in source, not runtime configuration, so neither a config file nor the agent can alter it. There is no default brand.
+- Tests enforce: five entries; unique `brandId`s; unique `(tenantId, storeId)` pairs; exact values as above.
+
+**Multi-brand expansion.** Each approved logical key produces exactly one record per selected brand, each with both `tr` and `en` values. Replicating one logical key across brands is intentional and not a duplicate-key error (REQ-KEY-007); duplicate detection applies to `(key, tenantId, storeId)` within the payload and to `key` across different candidates.
+
+| Quantity | Formula |
+|---|---|
+| Selected brand count | `B` |
+| New logical key count | `K` |
+| Total request records | `K × B` (REQ-API-005) |
+| Total language values | `K × B × 2` |
+
+Examples: `K = 3, B = 1` → 3 records, 6 values. `K = 3, B = 5` → 15 records, 30 values. `B = 0` → submission disabled. These counts are shown in the review (REQ-UI-003).
+
+**Verification granularity.** A logical key counts as created only when its record is verified for **every** selected `(tenantId, storeId)` pair (INV-008); per-brand results are reported individually.
 
 ## 4. Semantics
 
@@ -165,7 +195,7 @@ A payload plan may be offered for direct submission (`READY`) only when every pr
 
 ### 7.2 Execution
 
-Direct submission happens only through **Send Request** in the browser review (one-click; `ARCHITECTURE.md` §6.1, `SECURITY_POLICY.md` §4.3). No MCP tool sends a request. The click consumes a single-use capability bound to the exact reviewed plan (plan ID, fingerprint, body SHA-256), source diff and endpoint; the server then re-checks that binding, runs the preflight (including gate P1–P8 and the replacement prerequisites, so predictable replacement blockers disable Send Request before anything is sent), fully revalidates, and the executor applies the owner activation policy, repository locks, an internal single-use `API_SUBMISSION` authorization and a write-ahead record before sending the exact retained body once. No dialog is shown: the owner decided that the click authorizes the request. Only `src/operation/executor.ts` calls `sendBulkUpsert`. After a `CONFIRMED` outcome the same run replaces the bound source texts automatically (`REPLACEMENT_POLICY.md` §13).
+Direct submission happens only through **Send Request** in the browser review (one-click; `ARCHITECTURE.md` §9, `SECURITY_POLICY.md` §4.3). No MCP tool sends a request. The click consumes a single-use capability bound to the exact reviewed plan (plan ID, fingerprint, body SHA-256), source diff and endpoint; the server then re-checks that binding, runs the preflight (including gate P1–P8 and the replacement prerequisites, so predictable replacement blockers disable Send Request before anything is sent), fully revalidates, and the executor applies the owner activation policy, repository locks, an internal single-use `API_SUBMISSION` authorization and a write-ahead record before sending the exact retained body once. No dialog is shown: the owner decided that the click authorizes the request. Only `src/operation/executor.ts` calls `sendBulkUpsert`. After a `CONFIRMED` outcome the same run replaces the bound source texts automatically (`REPLACEMENT_POLICY.md` §13).
 
 **Payload ledger** (`src/operation/store.ts`): the SHA-256 of every payload body that any operation exported or submitted is recorded in a bounded ledger that outlives operation expiry. A direct submission of bytes already exported (they may have been submitted manually) or submitted is refused, also for a new operation or a superseding plan with an identical body. A full ledger refuses every submission. Each operation can enter submission at most once. The ledger is memory-only and does not survive a restart.
 

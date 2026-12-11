@@ -4,19 +4,19 @@
 |---|---|
 | Document status | Implemented (automated evidence on synthetic fixtures); owner review pending |
 | Requirements | REQ-KEY-004…007, REQ-KEY-009, REQ-TR-001…012, AC-050…AC-056 |
-| Decisions |; open:,, (remote uniqueness), (Atlas verification, deferred by the owner) |
+| Open points | Remote key uniqueness (not checkable; see §7); Atlas verification (deferred by the owner) |
 
-Authoritative semantics of translation drafts: turning a VALID server-owned extraction into **provisional, locally validated** `{ key, tr, en }` entries. Tool shapes: `MCP_TOOL_CONTRACTS.md` Extraction: `EXTRACTION_POLICY.md`; key index and rules: `REPOSITORY_INTELLIGENCE.md`; payload: `API_CONTRACT.md` / `src/payload/builder.ts`.
+Authoritative semantics of translation drafts: turning a VALID server-owned extraction into **provisional, locally validated** `{ key, tr, en }` entries. Tool shapes: `MCP_TOOL_CONTRACTS.md`; extraction: `EXTRACTION_POLICY.md`; key index and rules: `REPOSITORY_INTELLIGENCE.md`; payload: `API_CONTRACT.md` / `src/payload/builder.ts`.
 
 ## 1. Division of responsibility
 
 | Concern | Owner |
 |---|---|
-| Meaningful key names, feature namespace choice, natural English translation in UI context | **Cursor Agent** (the user's normal Cursor model, through ordinary tool calls). No MCP sampling, no AI-provider API, no API key, no translation service. The MCP server never contacts an AI provider. |
+| Meaningful key names, feature namespace choice, natural English translation in UI context | **Host Agent** (Cursor Agent or Claude Code, with the model the user configured there, through ordinary tool calls). No MCP sampling, no AI-provider API, no API key, no translation service. The MCP server never contacts an AI provider. |
 | Candidate identity and inventory, authoritative Turkish value, repository identity, Git scope, rules, existing-key conflicts, dynamic-key uncertainty, duplicates, same-session reservations, draft validity, payload compatibility | **MCP server** (deterministic) |
 | Linguistic quality, semantic naming fit, partial-coverage acknowledgement, approval | **Human reviewer**; never the Agent, never a tool argument |
 
-The Agent is never the authority for source eligibility, key availability or authorization. Using the Cursor Agent means candidate context is processed by whatever model provider the user configured in Cursor; the MCP does not claim otherwise.
+The Agent is never the authority for source eligibility, key availability or authorization. Using the host Agent means candidate context is processed by whatever model provider the user configured in that client; the MCP does not claim otherwise.
 
 ## 2. Workflow
 

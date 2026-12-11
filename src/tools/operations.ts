@@ -304,7 +304,7 @@ export function registerOperationTools(ctx: ToolContext): void {
         const stored = ctx.stateDir && found.reason !== "MALFORMED_ID" ? storedRecord(ctx.manifestStore, args.operationId) : { found: false as const };
         if (!stored.found) requireOperation(ctx, args.operationId);
         if (stored.found && !stored.ok) {
-          const notes = [`The stored record of operation ${args.operationId} is unreadable (${stored.reason}); it is never trusted. Inspect the state directory by hand (PRODUCTION_ACTIVATION.md §F).`];
+          const notes = [`The stored record of operation ${args.operationId} is unreadable (${stored.reason}); it is never trusted. Inspect the state directory by hand (docs/OPERATIONS.md §F).`];
           return textAndStructured(`Recovery inspection (read-only): stored record ${args.operationId} is CORRUPT (${stored.reason}).`, { operation: null, storedRecord: null, repositoryLock: null, files: [], summary: {}, manualInterventionRequired: true, automaticRecovery: "NOT_AVAILABLE" as const, notes });
         }
         const m = (stored as { manifest: OperationManifest }).manifest;
@@ -315,7 +315,7 @@ export function registerOperationTools(ctx: ToolContext): void {
         const notes = [
           `Stored record of an earlier server process: ${record.interpretation}.`,
           lock.operationId === m.operationId && lock.status === "INTERRUPTED"
-            ? `Its repository lock (${lock.lockFile}) is kept until the owner resolves the operation (PRODUCTION_ACTIVATION.md §F); nothing deletes it automatically.`
+            ? `Its repository lock (${lock.lockFile}) is kept until the owner resolves the operation (docs/OPERATIONS.md §F); nothing deletes it automatically.`
             : `Repository lock: ${lock.status}${lock.operationId && lock.operationId !== m.operationId ? ` (held by operation ${lock.operationId})` : ""}.`,
           ...r.notes,
         ];

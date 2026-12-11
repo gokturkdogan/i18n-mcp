@@ -14,7 +14,7 @@ import { looksUninterpolated, WORKSPACE_ENV } from "../workspace/workspace-probe
  *   unknown     — no basis to decide
  *
  * "verified" is NEVER set by the server. Verification means a human performed
- * the manual Cursor test (docs/MANUAL_SMOKE_TEST.md).
+ * the manual IDE test (docs/TESTING.md).
  */
 
 export type EvidenceStatus = "unsupported" | "advertised" | "observed" | "unknown";
@@ -42,7 +42,7 @@ export interface CapabilityReportInput {
   tools: ToolInfo[];
 }
 
-const VERIFY_NOTE = "Server-side evidence only. Verification is a manual test in Cursor (docs/MANUAL_SMOKE_TEST.md).";
+const VERIFY_NOTE = "Server-side evidence only. Verification is a manual test in the IDE (docs/TESTING.md).";
 
 function entry(advertised: boolean | null, observed: string | null, note: string): CapabilityEntry {
   const status: EvidenceStatus = advertised === null ? "unknown" : !advertised ? (observed ? "observed" : "unsupported") : observed ? "observed" : "advertised";
