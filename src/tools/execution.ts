@@ -5,6 +5,7 @@ import { API_CONTRACT_EVIDENCE, evaluateExecutionGate } from "../api/contract.js
 import { evaluateDestination, loadDestinationPolicy } from "../api/destination.js";
 import { LocalizationMcpError } from "../errors.js";
 import { operationSummary } from "../operation/lifecycle.js";
+import { repositoryBlocker, repositoryExecutionStatus } from "../operation/interrupted.js";
 import { RECORD_STATES, RESPONSE_CONFIRMED_STATES } from "../operation/model.js";
 import { recordManualResponse, type Confirmation, type ExecutionEnv } from "../operation/executor.js";
 import type { LocalizationOperation } from "../operation/store.js";
@@ -78,7 +79,11 @@ export function oneClickBlockers(ctx: ToolContext, i: { stale: boolean; plan: Pa
   if (!i.plan) return ["no current payload plan"];
   if (i.plan.workflowMode !== "DIRECT_API_SUBMISSION") return ["Manual Export mode: select Direct API Submission to send"];
   if (i.currentOperation && i.currentOperation.state !== "PREPARED") return [`the operation for this payload is ${i.currentOperation.state}: a payload is sent at most once`];
-  const blockers = [...directSubmissionGate(ctx, i.plan, { planCurrent: true, evidenceValid: true }).blockers];
+  const blockers: string[] = [];
+  // Read-only: an execution lock held by a running or interrupted run (this or an earlier process) blocks sending.
+  const repository = repositoryBlocker(repositoryExecutionStatus(executionEnv(ctx), i.plan.repository.commonDir));
+  if (repository) blockers.push(repository);
+  blockers.push(...directSubmissionGate(ctx, i.plan, { planCurrent: true, evidenceValid: true }).blockers);
   const writer = writerPolicyUsable(activationPolicy(ctx).sourceWriter);
   if (!writer.ok) blockers.push(`source writer: ${writer.detail}`);
   if (!i.replacement) blockers.push(`source replacement not available: ${i.replacementIssues[0] ?? "no source diff for this payload"}`);

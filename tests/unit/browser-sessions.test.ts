@@ -112,3 +112,76 @@ describe("REQ-SEC-014 Local Browser Review sessions (AC-146)", () => {
     expect(s.consumeCapability(exec.token, "garbage", "plan-A")).toEqual({ ok: false, reason: "MALFORMED" });
   });
 });
+
+describe("REQ-UI-019 browser session lifecycle (AC-157)", () => {
+  const ok = (r: ReturnType<ReturnType<typeof createBrowserSessions>["exchange"]>) => {
+    if (!r.ok) throw new Error(r.reason);
+    return r;
+  };
+
+  it("AC-157 Close Review frees its place at once; expired sessions are swept before the limit is applied", () => {
+    const { s, advance } = store();
+    const a = ok(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER).bootstrap));
+    ok(s.exchange(s.issueBootstrap("r2", Number.MAX_SAFE_INTEGER).bootstrap));
+    expect(s.admission("r3", "EXECUTE")).toEqual({ ok: false, active: 2, max: 2 });
+    expect(s.exchange(s.issueBootstrap("r3", Number.MAX_SAFE_INTEGER).bootstrap)).toEqual({ ok: false, reason: "LIMIT" });
+    expect(s.revoke(a.token)).toBe(true);
+    expect(s.admission("r3", "EXECUTE")).toEqual({ ok: true });
+    ok(s.exchange(s.issueBootstrap("r3", Number.MAX_SAFE_INTEGER).bootstrap));
+    advance(120_001); // idle expiry of every session
+    expect(s.admission("r4", "REVIEW")).toEqual({ ok: true });
+    expect(s.activeSessions()).toBe(0);
+  });
+
+  it("AC-157 at the limit a new link of the SAME review replaces that review's least recently seen session; other reviews' sessions are never revoked to make room", () => {
+    const { s, advance } = store({ maxSessions: 3 });
+    const old = ok(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    advance(1_000);
+    const newer = ok(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    const other = ok(s.exchange(s.issueBootstrap("r2", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    advance(1_000);
+    s.authenticate(newer.token);
+    expect(s.issueCapability(old.token, "plan", 60_000)).not.toBeNull();
+    // A third review cannot take a place: nobody else is revoked.
+    expect(s.exchange(s.issueBootstrap("r3", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap)).toEqual({ ok: false, reason: "LIMIT" });
+    // Reopening review r1 replaces r1's least recently seen session (old), never r2's.
+    const reopened = ok(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    expect(reopened.superseded).toBe(old.session.handle);
+    expect(s.authenticate(old.token)).toEqual({ ok: false, reason: "UNKNOWN" });
+    expect(s.consumeCapability(old.token, "x".repeat(43), "plan")).toEqual({ ok: false, reason: "NOT_EXECUTE_SESSION" });
+    expect(s.authenticate(newer.token).ok).toBe(true);
+    expect(s.authenticate(other.token).ok).toBe(true);
+  });
+
+  it("AC-157 no authority escalation and no interruption: a view-only link never replaces an execution-capable session, keeps its own REVIEW scope, and a review whose execution is running is never superseded", () => {
+    const { s } = store({ maxSessions: 2 });
+    const exec = ok(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    ok(s.exchange(s.issueBootstrap("r2", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap));
+    expect(s.admission("r1", "REVIEW")).toMatchObject({ ok: false });
+    expect(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "REVIEW").bootstrap)).toEqual({ ok: false, reason: "LIMIT" });
+    expect(s.authenticate(exec.token).ok).toBe(true);
+    // Running execution of r1: even a new EXECUTE link of r1 does not replace its session.
+    const running = (id: string) => id === "r1";
+    expect(s.admission("r1", "EXECUTE", running)).toMatchObject({ ok: false });
+    expect(s.exchange(s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE").bootstrap, running)).toEqual({ ok: false, reason: "LIMIT" });
+    expect(s.authenticate(exec.token).ok).toBe(true);
+    // A view-only session replaced by a view-only link stays view-only (scope comes only from the new link).
+    const { s: t } = store({ maxSessions: 1 });
+    ok(t.exchange(t.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "REVIEW").bootstrap));
+    const view2 = ok(t.exchange(t.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "REVIEW").bootstrap));
+    expect(view2.session.scope).toBe("REVIEW");
+    expect(t.issueCapability(view2.token, "plan", 60_000)).toBeNull();
+  });
+
+  it("AC-157 a launched link stays pending until its browser connects or it expires", () => {
+    const { s, advance } = store();
+    const b = s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE");
+    expect(s.pendingBootstrap(b.digest)).toBe(true);
+    ok(s.exchange(b.bootstrap));
+    expect(s.pendingBootstrap(b.digest)).toBe(false);
+    const c = s.issueBootstrap("r1", Number.MAX_SAFE_INTEGER, "EXECUTE");
+    advance(60_001);
+    expect(s.pendingBootstrap(c.digest)).toBe(false);
+  });
+});
+

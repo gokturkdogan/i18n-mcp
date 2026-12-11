@@ -3,7 +3,10 @@ import { currentBuildStatus } from "../build-info.js";
 import { gitPrerequisite, nodePrerequisite } from "../diagnostics/prerequisites.js";
 import { GIT_MUTATION, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from "../version.js";
 import { writerPolicyUsable } from "../replace/prerequisites.js";
+import { storedOperationsReport } from "../operation/interrupted.js";
+import { OPERATION_STATES } from "../operation/model.js";
 import { activationPolicy, guarded, textAndStructured, type ToolContext } from "./context.js";
+import { executionEnv } from "./execution.js";
 
 export const HEALTH_TOOL = "localization_health";
 
@@ -27,6 +30,15 @@ const HealthOutput = z.object({
   }),
   activation: z.object({ stateDirectory: z.enum(["DISABLED", "ENABLED"]), stateDirectoryStatus: z.string(), sourceWriter: z.enum(["DISABLED", "IN_PLACE", "ATOMIC_SAME_DIRECTORY"]) }),
   apiConnectivity: z.object({ status: z.literal("not-checked"), reason: z.string() }),
+  storedOperations: z
+    .object({
+      available: z.boolean(),
+      inProgressTotal: z.int(),
+      inProgress: z.array(z.object({ operationId: z.string(), repositoryName: z.string(), inProgress: z.enum(["SUBMISSION", "REPLACEMENT"]), state: z.enum(OPERATION_STATES), updatedAt: z.string(), classification: z.enum(["ACTIVE_IN_THIS_SERVER", "ACTIVE_IN_OTHER_PROCESS", "INTERRUPTED", "UNCERTAIN", "UNRESOLVED_LOCK_RELEASED"]) })),
+      corrupt: z.int(),
+      problem: z.string().nullable(),
+    })
+    .describe("Read-only: operation records left in progress in the owner state directory (earlier or other server processes) and unreadable records. Nothing is resumed, resent or unlocked automatically."),
   prerequisites: z.object({
     node: z.object({ version: z.string(), minimum: z.string(), status: z.enum(["SUPPORTED", "UNSUPPORTED"]) }),
     git: z.object({ version: z.string().nullable(), minimum: z.string(), status: z.enum(["SUPPORTED", "UNSUPPORTED", "UNAVAILABLE"]), detail: z.string() }),
@@ -67,6 +79,7 @@ export function registerHealthTool(ctx: ToolContext): void {
         const writer = writerPolicyUsable(policy.sourceWriter);
         const srcAvailable = apiAvailable && writer.ok;
         const build = currentBuildStatus();
+        const stored = storedOperationsReport(executionEnv(ctx));
         const structured: z.infer<typeof HealthOutput> = {
           server: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
           transport: "stdio",
@@ -81,6 +94,7 @@ export function registerHealthTool(ctx: ToolContext): void {
             status: "not-checked",
             reason: "Health never contacts the API. The endpoint is reached only by Send Request in the browser review (VPN required for the internal endpoint).",
           },
+          storedOperations: stored,
           prerequisites: { node, git },
           build: { version: SERVER_VERSION, ...build, registeredToolCount: ctx.registeredTools.length },
         };
@@ -95,6 +109,9 @@ export function registerHealthTool(ctx: ToolContext): void {
           `Configuration: ${structured.configuration.status}${cfg.ok ? (cfg.warnings.length ? ` — WARNING: ${cfg.warnings.join(" ")}` : "") : ` — ${cfg.error.message}`}`,
           `Execution: one-click Send Request ${srcAvailable ? `available (API once + automatic ${policy.sourceWriter} source localization)` : "DISABLED"} · source writer ${srcAvailable ? policy.sourceWriter : policy.sourceWriter === "ATOMIC_SAME_DIRECTORY" ? "REFUSED (ATOMIC_SAME_DIRECTORY cannot preserve file metadata; use IN_PLACE)" : "DISABLED"} · Git mutation DISABLED`,
           `Owner activation policy: stateDirectory ${policy.stateDirectory}${ctx.stateDir ? " (open)" : ` (${ctx.stateDirProblem ?? "unavailable"})`} · sourceWriter ${policy.sourceWriter}`,
+          ...(stored.inProgressTotal || stored.corrupt || stored.problem
+            ? [`Stored operations: ${stored.inProgressTotal} left in progress (${stored.inProgress.map((o) => `${o.operationId} ${o.inProgress} ${o.classification}`).join("; ")})${stored.corrupt ? ` · ${stored.corrupt} unreadable record(s)` : ""}${stored.problem ? ` · ${stored.problem}` : ""} — inspect with localization_inspect_recovery; nothing is resumed automatically (PRODUCTION_ACTIVATION.md §F)`]
+            : []),
           "API connectivity: not checked by health",
         ].join("\n");
         return textAndStructured(text, structured);

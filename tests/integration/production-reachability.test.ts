@@ -65,7 +65,8 @@ describe("Production reachability of the compiled server", { timeout: 60_000 }, 
     // The executor: the one-click Send Request service (send + automatic replacement) and the manual-response tool.
     expect(importersOf("operation/executor.js")).toEqual(["tools/execution.js", "tools/one-click.js"]);
     expect(importersOf("tools/one-click.js")).toEqual(["tools/browser-review.js"]);
-    expect(importersOf("operation/state-dir.js")).toEqual(["operation/executor.js", "server/create-server.js"]);
+    // interrupted.js reads locks only (lock inspection); the side-effect test pins its exact read-only import.
+    expect(importersOf("operation/state-dir.js")).toEqual(["operation/executor.js", "operation/interrupted.js", "server/create-server.js"]);
     // The Local Browser Review listener is started only by its tool adapter; the launcher only by the server wiring.
     expect(importersOf("browser/review-server.js")).toEqual(["tools/browser-review.js"]);
     expect(importersOf("browser/launch.js")).toEqual(["server/create-server.js"]);

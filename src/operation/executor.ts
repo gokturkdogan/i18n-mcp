@@ -102,14 +102,21 @@ export async function submitDirect(env: ExecutionEnv, operationId: string, a: Di
   const prior = env.store.payloadUse(op.payload.sha256);
   if (prior.exportedBy.length || prior.submittedBy.length) {
     env.store.transition(operationId, "BLOCKED", { kind: "BLOCKED_REASON", reasons: [`these exact payload bytes were already ${prior.submittedBy.length ? "submitted" : "exported (possibly submitted manually)"} by operation ${[...prior.submittedBy, ...prior.exportedBy][0] ?? ""}: never submitted directly again`] });
+    finalSave(env, op);
     return { ok: false, reason: "accidental repeated submission refused: these exact bytes were already exported or submitted" };
   }
   const held = lock(env, op, "API_SUBMISSION");
-  if (!held.ok) return held;
+  if (!held.ok) {
+    // Refused before any transport attempt: the operation is terminally BLOCKED (never sent), also in its durable record.
+    env.store.transition(operationId, "BLOCKED", { kind: "BLOCKED_REASON", reasons: [`not sent: ${held.reason}`] });
+    finalSave(env, op);
+    return held;
+  }
   try {
     const stale = await a.revalidate();
     if (stale.length) {
       env.store.transition(operationId, "STALE", { kind: "EVIDENCE_STALE", reasons: stale });
+      finalSave(env, op);
       return { ok: false, reason: `evidence changed: ${stale.join("; ")}` };
     }
     const c = await a.confirm();

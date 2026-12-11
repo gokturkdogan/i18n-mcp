@@ -18,6 +18,7 @@
     "localization-mcp.config.example.json",
     "docs/INSTALLATION.md",
     "docs/QUICK_START.md",
+    "docs/assets/*.svg",
     "docs/PRODUCTION_ACTIVATION.md",
     "THIRD_PARTY_NOTICES.md"
   ],

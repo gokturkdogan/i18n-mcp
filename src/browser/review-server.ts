@@ -35,6 +35,8 @@ export interface BrowserReviewBackend {
   execute(caller: BrowserCaller, body: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
   /** True while a server-owned execution is running (the listener is then never stopped). */
   busy(): boolean;
+  /** True while this review's execution is running (its browser sessions are never superseded then). */
+  reviewBusy(reviewSessionId: string): boolean;
 }
 
 export interface ReviewServerOptions {
@@ -56,6 +58,7 @@ export interface ReviewServer {
 }
 
 const SESSION_HEADER = "x-lmcp-session";
+export const LIMIT_MESSAGE = "Too many browser reviews are open. Press Close review in a review tab you no longer need (a tab closed without it frees its place after 20 idle minutes by default), then ask the agent to open this review again.";
 const DEFAULT_MAX_BODY = 256 * 1024;
 
 class HttpError extends Error {
@@ -146,12 +149,13 @@ export async function startReviewServer(options: ReviewServerOptions): Promise<R
     }
     if (admission.route === "SESSION") {
       const body = (await readJson(req, 4096)) as { bootstrap?: unknown };
-      const r = sessions.exchange(body && typeof body === "object" ? body.bootstrap : undefined);
+      const r = sessions.exchange(body && typeof body === "object" ? body.bootstrap : undefined, (id) => backend.reviewBusy(id));
       if (!r.ok) {
         logger.info("browser review link refused", { reason: r.reason });
-        sendJson(res, r.reason === "LIMIT" ? 429 : 401, errorBody(r.reason === "LIMIT" ? "Too many open browser reviews; close one first." : "This review link has expired or was already used. Ask the agent to open the browser review again."));
+        sendJson(res, r.reason === "LIMIT" ? 429 : 401, errorBody(r.reason === "LIMIT" ? LIMIT_MESSAGE : "This review link has expired or was already used. Ask the agent to open the browser review again."));
         return;
       }
+      if (r.superseded) logger.info("browser review session superseded by a new link of the same review", { session: r.superseded });
       logger.info("browser review connected", { session: r.session.handle, reviewSessionId: r.session.reviewSessionId });
       sendJson(res, 200, { sessionToken: r.token, expiresAt: new Date(r.session.expiresAt).toISOString() });
       return;

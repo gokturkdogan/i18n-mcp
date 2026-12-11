@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createBrowserSessions, type AccessScope, type BrowserSessions } from "../browser/sessions.js";
-import { startReviewServer, type BrowserCaller, type BrowserReviewBackend, type ReviewServer } from "../browser/review-server.js";
+import { LIMIT_MESSAGE, startReviewServer, type BrowserCaller, type BrowserReviewBackend, type ReviewServer } from "../browser/review-server.js";
 import type { LaunchResult } from "../browser/launch.js";
 import { LocalizationMcpError, toToolErrorResult } from "../errors.js";
 import { buildBrowserReviewHtml, BROWSER_REVIEW_NOTICE } from "../ui/review-html.js";
@@ -28,11 +28,15 @@ export interface BrowserReviewRuntime {
   sessions: BrowserSessions | null;
   server: ReviewServer | null;
   starting: Promise<ReviewServer> | null;
+  /** Review session → digest of the last send-capable link handed to the OS launcher (to avoid duplicate launches). */
+  launches: Map<string, string>;
 }
 
 export function createBrowserReviewRuntime(): BrowserReviewRuntime {
-  return { sessions: null, server: null, starting: null };
+  return { sessions: null, server: null, starting: null, launches: new Map() };
 }
+
+export const BROWSER_OPEN_STATES = ["CONNECTED", "LAUNCHED_AWAITING_CONNECTION", "LAUNCH_ALREADY_PENDING", "LAUNCH_FAILED", "SESSION_LIMIT", "NOT_REQUESTED"] as const;
 
 /** Browser presentation of the server-owned state for one browser session's access scope. */
 export function forBrowser(st: ReviewState, scope: AccessScope): ReviewState {
@@ -100,6 +104,7 @@ function backendFor(ctx: ToolContext, sessions: BrowserSessions): BrowserReviewB
       return Promise.resolve({ status: 202, body: { accepted: true } });
     },
     busy: () => [...ctx.oneClickRuns.values()].some((r) => isRunning(r.view)),
+    reviewBusy: (reviewSessionId) => isRunning(ctx.oneClickRuns.get(reviewSessionId)?.view),
   };
 }
 
@@ -135,6 +140,11 @@ const Out = z.object({
   sendFromBrowser: z.boolean().describe("True when the browser that the server launched can use Send Request (its link never appears in tool output)."),
   listener: z.object({ address: z.literal("127.0.0.1"), port: z.int() }),
   launch: z.object({ requested: z.boolean(), status: z.enum(["STARTED", "FAILED", "REFUSED", "NOT_REQUESTED"]), detail: z.string() }),
+  browserOpen: z
+    .enum(BROWSER_OPEN_STATES)
+    .describe(
+      "CONNECTED: the launched browser exchanged its link. LAUNCHED_AWAITING_CONNECTION: the launcher succeeded but the browser has not connected yet (it may still be starting; NOT a failure — the opened tab can still send). LAUNCH_ALREADY_PENDING: an earlier launch for this review is still pending, so no second tab was launched. LAUNCH_FAILED: the launcher itself failed. SESSION_LIMIT: too many browser reviews are open; nothing was launched. NOT_REQUESTED: openBrowser was false.",
+    ),
   browserConnected: z.boolean().describe("True only when the launched browser exchanged its link with the server; it does not prove that a human is looking at it."),
   url: z.string().nullable().describe("VIEW-ONLY review URL: single use, short-lived; edit and copy, never send. Returned when the launched browser did not connect; null when it connected."),
   linkExpiresAt: z.string().nullable(),
@@ -146,7 +156,7 @@ export function registerBrowserReviewTool(ctx: ToolContext): void {
     {
       title: "Open localization review in the browser",
       description:
-        "Opens the server-owned compact review in the developer's default browser (temporary listener on 127.0.0.1): for hosts without MCP Apps, when the native review did not appear, and for sending. Pass draftId + draftRevision of the LOCALLY_VALIDATED draft for a new review, or reviewSessionId to reopen an existing review (also used by the native review's Send Request). In the browser that the server opens, the developer edits, selects stores/tags, copies the JSON and clicks Send Request once: the server sends the exact JSON and localizes the source texts automatically after a complete verified response. This tool itself sends nothing and writes nothing; if the browser does not connect it returns a VIEW-ONLY link.",
+        "Opens the server-owned compact review in the developer's default browser (temporary listener on 127.0.0.1): for hosts without MCP Apps, when the native review did not appear, and for sending. Pass draftId + draftRevision of the LOCALLY_VALIDATED draft for a new review, or reviewSessionId to reopen an existing review (also used by the native review's Send Request). In the browser that the server opens, the developer edits, selects stores/tags, copies the JSON and clicks Send Request once: the server sends the exact JSON and localizes the source texts automatically after a complete verified response. This tool itself sends nothing and writes nothing. browserOpen says whether the browser connected, was launched but has not connected yet (it may still be starting — not a failure, and no second tab is launched for it), or could not be launched; when it did not connect, a VIEW-ONLY link is returned.",
       inputSchema: z.strictObject({
         draftId: Id.optional(),
         draftRevision: z.int().min(1).max(1_000_000).optional(),
@@ -168,36 +178,63 @@ export function registerBrowserReviewTool(ctx: ToolContext): void {
         if (st.stale) throw new LocalizationMcpError("REVIEW_STALE", "The review is stale; prepare a new draft from fresh evidence.");
         if (st.entries.length === 0) throw new LocalizationMcpError("NO_ELIGIBLE_OCCURRENCES", "The review has no localization entries; no browser review was started.");
         const { server, sessions } = await ensureServer(ctx);
+        const rt = ctx.browserReview;
+        const id = st.reviewSessionId;
         const expiry = Date.parse(st.expiresAt);
+        const protect = (reviewSessionId: string) => isRunning(ctx.oneClickRuns.get(reviewSessionId)?.view);
         let launch: LaunchResult | { status: "NOT_REQUESTED"; detail: string } = { status: "NOT_REQUESTED", detail: "openBrowser was false" };
+        let browserOpen: (typeof BROWSER_OPEN_STATES)[number] = "NOT_REQUESTED";
         let connected = false;
         if (args.openBrowser) {
-          // The send-capable link goes ONLY to the operating system's browser launcher, never into tool output or logs.
-          const exec = sessions.issueBootstrap(st.reviewSessionId, expiry, "EXECUTE");
-          const waiting = sessions.waitForExchange(exec.digest, CONNECT_WAIT_MS);
-          launch = await ctx.browserLauncher(server.reviewUrl(exec.bootstrap), server.port);
-          connected = launch.status === "STARTED" ? await waiting : false;
+          const pending = rt.launches.get(id);
+          if (pending && sessions.pendingBootstrap(pending)) {
+            // The browser launched earlier for this review has not connected yet: never launch a second tab for it.
+            launch = { status: "NOT_REQUESTED", detail: "a browser launch for this review is still pending; it was not launched again" };
+            connected = await sessions.waitForExchange(pending, CONNECT_WAIT_MS);
+            browserOpen = connected ? "CONNECTED" : "LAUNCH_ALREADY_PENDING";
+          } else if (!sessions.admission(id, "EXECUTE", protect).ok) {
+            browserOpen = "SESSION_LIMIT";
+          } else {
+            // The send-capable link goes ONLY to the operating system's browser launcher, never into tool output or logs.
+            const exec = sessions.issueBootstrap(id, expiry, "EXECUTE");
+            rt.launches.set(id, exec.digest);
+            const waiting = sessions.waitForExchange(exec.digest, CONNECT_WAIT_MS);
+            launch = await ctx.browserLauncher(server.reviewUrl(exec.bootstrap), server.port);
+            if (launch.status === "STARTED") {
+              connected = await waiting;
+              browserOpen = connected ? "CONNECTED" : "LAUNCHED_AWAITING_CONNECTION";
+            } else {
+              rt.launches.delete(id);
+              browserOpen = "LAUNCH_FAILED";
+            }
+          }
         }
-        // Fallback for the agent to show: a separate VIEW-ONLY URL; edit and copy, it can never send.
-        const view = connected ? null : sessions.issueBootstrap(st.reviewSessionId, expiry, "REVIEW");
+        // Fallback for the agent to show: a separate VIEW-ONLY URL; edit and copy, it can never send. Not issued when the
+        // session limit would refuse it anyway.
+        const viewAdmitted = sessions.admission(id, "REVIEW", protect).ok;
+        const view = connected || browserOpen === "SESSION_LIMIT" || !viewAdmitted ? null : sessions.issueBootstrap(id, expiry, "REVIEW");
         const link = view ? server.reviewUrl(view.bootstrap) : null;
         const structured: z.infer<typeof Out> = {
           presentation: "BROWSER",
-          reviewSessionId: st.reviewSessionId,
+          reviewSessionId: id,
           entries: st.entries.length,
           sendFromBrowser: connected,
           listener: { address: "127.0.0.1", port: server.port },
           launch: { requested: args.openBrowser, status: launch.status, detail: launch.detail },
+          browserOpen,
           browserConnected: connected,
           url: link,
           linkExpiresAt: view ? new Date(view.expiresAt).toISOString() : null,
         };
-        const text = connected
-          ? `Localization review opened in the browser (${st.entries.length} keys). The developer selects stores and tags there and clicks Send Request once.`
-          : [
-              `The browser did not connect (launch: ${launch.status}). View-only link for the developer (single use, valid until ${structured.linkExpiresAt}; editing and copying only — sending needs the browser that the server opens):`,
-              link as string,
-            ].join("\n");
+        const viewLine = link ? [`View-only link for the developer (single use, valid until ${structured.linkExpiresAt}; editing and copying only — sending needs the browser tab that the server opens):`, link] : connected ? [] : [`No view-only link: ${LIMIT_MESSAGE}`];
+        const text = {
+          CONNECTED: [`Localization review opened in the browser (${st.entries.length} keys). The developer selects stores and tags there and clicks Send Request once.`],
+          LAUNCHED_AWAITING_CONNECTION: [`The default browser was asked to open the review (launcher OK); its connection was not observed yet — it may still be starting. Do not open the review again right away: the opened tab can send once it loads. If no review tab appears, use the link below.`, ...viewLine],
+          LAUNCH_ALREADY_PENDING: [`A browser tab for this review was already launched and has not connected yet; no second tab was launched. If it does not appear, use the link below or ask again in a few minutes.`, ...viewLine],
+          LAUNCH_FAILED: [`The default browser could not be opened (${launch.detail}).`, ...viewLine],
+          SESSION_LIMIT: [LIMIT_MESSAGE, "Nothing was launched."],
+          NOT_REQUESTED: viewLine,
+        }[browserOpen].join("\n");
         return textAndStructured(text, structured);
       }),
   );

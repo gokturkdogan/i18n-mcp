@@ -14,6 +14,19 @@ Implementation:
 
 Tests: `tests/unit/review-view.test.ts`, `tests/unit/page-shared.test.ts`, `tests/unit/browser-bridge.test.ts`, `tests/integration/browser-review.test.ts`, `tests/integration/one-click.test.ts`.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="assets/review-demo.gif" alt="Animated walkthrough of the review" width="210"><br><sub><b>Walkthrough</b></sub></td>
+    <td align="center" width="25%"><img src="assets/review-light.png" alt="Review, light theme" width="210"><br><sub>Light</sub></td>
+    <td align="center" width="25%"><img src="assets/review-dark.png" alt="Review, dark theme" width="210"><br><sub>Dark</sub></td>
+    <td align="center" width="25%"><img src="assets/review-api-response.png" alt="Response checked record by record" width="210"><br><sub>Response check</sub></td>
+  </tr>
+</table>
+
+<sub>Real review page and compiled server on a synthetic repository; the API response shown is a synthetic illustration.</sub>
+
 ## 1. Principles
 
 - **The server is the source of truth (REQ-UI-010).** The view holds no authoritative state. It renders what the server returns and sends validated changes. This covers entries, validation results, payload, counts, destination assessment, Send Request availability, execution progress and result, operation status and availability flags.
@@ -53,7 +66,9 @@ Tests: `tests/unit/review-view.test.ts`, `tests/unit/page-shared.test.ts`, `test
 - **Connection.** The page reads the single-use link capability from the URL fragment, removes it from the address bar immediately, exchanges it once and loads the server-owned state. A new link opened in the same tab reloads the page.
 - **Send-capable vs view-only.**
   - The browser launched by `localization_open_browser_review` opens a link that never appears in tool output. Its session is **EXECUTE**: Send Request works there.
+  - If the launched browser connects only after the tool's 4-second observation window (slow start), the agent says the browser was asked to open the review and may still be starting; the tab that opens is still send-capable, and asking again while that launch is pending launches no second tab.
   - A link that the agent can see (`url`, returned when the launched browser did not connect) opens a **VIEW-ONLY** (REVIEW) session. That session can edit, select and copy, but Send Request stays disabled: "This review link can only view and copy. Ask the agent to open the review again to send."
+- **Repository busy or interrupted.** Send Request is disabled when the repository's execution lock is held: "Another localization run is using this repository. Send Request is available again when it finishes." (active run), "An earlier Send Request for this repository was interrupted. Nothing is sent until the owner resolves it (localization_inspect_recovery)." or "This repository's execution lock needs the owner's inspection (localization_inspect_recovery). Nothing is sent." The full reason is in the hint's tooltip.
 - **What works.** Editing keys and English (validated automatically), occurrence selection, stores (none preselected, Select all / Clear all), tags, the exact server JSON with Copy, API settings, and Send Request in an EXECUTE session (§4). The bridge forwards only review updates, Send Request and read-only state polls; it refuses every tool call except the review update.
 - **Theme.** The browser's `prefers-color-scheme` (light/dark) applies; there is no host theme.
 - **Clipboard.** Copy uses the browser clipboard API on the explicit click (127.0.0.1 is a secure context). If the copy fails, the JSON stays selectable for a manual copy and no success is claimed.

@@ -96,10 +96,12 @@ If Send Request is disabled, the line under it says why. For example, a text tha
 |---|---|
 | Build in health differs from the helper, or `STALE PROCESS` | Quit the IDE with ⌘Q and reopen it |
 | Git `UNSUPPORTED` / `UNAVAILABLE` | Install Git ≥ 2.54.0 (step 1), restart the IDE |
-| "The browser did not connect" + a view-only link | Open the link to review and copy. If a browser tab opened anyway, use that tab to send. Otherwise ask the agent to open the review again |
-| "Too many open browser reviews" | Press **Close review** in old review tabs, or restart the IDE (closed tabs free their slot after 20 idle minutes) |
+| "… may still be starting" + a view-only link | Wait for the review tab: it can send once it loads (asking again opens no second tab). If none appears, use the link to review and copy |
+| "The default browser could not be opened" | Check your default browser; use the view-only link to review and copy |
+| "Too many browser reviews are open" | Press **Close review** in old review tabs, or restart the IDE (a tab closed without it frees its place after 20 idle minutes) |
+| Send Request disabled: "Another localization run is using this repository" | Wait until the other run (this or another IDE session) finishes |
 | "API request not sent … not reachable" | Connect the VPN and ask the agent to open the review again (nothing was sent) |
-| "repository lock not acquired … NOT_RUNNING" | A previous run was interrupted. Ask the owner, who follows `PRODUCTION_ACTIVATION.md` §F (nothing was sent) |
+| Send Request disabled: "An earlier Send Request for this repository was interrupted" | Nothing was sent. Ask the owner, who inspects it (`localization_inspect_recovery`) and follows `PRODUCTION_ACTIVATION.md` §F |
 | "Remote outcome unknown" | Nothing is retried and your files are unchanged. Ask the owner to check the remote records before sending again |
 
 ## 8. Upgrade, roll back, uninstall

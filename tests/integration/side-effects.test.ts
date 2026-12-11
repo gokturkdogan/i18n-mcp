@@ -78,6 +78,10 @@ describe("Static capability guards (activation: exactly the authorized execution
     const EXECUTOR = join("src", "operation", "executor.ts");
     const CLIENT = join("src", "api", "client.ts");
     const SERVER = join("src", "server", "create-server.ts");
+    const INTERRUPTED = join("src", "operation", "interrupted.ts");
+    const interrupted = SOURCES.find((s) => s.file === INTERRUPTED)?.text ?? "";
+    expect(interrupted.match(/^import (?!type )[^\n]*state-dir(\.js)?";/gm)).toEqual(['import { inspectStateLock, lockName, type StateDirectory } from "./state-dir.js";']);
+    expect(interrupted).not.toMatch(/\b(acquireStateLock|releaseStateLock|createDurableManifestStore|openStateDirectory|pruneSettled|save)\s*\(/);
     expect(SOURCES.some((s) => s.file.endsWith("synthetic-executor.ts"))).toBe(false);
     for (const { file, text } of SOURCES) {
       if (file !== WRITER && file !== EXECUTOR) {
@@ -88,7 +92,8 @@ describe("Static capability guards (activation: exactly the authorized execution
       // Sending and source replacement are started ONLY by the one-click Send Request service (no tool calls them).
       if (file !== EXECUTOR && file !== join("src", "tools", "one-click.ts")) expect(text, file).not.toMatch(/\b(submitDirect|replaceSource)\s*\(/);
       // Runtime imports only (type-only imports carry no code).
-      if (file !== EXECUTOR && file !== SERVER && !file.endsWith("state-dir.ts")) expect(text, file).not.toMatch(/^import (?!type )[^\n]*state-dir(\.js)?";/m);
+      // interrupted.ts is the one READ-ONLY importer: lock inspection and the lock file name only (asserted below).
+      if (file !== EXECUTOR && file !== SERVER && file !== INTERRUPTED && !file.endsWith("state-dir.ts")) expect(text, file).not.toMatch(/^import (?!type )[^\n]*state-dir(\.js)?";/m);
       if (file !== SERVER && !file.endsWith("http-transport.ts")) expect(text, file).not.toMatch(/createNodeHttpTransport\(/);
       // The TEST-ONLY loopback permission is never set by source code.
       expect(text, file).not.toMatch(/allowLoopback:\s*true/);

@@ -45,7 +45,7 @@ interface Bootstrap {
   reviewExpiresAt: number;
 }
 
-export type ExchangeResult = { ok: true; token: string; session: BrowserSession } | { ok: false; reason: "MALFORMED" | "UNKNOWN_OR_USED" | "EXPIRED" | "LIMIT" };
+export type ExchangeResult = { ok: true; token: string; session: BrowserSession; superseded: string | null } | { ok: false; reason: "MALFORMED" | "UNKNOWN_OR_USED" | "EXPIRED" | "LIMIT" };
 export type AuthResult = { ok: true; session: BrowserSession } | { ok: false; reason: "MALFORMED" | "UNKNOWN" | "EXPIRED" };
 
 const digest = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex");
@@ -68,6 +68,23 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
     for (const [k, c] of capabilities) if (c.expiresAt <= t || !sessions.has(k)) capabilities.delete(k);
   }
 
+  /**
+   * Session limit reached: the one session a NEW link of the same review may replace — the least recently seen session
+   * of that same review (same repository by construction), never one with more authority than the new link — a view-only
+   * link never replaces an execution-capable session — and never while that review's execution is running. Sessions of
+   * other reviews are never revoked to make room.
+   */
+  function supersedable(reviewSessionId: string, scope: AccessScope, protect?: (reviewSessionId: string) => boolean): string | null {
+    if (protect?.(reviewSessionId)) return null;
+    let pick: [string, BrowserSession] | null = null;
+    for (const entry of sessions) {
+      const s = entry[1];
+      if (s.reviewSessionId !== reviewSessionId || (scope === "REVIEW" && s.scope === "EXECUTE")) continue;
+      if (!pick || s.lastSeenAt < pick[1].lastSeenAt) pick = entry;
+    }
+    return pick ? pick[0] : null;
+  }
+
   return {
     /** Issues a single-use bootstrap for a review session. The oldest pending bootstrap is dropped beyond the bound. */
     issueBootstrap(reviewSessionId: string, reviewExpiresAt: number, scope: AccessScope = "REVIEW"): { bootstrap: string; expiresAt: number; digest: string } {
@@ -84,7 +101,7 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
     },
 
     /** Consumes a bootstrap exactly once (also when it turns out to be expired) and creates a browser session. */
-    exchange(bootstrap: unknown): ExchangeResult {
+    exchange(bootstrap: unknown, protect?: (reviewSessionId: string) => boolean): ExchangeResult {
       if (typeof bootstrap !== "string" || !TOKEN_PATTERN.test(bootstrap)) return { ok: false, reason: "MALFORMED" };
       const d = digest(bootstrap);
       const b = bootstraps.get(d);
@@ -93,12 +110,32 @@ export function createBrowserSessions(options: BrowserSessionOptions) {
       sweep();
       const t = now();
       if (b.expiresAt <= t) return { ok: false, reason: "EXPIRED" };
-      if (sessions.size >= options.maxSessions) return { ok: false, reason: "LIMIT" };
+      let superseded: string | null = null;
+      if (sessions.size >= options.maxSessions) {
+        const victim = supersedable(b.reviewSessionId, b.scope, protect);
+        if (!victim) return { ok: false, reason: "LIMIT" };
+        superseded = (sessions.get(victim) as BrowserSession).handle;
+        sessions.delete(victim);
+        capabilities.delete(victim);
+      }
       const value = token();
       const session: BrowserSession = { handle: random(6).toString("hex"), reviewSessionId: b.reviewSessionId, scope: b.scope, createdAt: t, lastSeenAt: t, expiresAt: Math.min(t + options.maxLifetimeMs, b.reviewExpiresAt) };
       sessions.set(digest(value), session);
       for (const listener of exchangeListeners) listener(d);
-      return { ok: true, token: value, session };
+      return { ok: true, token: value, session, superseded };
+    },
+
+    /** Whether a new link of this review and scope could open a browser session right now (after sweeping expired ones). */
+    admission(reviewSessionId: string, scope: AccessScope, protect?: (reviewSessionId: string) => boolean): { ok: true } | { ok: false; active: number; max: number } {
+      sweep();
+      if (sessions.size < options.maxSessions || supersedable(reviewSessionId, scope, protect)) return { ok: true };
+      return { ok: false, active: sessions.size, max: options.maxSessions };
+    },
+
+    /** True while the bootstrap with this digest is still unused and unexpired (its browser may still be starting). */
+    pendingBootstrap(bootstrapDigest: string): boolean {
+      sweep();
+      return bootstraps.has(bootstrapDigest);
     },
 
     /** Validates a session token (absolute and idle expiry) and records activity. */

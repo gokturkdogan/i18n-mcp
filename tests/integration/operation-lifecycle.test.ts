@@ -57,11 +57,11 @@ async function setup(o: { withCard?: boolean; mode?: "DIRECT_API_SUBMISSION" | "
   };
   const cfg = h.context.loadedConfig.ok ? h.context.loadedConfig.config : (undefined as never);
   // Exactly what the one-click service runs after a Send Request click (no dialog: the click authorized it).
-  const send = () => {
+  const send = (id: string = opId) => {
     const pl = h.context.planStore.lookup(plan.planId);
     if (!pl.ok) throw new Error("plan gone");
     const gate = directSubmissionGate(h.context, pl.plan, { planCurrent: true, evidenceValid: true });
-    return submitDirect(executionEnv(h.context), opId, { transport: h.context.transport, destinationCanonical: gate.destination?.canonical ?? "", gateBlockers: gate.blockers, timeoutMs: cfg.api.timeoutMs, maxResponseBytes: cfg.api.maxResponseBytes, revalidate: async () => (await validatePlanFully(h.context, cfg, pl.plan)).map((x) => x.code), confirm: () => Promise.resolve({ ok: true as const }) });
+    return submitDirect(executionEnv(h.context), id, { transport: h.context.transport, destinationCanonical: gate.destination?.canonical ?? "", gateBlockers: gate.blockers, timeoutMs: cfg.api.timeoutMs, maxResponseBytes: cfg.api.maxResponseBytes, revalidate: async () => (await validatePlanFully(h.context, cfg, pl.plan)).map((x) => x.code), confirm: () => Promise.resolve({ ok: true as const }) });
   };
   const replace = () => replaceSource(executionEnv(h.context), opId, { replacementPlan: rpFound0(), root: repo.root, commonDir: join(repo.root, ".git"), maxFileBytes: cfg.scope.maxFileBytes, writerMode: cfg.activation.sourceWriter, revalidate: async () => (await validateReplacementFully(h.context, cfg, rpFound0())).map((x) => `${x.code}: ${x.detail}`), confirm: () => Promise.resolve({ ok: true as const }) });
   const rpFound0 = () => {
@@ -181,7 +181,7 @@ describe("Executor: manual export, stale sources, locks, write-ahead records (AC
     expect(f.api.requests).toHaveLength(1);
   });
 
-  it("AC-128 a cross-process lock held elsewhere refuses execution (never stolen); a failed write-ahead record sends nothing", async () => {
+  it("AC-128 AC-156 a cross-process lock held elsewhere refuses execution before any transport (never stolen): the operation is terminally BLOCKED, also in its durable record, never classified as sent; the ledger is not poisoned; a failed write-ahead record sends nothing", async () => {
     const f = await setup();
     const dir = f.h.context.stateDir;
     if (!dir) throw new Error("state dir not open");
@@ -191,8 +191,24 @@ describe("Executor: manual export, stale sources, locks, write-ahead records (AC
     expect(held.ok).toBe(false);
     expect(JSON.stringify(held)).toMatch(/repository lock not acquired \(HELD/);
     expect(f.api.requests).toHaveLength(0);
+    // Never-sent classification: BLOCKED with no submission and remote NOT_SUBMITTED, in memory and in the durable record.
+    expect(f.op()).toMatchObject({ state: "BLOCKED", submission: null, remote: { outcome: "NOT_SUBMITTED" } });
+    expect(f.op().history.at(-1)).toMatchObject({ from: "PREPARED", to: "BLOCKED", evidence: "BLOCKED_REASON" });
+    const stored = f.h.context.manifestStore.loadAll().find((r) => r.key === f.opId)?.result;
+    expect(stored?.ok && stored.manifest).toMatchObject({ state: "BLOCKED", inProgress: null, remote: { outcome: "NOT_SUBMITTED" } });
+    expect(f.h.context.operationStore.payloadUse(f.op().payload.sha256).submittedBy).toEqual([]);
+    expect((await f.send()).ok).toBe(false); // a refused operation is never sent later
     releaseStateLock(dir, f.op().identity.repository.commonDir, other.token);
-    expect((await f.send()).ok).toBe(true);
+    // A new operation for the same reviewed bytes can be sent once the lock is free (the refusal did not poison the ledger)…
+    const again = await call<{ operation: { operationId: string } }>(f.h, "localization_prepare_operation", { planId: f.plan.planId, expectedFingerprint: f.plan.fingerprint, replacementPlanId: f.diff.replacementPlanId, expectedReplacementFingerprint: f.diff.fingerprint });
+    expect(again.isError, again.text).toBe(false);
+    expect(again.sc.operation.operationId).not.toBe(f.opId);
+    expect((await f.send(again.sc.operation.operationId)).ok).toBe(true);
+    expect(f.api.requests).toHaveLength(1);
+    // …and after that submission the same bytes are refused (ledger protection intact).
+    const third = await call<{ operation: { operationId: string } }>(f.h, "localization_prepare_operation", { planId: f.plan.planId, expectedFingerprint: f.plan.fingerprint, replacementPlanId: f.diff.replacementPlanId, expectedReplacementFingerprint: f.diff.fingerprint });
+    if (!third.isError) expect(JSON.stringify(await f.send(third.sc.operation.operationId))).toMatch(/already exported or submitted|sent at most once|PREPARED/);
+    expect(f.api.requests).toHaveLength(1);
     const g = await setup();
     const failing: ManifestStore = {
       durability: "DURABLE_STATE_DIRECTORY_TEST",

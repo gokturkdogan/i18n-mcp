@@ -13,7 +13,7 @@ Record for each environment: macOS version, IDE and version, Claude Code version
 
 1. **Restart Cursor completely.** Use ⌘Q, not just closing the window, and reopen it.
 2. **Check health.** Ask the Cursor Agent: *"Call localization_health."*
-3. **Build ID.** The `Build:` line must show the ID that `node "$INSTALL/scripts/cursor-config.mjs"` printed (for the current baseline: `e484a5b316d4`), with `(compiled)`, `34 tools registered`, and Node and Git `SUPPORTED`.
+3. **Build ID.** The `Build:` line must show the ID that `node "$INSTALL/scripts/cursor-config.mjs"` printed (for the current baseline: `c8a910e5dfba`), with `(compiled)`, `34 tools registered`, and Node and Git `SUPPORTED`.
 4. **staleProcess.** There must be **no** `WARNING: STALE PROCESS` line. If there is one, quit again with ⌘Q.
 5. **Register in Claude Code.** Run `node "$INSTALL/scripts/claude-code-config.mjs"` and then the printed command (or the same command with a bundled `claude` path). Restart the IDE. `/mcp` must show `localization-mcp` connected. With Claude Code 2.1.341, `claude mcp list` shows "Not checked (folder not trusted)" until Claude has been started once in that folder.
 6. **Open an approved development repository.** Use an existing repository and branch that you approved for this test. Make a small uncommitted change that adds two or three Turkish static texts to one Vue or HTML component. Do not commit it.

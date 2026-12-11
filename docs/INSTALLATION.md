@@ -42,7 +42,7 @@ mkdir -p "$INSTALL" && tar -xzf ~/Desktop/localization-mcp-<version>.tgz -C "$IN
 cd "$INSTALL" && pnpm install --prod --frozen-lockfile --ignore-scripts   # runtime deps from the bundled lockfile
 node scripts/cursor-config.mjs
 ```
-`pnpm install --prod` fetches only the six pinned runtime packages (and their locked dependencies) from the configured npm registry; no development dependency, build or script runs. Verified for 0.12.0 in a directory whose path contains spaces and Turkish characters, from a foreign working directory, with the build ID unchanged (`e484a5b316d4`).
+`pnpm install --prod` fetches only the six pinned runtime packages (and their locked dependencies) from the configured npm registry; no development dependency, build or script runs. Verified for 0.12.0 in a directory whose path contains spaces and Turkish characters, from a foreign working directory, with the build ID unchanged (`c8a910e5dfba` after PHASE 13.3.1).
 
 The package holds only `dist/**/*.js`, `package.json`, `pnpm-lock.yaml`, `README.md`, this document, `QUICK_START.md`, `PRODUCTION_ACTIVATION.md`, `THIRD_PARTY_NOTICES.md`, the config helper and two example files — no sources, tests, source maps, secrets or user paths (AC-115). Its `dist/` is byte-identical to the build, so the build ID is the same.
 
@@ -131,9 +131,11 @@ Run the manual verification (`MANUAL_SMOKE_TEST.md`) once on the synthetic fixtu
 | `WORKSPACE_NOT_SPECIFIED` / uninterpolated placeholder | `${workspaceFolder}` not interpolated, no roots | let the Agent pass `workspacePath`, or remove the `env` block |
 | `WORKSPACE_AMBIGUOUS` | argument and env/roots disagree | open the intended repository as the single workspace folder |
 | Health `degraded` + configuration invalid | invalid `config.json` | fix or remove it |
-| "The browser did not connect" + view-only link, yet a review tab opens a moment later | the browser took longer than 4 s to load the page (e.g. cold start) | the launched tab is fully usable (it can send); or ask the agent to open the review again |
-| "Too many open browser reviews; close one first." | at most 6 browser review sessions per server process; a tab closed without **Close review** keeps its slot for up to 20 idle minutes | use **Close review**; or restart the IDE / session |
-| "repository lock not acquired (HELD … NOT_RUNNING)" after Send Request | a previous run was interrupted (process ended mid-operation); nothing was sent | owner recovery: `PRODUCTION_ACTIVATION.md` §F |
+| "The default browser was asked to open the review … may still be starting" + view-only link | the browser had not connected within 4 s (e.g. cold start); not a failure | wait for the tab: it can send once it loads. Asking again right away launches no second tab. If no tab appears, use the view-only link (edit and copy only) |
+| "The default browser could not be opened" | the OS launcher failed | check the default browser setting; use the view-only link meanwhile |
+| "Too many browser reviews are open …" | at most 6 browser review sessions per server process; a tab closed without **Close review** keeps its place for up to 20 idle minutes (reopening the same review reuses its place) | press **Close review** in tabs you no longer need, or restart the IDE / session |
+| Send Request disabled: "An earlier Send Request for this repository was interrupted …" or "… execution lock needs the owner's inspection" | a previous run ended mid-operation (process quit or crashed), or the lock evidence is unreadable; nothing was sent | owner recovery: `PRODUCTION_ACTIVATION.md` §F (inspect with `localization_inspect_recovery` first; never delete locks blindly) |
+| Send Request disabled: "Another localization run is using this repository …" | a run in this or another IDE / Claude Code session holds the repository | wait until it finishes |
 
 Inspect (never kill blindly) running server processes:
 ```bash

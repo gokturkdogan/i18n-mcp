@@ -77,22 +77,32 @@ Real Vue/Nuxt mechanism recognition, key index, naming/binding rules, real chang
 
 ## F. Recovery after an interrupted operation (inspection only)
 
-If the MCP process ends (IDE quit, crash, `kill`) while a Send Request is running, the private state directory keeps a value-free record of that operation and the repository lock it held. Verified with a synthetic run (process killed while the request was in flight):
-- exactly one request had left;
-- the source files were unchanged;
-- the record stayed `SUBMISSION_IN_PROGRESS`;
-- the lock stayed.
+If the MCP process ends (IDE quit, crash, `kill`) while a Send Request is running, the private state directory keeps a value-free record of that operation and the repository lock it held. The server never guesses about it, and never deletes, steals, expires or replaces the lock. It never resends the request or resumes the source localization.
 
-A restarted server never guesses. The next Send Request on that repository is refused with `repository lock not acquired (HELD: operation <id>, process NOT_RUNNING) … remove a stale lock manually`, and nothing is sent. Send Request itself still looks enabled until it is clicked. `localization_inspect_recovery` only knows operations of the running process.
+**What you see:**
+- **Review:** Send Request is disabled for that repository: "An earlier Send Request for this repository was interrupted. Nothing is sent until the owner resolves it (localization_inspect_recovery)." The tooltip names the operation.
+- **Health:** `localization_health` lists the record under `storedOperations` (`INTERRUPTED`).
+- **Other cases:**
+  - A lock of a process that still exists is shown as another run in progress (`ACTIVE_IN_OTHER_PROCESS`), however old it is. A living PID may also be a reused one, so it is never treated as abandoned.
+  - Unreadable or mismatching evidence is `UNCERTAIN`, and it blocks the same way.
 
-Owner procedure:
-1. Make sure no IDE or Claude Code session uses the server for that repository. `ps -axo pid,command | grep -F dist/index.js`: the PID in the lock record must not be running.
-2. Inspect the records:
-   ```bash
-   ls -l ~/.config/localization-mcp/state/operations ~/.config/localization-mcp/state/locks
-   ```
-   Each record holds the operation state, identifiers, hashes and relative paths (no values).
-3. State `SUBMISSION_IN_PROGRESS`: the remote outcome is **unknown**. Check the records in the localization service before anything is sent again (an upsert repeats harmlessly only if the values are identical). The source files were not changed.
-4. State `REPLACEMENT_IN_PROGRESS` or `RECOVERY_REQUIRED`: the API had confirmed. Compare the planned files with `git diff`. Finish or revert those edits by hand; there is no automatic rollback.
-5. Then delete **only** that lock file (`~/.config/localization-mcp/state/locks/<name>.lock`). Keep the operation records as history. The next Send Request works again.
+**Owner procedure — inspect first, never delete blindly:**
+1. Ask the agent: *"Call localization_inspect_recovery for operation `<id>`"* (the ID is in the tooltip and in health). It reports:
+   - the stored record: state, which step was in progress, remote outcome and what that proves;
+   - the repository lock: status, owner PID, since, lock file name;
+   - each planned file: matches original / matches expected result / matches neither.
 
+   It changes nothing.
+2. Make sure the lock really is abandoned. It must say `INTERRUPTED` (the recorded process does not exist on this Mac). Also check that no other IDE or Claude Code session is sending for this repository: `ps -axo pid,command | grep -F dist/index.js`. If it says `ACTIVE_IN_OTHER_PROCESS`, wait for that run to finish instead.
+3. Resolve the operation:
+   - **`SUBMISSION` in progress:** the remote outcome is **unknown**. The service may or may not have applied the records. Check them in the localization service before sending anything again. The source files were not changed by this operation.
+   - **`REPLACEMENT` in progress:** the API had confirmed all records. Compare the planned files (step 1 and `git diff`). Finish or revert the half-done localization by hand; there is no automatic rollback.
+   - **`UNCERTAIN`** (unreadable lock or record): inspect `~/.config/localization-mcp/state/locks/` and `…/operations/` by hand. Records hold identifiers, hashes, relative paths and outcomes only, never values or source.
+4. Only then delete **exactly** the lock file named in step 1: `~/.config/localization-mcp/<lockFile>`. Keep the operation record as history; health then lists it as `UNRESOLVED_LOCK_RELEASED`. The next Send Request on that repository works again.
+
+Verified with synthetic runs:
+- **Process killed while the request was in flight:** exactly one request had left, the source files were unchanged, and the record stayed `SUBMISSION_IN_PROGRESS`.
+- **Planted interrupted locks:**
+  - Send Request was disabled, even for a capability issued earlier, and nothing was sent.
+  - The lock and record stayed byte-identical.
+  - After the manual lock removal, sending worked again.

@@ -3,7 +3,9 @@ import { z } from "zod";
 import { LocalizationMcpError } from "../errors.js";
 import { OPERATION_STATES, RECORD_STATES } from "../operation/model.js";
 import { isTerminal, manifestOf, operationSummary } from "../operation/lifecycle.js";
+import type { OperationManifest } from "../operation/manifest.js";
 import { inspectRecovery } from "../operation/recovery.js";
+import { repositoryExecutionStatus, storedRecord, summarizeRecord, type RepositoryExecutionStatus } from "../operation/interrupted.js";
 import type { LocalizationOperation } from "../operation/store.js";
 import type { PayloadPlan } from "../payload/plan-store.js";
 import type { ReplacementPlan } from "../replace/store.js";
@@ -11,7 +13,7 @@ import { guarded, requireValidConfig, textAndStructured, type ToolContext } from
 import { withSlot } from "./git-scope.js";
 import { validatePlanFully } from "./payload-plan.js";
 import { validateReplacementFully } from "./source-diff.js";
-import { directSubmissionGate, sourceReplacementBlockers } from "./execution.js";
+import { directSubmissionGate, executionEnv, sourceReplacementBlockers } from "./execution.js";
 
 /**
  * Localization operation tools (MCP_TOOL_CONTRACTS). Read-only for the repository and the API:
@@ -47,6 +49,39 @@ export const OperationSummaryOut = z.object({
   updatedAt: z.string(),
   expiresAt: z.string(),
 });
+const StoredRecordOut = z.object({
+  operationId: z.string(),
+  state: z.enum(OPERATION_STATES),
+  inProgress: z.enum(["SUBMISSION", "REPLACEMENT"]).nullable(),
+  remoteOutcome: z.string(),
+  repositoryName: z.string(),
+  plannedFiles: z.int(),
+  updatedAt: z.string(),
+  interpretation: z.string(),
+});
+const LockOut = z.object({
+  status: z.enum(["FREE", "ACTIVE_IN_THIS_SERVER", "ACTIVE_IN_OTHER_PROCESS", "INTERRUPTED", "UNCERTAIN"]),
+  operationId: z.string().nullable(),
+  ownerPid: z.int().nullable(),
+  since: z.string().nullable(),
+  lockFile: z.string().nullable().describe("Lock file relative to the owner state directory (~/.config/localization-mcp/). Never deleted automatically."),
+  detail: z.string(),
+});
+function lockOut(s: RepositoryExecutionStatus): z.infer<typeof LockOut> {
+  switch (s.status) {
+    case "FREE":
+      return { status: "FREE", operationId: null, ownerPid: null, since: null, lockFile: null, detail: "no execution lock is held for this repository" };
+    case "ACTIVE_IN_THIS_SERVER":
+      return { status: s.status, operationId: s.operationId, ownerPid: process.pid, since: s.since, lockFile: null, detail: "a run in this server process holds the repository" };
+    case "ACTIVE_IN_OTHER_PROCESS":
+      return { status: s.status, operationId: s.operationId, ownerPid: s.pid, since: s.since, lockFile: s.lockFile, detail: "the recorded process still exists (or its PID was reused): treated as active, never as abandoned" };
+    case "INTERRUPTED":
+      return { status: s.status, operationId: s.operationId, ownerPid: s.pid, since: s.since, lockFile: s.lockFile, detail: "the recorded process no longer exists on this host; that does not prove the API request was not processed" };
+    case "UNCERTAIN":
+      return { status: s.status, operationId: s.operationId, ownerPid: null, since: null, lockFile: s.lockFile, detail: s.reason };
+  }
+}
+
 const RecordOut = z.object({ key: z.string(), tenantId: z.int(), storeId: z.int(), state: z.enum(RECORD_STATES), detail: z.string() });
 const HistoryOut = z.object({ at: z.string(), from: z.string(), to: z.string(), evidence: z.string(), detail: z.string() });
 
@@ -235,10 +270,12 @@ export function registerOperationTools(ctx: ToolContext): void {
     {
       title: "Inspect operation recovery (read-only)",
       description:
-        "Read-only inspection of every file a localization operation planned to change, from fresh file contents: matches original, matches expected result, matches neither (manual intervention), missing/unreadable or unsafe. Uses only the operation's own server-owned paths and hashes. Never writes, never restores, never runs Git; recommendations are manual actions.",
+        "Read-only inspection of every file a localization operation planned to change, from fresh file contents: matches original, matches expected result, matches neither (manual intervention), missing/unreadable or unsafe. Also finds operations of EARLIER server processes in the owner state directory (e.g. the operation named by an interrupted-run message) and reports the repository's execution lock (active, interrupted or uncertain). Uses only the operation's own server-owned paths and hashes. Never writes, never deletes or releases a lock, never resends, never restores, never runs Git; recommendations are manual actions.",
       inputSchema: z.strictObject({ operationId: Id }),
       outputSchema: z.object({
-        operation: OperationSummaryOut,
+        operation: OperationSummaryOut.nullable().describe("The operation of this server process; null when only a stored record of an earlier process exists."),
+        storedRecord: StoredRecordOut.nullable().describe("Durable record from the owner state directory (earlier processes), when the operation is not in this process."),
+        repositoryLock: LockOut.nullable(),
         files: z.array(z.object({ path: z.string(), classification: z.enum(["MATCHES_ORIGINAL", "MATCHES_EXPECTED_RESULT", "MATCHES_NEITHER", "MISSING_OR_UNREADABLE", "UNSAFE_OR_AMBIGUOUS"]), observedSha256: z.string().nullable(), beforeSha256: z.string(), afterSha256: z.string(), manualAction: z.string(), executionOutcome: z.string() })),
         summary: z.record(z.string(), z.int()),
         manualInterventionRequired: z.boolean(),
@@ -250,14 +287,40 @@ export function registerOperationTools(ctx: ToolContext): void {
     (args) =>
       guarded(ctx, INSPECT_RECOVERY_TOOL, async () => {
         const config = requireValidConfig(ctx);
-        const op = requireOperation(ctx, args.operationId);
-        const planned = op.identity.replacementPlan?.files ?? [];
-        const r = await inspectRecovery(op.identity.repository.root, planned, config.scope.maxFileBytes);
-        const outcomes = new Map((op.replacement?.files ?? []).map((f) => [f.path, f.outcome as string]));
-        const files = r.files.map((f) => ({ ...f, executionOutcome: outcomes.get(f.path) ?? (op.replacementAttempted ? "UNKNOWN" : "NOT_STARTED") }));
-        const s = operationSummary(op);
-        const text = [`Recovery inspection (read-only) for operation ${s.operationId}: ${s.state}.`, ...files.map((f) => `- ${f.path}: ${f.classification} (execution ${f.executionOutcome}) — ${f.manualAction}`), r.manualInterventionRequired ? "MANUAL INTERVENTION REQUIRED for at least one file." : "No file requires manual intervention.", ...r.notes].join("\n");
-        return textAndStructured(text, { operation: s, files, summary: { ...r.summary }, manualInterventionRequired: r.manualInterventionRequired, automaticRecovery: r.automaticRecovery, notes: r.notes });
+        const env = executionEnv(ctx);
+        const found = ctx.operationStore.lookup(args.operationId);
+        if (found.ok) {
+          const op = found.operation;
+          const planned = op.identity.replacementPlan?.files ?? [];
+          const r = await inspectRecovery(op.identity.repository.root, planned, config.scope.maxFileBytes);
+          const outcomes = new Map((op.replacement?.files ?? []).map((f) => [f.path, f.outcome as string]));
+          const files = r.files.map((f) => ({ ...f, executionOutcome: outcomes.get(f.path) ?? (op.replacementAttempted ? "UNKNOWN" : "NOT_STARTED") }));
+          const s = operationSummary(op);
+          const lock = lockOut(repositoryExecutionStatus(env, op.identity.repository.commonDir));
+          const text = [`Recovery inspection (read-only) for operation ${s.operationId}: ${s.state}.`, `Repository lock: ${lock.status} — ${lock.detail}.`, ...files.map((f) => `- ${f.path}: ${f.classification} (execution ${f.executionOutcome}) — ${f.manualAction}`), r.manualInterventionRequired ? "MANUAL INTERVENTION REQUIRED for at least one file." : "No file requires manual intervention.", ...r.notes].join("\n");
+          return textAndStructured(text, { operation: s, storedRecord: null, repositoryLock: lock, files, summary: { ...r.summary }, manualInterventionRequired: r.manualInterventionRequired, automaticRecovery: r.automaticRecovery, notes: r.notes });
+        }
+        // Not in this process: the durable record of an earlier process (owner state directory), read-only.
+        const stored = ctx.stateDir && found.reason !== "MALFORMED_ID" ? storedRecord(ctx.manifestStore, args.operationId) : { found: false as const };
+        if (!stored.found) requireOperation(ctx, args.operationId);
+        if (stored.found && !stored.ok) {
+          const notes = [`The stored record of operation ${args.operationId} is unreadable (${stored.reason}); it is never trusted. Inspect the state directory by hand (PRODUCTION_ACTIVATION.md §F).`];
+          return textAndStructured(`Recovery inspection (read-only): stored record ${args.operationId} is CORRUPT (${stored.reason}).`, { operation: null, storedRecord: null, repositoryLock: null, files: [], summary: {}, manualInterventionRequired: true, automaticRecovery: "NOT_AVAILABLE" as const, notes });
+        }
+        const m = (stored as { manifest: OperationManifest }).manifest;
+        const r = await inspectRecovery(m.repository.root, m.files, config.scope.maxFileBytes);
+        const files = r.files.map((f) => ({ ...f, executionOutcome: m.files.find((x) => x.path === f.path)?.outcome ?? "UNKNOWN" }));
+        const record = summarizeRecord(m);
+        const lock = lockOut(repositoryExecutionStatus(env, m.repository.commonDir));
+        const notes = [
+          `Stored record of an earlier server process: ${record.interpretation}.`,
+          lock.operationId === m.operationId && lock.status === "INTERRUPTED"
+            ? `Its repository lock (${lock.lockFile}) is kept until the owner resolves the operation (PRODUCTION_ACTIVATION.md §F); nothing deletes it automatically.`
+            : `Repository lock: ${lock.status}${lock.operationId && lock.operationId !== m.operationId ? ` (held by operation ${lock.operationId})` : ""}.`,
+          ...r.notes,
+        ];
+        const text = [`Recovery inspection (read-only) for stored operation ${m.operationId} (${m.repository.name}): ${m.state}${m.inProgress ? `, ${m.inProgress} in progress` : ""}.`, `Repository lock: ${lock.status} — ${lock.detail}.`, ...files.map((f) => `- ${f.path}: ${f.classification} (record ${f.executionOutcome}) — ${f.manualAction}`), ...notes].join("\n");
+        return textAndStructured(text, { operation: null, storedRecord: record, repositoryLock: lock, files, summary: { ...r.summary }, manualInterventionRequired: r.manualInterventionRequired || m.inProgress !== null, automaticRecovery: r.automaticRecovery, notes });
       }),
   );
 }

@@ -482,6 +482,9 @@ export function sendBlockedReason(st: Pick<ReviewServerState, "stale" | "plan" |
   const all = st.directSubmissionReasons.join(" ");
   if (/already running/.test(all)) return "Sending…";
   if (/view, edit and copy only/.test(all)) return "This review link can only view and copy. Ask the agent to open the review again to send.";
+  if (/an earlier run was interrupted/.test(all)) return "An earlier Send Request for this repository was interrupted. Nothing is sent until the owner resolves it (localization_inspect_recovery).";
+  if (/another Send Request is running for this repository|another localization run holds this repository/.test(all)) return "Another localization run is using this repository. Send Request is available again when it finishes.";
+  if (/execution lock cannot be evaluated safely/.test(all)) return "This repository's execution lock needs the owner's inspection (localization_inspect_recovery). Nothing is sent.";
   const blocked = /replacement blocked: (\d+) text/.exec(all);
   if (blocked) return blocked[1] + (blocked[1] === "1" ? " text cannot" : " texts cannot") + " be localized automatically. Untick " + (blocked[1] === "1" ? "it" : "them") + " to send.";
   if (/source writer:|source replacement not available/.test(all)) return "Automatic source localization is not available in this computer's settings. Copy the JSON instead.";

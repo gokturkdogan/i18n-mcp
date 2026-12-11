@@ -16,16 +16,7 @@
 
 ## The review
 
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="docs/assets/review-demo.gif" alt="Animated walkthrough of the review" width="210"><br><sub><b>Walkthrough</b></sub></td>
-    <td align="center" width="25%"><img src="docs/assets/review-light.png" alt="Review, light theme" width="210"><br><sub>Light</sub></td>
-    <td align="center" width="25%"><img src="docs/assets/review-dark.png" alt="Review, dark theme" width="210"><br><sub>Dark</sub></td>
-    <td align="center" width="25%"><img src="docs/assets/review-api-response.png" alt="Response checked record by record" width="210"><br><sub>Response check</sub></td>
-  </tr>
-</table>
-
-<sub>Real review page and compiled server on a synthetic repository; the API response shown is a synthetic illustration.</sub>
+Compact review of keys, Turkish/English, stores, tags and the exact JSON, with one Send Request.
 
 ## One click, safely
 
@@ -57,13 +48,13 @@ Merge the printed entry into `~/.cursor/mcp.json` → restart Cursor (⌘Q) → 
 <sub>macOS only · Node.js ≥ 22.12 · pnpm 10.28.2 · Git ≥ 2.54.0 · Details: <a href="docs/INSTALLATION.md">INSTALLATION</a> · Owner policy: <a href="docs/PRODUCTION_ACTIVATION.md">PRODUCTION_ACTIVATION</a></sub>
 
 <details>
-<summary><b>Documentation</b></summary>
+<summary><b>Documentation</b> (in the repository; the installed package contains QUICK_START, INSTALLATION and PRODUCTION_ACTIVATION)</summary>
 
 | | |
 |---|---|
 | Setup | [QUICK_START](docs/QUICK_START.md) · [INSTALLATION](docs/INSTALLATION.md) · [OWNER_ACCEPTANCE](docs/OWNER_ACCEPTANCE.md) · [MANUAL_SMOKE_TEST](docs/MANUAL_SMOKE_TEST.md) · [PRODUCTION_ACTIVATION](docs/PRODUCTION_ACTIVATION.md) |
 | Design | [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROJECT_REQUIREMENTS](docs/PROJECT_REQUIREMENTS.md) · [SECURITY_POLICY](docs/SECURITY_POLICY.md) |
 | Policies | [GIT_SCOPE](docs/GIT_SCOPE_POLICY.md) · [EXTRACTION](docs/EXTRACTION_POLICY.md) · [REPOSITORY_INTELLIGENCE](docs/REPOSITORY_INTELLIGENCE.md) · [KEY_TRANSLATION](docs/KEY_TRANSLATION_POLICY.md) · [REPLACEMENT](docs/REPLACEMENT_POLICY.md) |
-| Interfaces | [MCP_TOOL_CONTRACTS](docs/MCP_TOOL_CONTRACTS.md) · [UI_SPECIFICATION](docs/UI_SPECIFICATION.md) · [API_CONTRACT](docs/API_CONTRACT.md) · [BRAND_REGISTRY](docs/BRAND_REGISTRY.md) |
+| Interfaces | [MCP_TOOL_CONTRACTS](docs/MCP_TOOL_CONTRACTS.md) · [UI_SPECIFICATION](docs/UI_SPECIFICATION.md) (with review screenshots) · [API_CONTRACT](docs/API_CONTRACT.md) · [BRAND_REGISTRY](docs/BRAND_REGISTRY.md) |
 | Contributing | [CLAUDE.md](CLAUDE.md) — run `pnpm check` before every change |
 </details>

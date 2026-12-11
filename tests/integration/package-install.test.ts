@@ -22,7 +22,7 @@ import { makeTempDir, snapshotRepo, type FixtureRepo } from "../helpers/temp-rep
  * packaged server with the official MCP SDK client from a foreign working directory. Synthetic repositories only.
  */
 
-const PACK_ALLOW = /^(dist\/.+\.js|scripts\/(cursor-config|claude-code-config|activation-config|mcp-entry)\.mjs|integrations\/cursor\/mcp\.example\.json|integrations\/claude-code\/README\.md|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/QUICK_START\.md|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
+const PACK_ALLOW = /^(dist\/.+\.js|scripts\/(cursor-config|claude-code-config|activation-config|mcp-entry)\.mjs|integrations\/cursor\/mcp\.example\.json|integrations\/claude-code\/README\.md|localization-mcp\.config\.example\.json|docs\/INSTALLATION\.md|docs\/QUICK_START\.md|docs\/assets\/(hero|features|workflow|safety|architecture)\.svg|docs\/PRODUCTION_ACTIVATION\.md|THIRD_PARTY_NOTICES\.md|README\.md|package\.json|pnpm-lock\.yaml)$/;
 let installDir = "";
 let tarball = "";
 let files: string[] = [];
@@ -71,8 +71,13 @@ afterAll(() => repo.cleanup());
 describe("Local package and installation (AC-115…AC-120)", { timeout: 120_000 }, () => {
   it("AC-115 the package contains only the compiled runtime, the config helper, examples, quick-start/install/activation docs, notices, metadata and the lockfile — no sources, tests, maps, synthetic harness, secrets or user paths", () => {
     expect(files.filter((f) => !PACK_ALLOW.test(f))).toEqual([]);
-    for (const f of ["dist/index.js", "dist/build-info.js", "dist/ui/review-html.js", "dist/ui/review-view.js", "dist/ui/page-shared.js", "dist/tools/review.js", "package.json", "pnpm-lock.yaml", "scripts/cursor-config.mjs", "THIRD_PARTY_NOTICES.md", "docs/PRODUCTION_ACTIVATION.md", "docs/QUICK_START.md"]) expect(files, f).toContain(f);
+    for (const f of ["dist/index.js", "dist/build-info.js", "dist/ui/review-html.js", "dist/ui/review-view.js", "dist/ui/page-shared.js", "dist/tools/review.js", "package.json", "pnpm-lock.yaml", "scripts/cursor-config.mjs", "THIRD_PARTY_NOTICES.md", "docs/PRODUCTION_ACTIVATION.md", "docs/QUICK_START.md", "docs/assets/hero.svg"]) expect(files, f).toContain(f);
     expect(files.some((f) => /synthetic-executor|\.map$|\.ts$|^src\/|^tests\/|\.env|config\.json$/.test(f))).toBe(false);
+    // Every image the packaged README embeds resolves inside the package (no broken package-relative images).
+    const readme = execFileSync("tar", ["-xzOf", tarball, "package/README.md"], { encoding: "utf8" });
+    const images = [...readme.matchAll(/<img[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1] as string);
+    expect(images.length).toBeGreaterThan(0);
+    for (const img of images) expect(files, img).toContain(img);
     const all = execFileSync("tar", ["-xzOf", tarball], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     for (const marker of [process.env.HOME ?? "/nonexistent", PROJECT_ROOT, "/Users/", "BEGIN PRIVATE KEY"]) expect(all.includes(marker), marker).toBe(false);
     const pkg = JSON.parse(readFileSync(join(installDir, "package.json"), "utf8")) as { version: string; engines: { node: string }; dependencies: Record<string, string> };
