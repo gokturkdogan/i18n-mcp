@@ -41,6 +41,8 @@
 
 ## Quick start
 
+Developers install the packaged `.tgz` (no clone, no build): **[docs/QUICK_START.md](docs/QUICK_START.md)**. From a source checkout:
+
 ```bash
 pnpm install --frozen-lockfile && pnpm build
 node scripts/cursor-config.mjs   # prints the Cursor entry — writes nothing
@@ -48,7 +50,7 @@ node scripts/cursor-config.mjs   # prints the Cursor entry — writes nothing
 
 Merge the printed entry into `~/.cursor/mcp.json` → restart Cursor (⌘Q) → *“Call localization_health”* → then use the **`localization`** prompt in your frontend repository.
 
-**Claude Code** (Cursor, VS Code, JetBrains, terminal): `node scripts/claude-code-config.mjs` prints one `claude mcp add --scope user …` command → run it → use `/localization-mcp:localization`.
+**Claude Code** (Cursor, VS Code, JetBrains, terminal): `node scripts/claude-code-config.mjs` prints one `claude mcp add --scope user …` command → run it → type `/` and pick the `localization` prompt.
 
 **One-click sending** (once per Mac): `node scripts/activation-config.mjs` → run the printed commands → restart. Then **Send Request** in the review (opened in your browser) sends the exact JSON once and localizes the source texts automatically after a verified response.
 
@@ -59,7 +61,7 @@ Merge the printed entry into `~/.cursor/mcp.json` → restart Cursor (⌘Q) → 
 
 | | |
 |---|---|
-| Setup | [INSTALLATION](docs/INSTALLATION.md) · [MANUAL_SMOKE_TEST](docs/MANUAL_SMOKE_TEST.md) · [PRODUCTION_ACTIVATION](docs/PRODUCTION_ACTIVATION.md) |
+| Setup | [QUICK_START](docs/QUICK_START.md) · [INSTALLATION](docs/INSTALLATION.md) · [OWNER_ACCEPTANCE](docs/OWNER_ACCEPTANCE.md) · [MANUAL_SMOKE_TEST](docs/MANUAL_SMOKE_TEST.md) · [PRODUCTION_ACTIVATION](docs/PRODUCTION_ACTIVATION.md) |
 | Design | [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROJECT_REQUIREMENTS](docs/PROJECT_REQUIREMENTS.md) · [SECURITY_POLICY](docs/SECURITY_POLICY.md) |
 | Policies | [GIT_SCOPE](docs/GIT_SCOPE_POLICY.md) · [EXTRACTION](docs/EXTRACTION_POLICY.md) · [REPOSITORY_INTELLIGENCE](docs/REPOSITORY_INTELLIGENCE.md) · [KEY_TRANSLATION](docs/KEY_TRANSLATION_POLICY.md) · [REPLACEMENT](docs/REPLACEMENT_POLICY.md) |
 | Interfaces | [MCP_TOOL_CONTRACTS](docs/MCP_TOOL_CONTRACTS.md) · [UI_SPECIFICATION](docs/UI_SPECIFICATION.md) · [API_CONTRACT](docs/API_CONTRACT.md) · [BRAND_REGISTRY](docs/BRAND_REGISTRY.md) |

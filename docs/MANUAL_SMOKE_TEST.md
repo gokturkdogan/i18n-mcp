@@ -1,6 +1,6 @@
 # Manual verification (macOS)
 
-End-to-end check of a fresh build on macOS (Cursor and Claude Code), in this order. All parts use only the **synthetic** fixture (Appendix A). Part 6 is the only step that contacts the real localization service; run it deliberately, with one dedicated test key.
+End-to-end check of a fresh build on macOS (Cursor and Claude Code), in this order. All parts use only the **synthetic** fixture (Appendix A). Part 6 is the only step that contacts the real localization service. Run it only with separate owner approval and one dedicated test key (`OWNER_ACCEPTANCE.md` Part B). For an existing repository instead of the fixture, use `OWNER_ACCEPTANCE.md`.
 
 ## 1. Build the current project
 
@@ -36,16 +36,17 @@ Run the native prompt (Cursor: `/` → "localization"; Claude Code: `/localizati
 
 `node scripts/activation-config.mjs` → run the printed commands → quit the IDE (⌘Q) and reopen → health shows one-click available, and `ls -ld ~/.config/localization-mcp/state` shows `drwx------`. Details: `PRODUCTION_ACTIVATION.md` A.
 
-## 5. Send Request behaviour without contacting the company API (VPN disconnected)
+## 5. Send Request readiness — do not press it
 
-Recreate the fixture and run the prompt. With activation on, the review opens **in your browser** (also from Cursor). Tick one store; API settings shows "Default URL."; the hint under Send Request says "On success, the corresponding source texts will be localized automatically."
-1. Press **Send Request** once. Expected: no dialog. The hint shows progress, then the result: "API request not sent … Source files were not changed." (no VPN). The button stays disabled for this payload; nothing is retried.
-2. In Cursor's native review (if you open one with activation on), Send Request opens the same review in the browser ("Continued in your browser: click Send Request there…").
-3. Appendix C → `UNCHANGED`.
+Recreate the fixture and run the prompt. With activation on, the review opens **in your browser** (also from Cursor). Tick one store. API settings shows "Default URL.", and the hint under Send Request says "On success, the corresponding source texts will be localized automatically."
+1. **Do not press Send Request.** An enabled Send Request posts to the company localization service whenever it is reachable, and then edits the source files. A disconnected VPN is not a safe guard (the host name is still resolved). One-click sending, the failure outcomes and "nothing retried" are covered by the automated tests and the final-build browser acceptance.
+2. Untick all stores: Send Request is disabled again. Enter an unauthorized API URL (for example `http://127.0.0.1:9/test`) in API settings: Send Request is disabled with the reason, and nothing is sent. Then press "Reset".
+3. In Cursor's native review (if you open one with activation on), Send Request opens the same review in the browser ("Continued in your browser: click Send Request there…"). The browser's Send Request is the same control as in step 1, so do not press it.
+4. Appendix C → `UNCHANGED`.
 
 ## 6. One explicitly approved real API test (owner only; dedicated test key; synthetic fixture)
 
-Preconditions: steps 1–5 passed; VPN connected; your chosen test store. Recreate the fixture and run the prompt. In the browser review:
+Preconditions: separate explicit approval; steps 1–5 passed; VPN connected; your chosen test store. **This submits real records and then edits the source files automatically.** Recreate the fixture and run the prompt. In the browser review:
 1. Untick every entry except **"Çok Satan"**. Set its key to `zzActivationTest.smoke.bestSeller` and its EN to `Best Seller`. Wait until the JSON shows **1 record** with `tr` "Çok Satan", `en` "Best Seller" and `"lastModifiedId": 0`.
 2. Tick only your test store.
 3. Press **Send Request once**. Expected:
